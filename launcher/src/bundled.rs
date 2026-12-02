@@ -88,6 +88,10 @@ fn install_from(dir: &Path) -> Result<(), String> {
         fs::rename(&package, &destination)
             .map_err(|e| format!("{}: {e}", destination.display()))?;
         crate::instances::use_version(&tag)?;
+        // The resources an earlier bundle prepared, when the Minecraft pins and the preparer's
+        // output are the same (`backend::resources_compatible`): no preparing after an update.
+        backend::reuse_prepared_for(&tag);
+        remove_older_bundles(&tag);
         return Ok(());
     }
     // Installed before: selected again only when the selected version is gone.
@@ -133,6 +137,29 @@ fn copy_mods() -> Result<(), String> {
         fs::write(&to, new).map_err(|e| format!("{}: {e}", to.display()))?;
     }
     Ok(())
+}
+
+/// Earlier bundles (`developer.json` with a `bundle` id), once `current` is installed: removed
+/// unless an instance still pins one or it is selected.
+fn remove_older_bundles(current: &str) {
+    let pinned: Vec<String> = crate::instances::list()
+        .into_iter()
+        .filter_map(|instance| instance.version)
+        .collect();
+    let selected = crate::instances::selected().resolve_version(None).ok();
+    for tag in backend::installed() {
+        if tag == current
+            || !tag.starts_with("developer-")
+            || pinned.contains(&tag)
+            || selected.as_deref() == Some(tag.as_str())
+            || bundle_id(&backend::version_dir(&tag)).is_err()
+        {
+            continue;
+        }
+        if let Err(error) = backend::remove_version(&tag) {
+            eprintln!("{tag}: the earlier bundle wasn't removed: {error}");
+        }
+    }
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
