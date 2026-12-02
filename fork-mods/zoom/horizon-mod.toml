@@ -1,0 +1,14 @@
+id = "zoom"
+name = "Zoom"
+version = "3.0.3"
+description = "Hold a key (Z by default) to zoom in; the mouse wheel changes the zoom while you hold it."
+authors = ["Horizon"]
+license = "MIT"
+homepage = "https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "c7c500a5e8689bbdfc01a01fd156bf32ce8a6cc91a46b78ff389ded2332be603068fe41b27d630f4d36a732f64c4de6dd694ad52f8dda3d6f7c8e58b28ed8f8f"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

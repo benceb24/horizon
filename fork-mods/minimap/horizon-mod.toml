@@ -1,0 +1,13 @@
+id = "minimap"
+name = "Minimap"
+version = "1.0.0"
+description = "A corner map of the world around you: pick its corner, size, zoom, rotation and shape in Options > Mods."
+authors = ["Horizon contributors"]
+license = "MIT"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "6359ae6374494c45b49f6a8a561ac73f35339d2fc43906d830ca57acb1d2957354743ac130019b91d7488c901c5e2bc345a1041efb0fbfadad1ca0f341e9a28b"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

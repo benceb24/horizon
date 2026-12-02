@@ -1,0 +1,20 @@
+{
+  "minimap.setting.corner": "Corner",
+  "minimap.corner.top_left": "Top left",
+  "minimap.corner.top_right": "Top right",
+  "minimap.corner.bottom_left": "Bottom left",
+  "minimap.corner.bottom_right": "Bottom right",
+  "minimap.setting.size": "Size",
+  "minimap.size.small": "Small",
+  "minimap.size.medium": "Medium",
+  "minimap.size.large": "Large",
+  "minimap.setting.zoom": "Zoom",
+  "minimap.setting.zoom.tooltip": "How many blocks one pixel of the map covers.",
+  "minimap.zoom.half": "0.5 blocks per pixel",
+  "minimap.zoom.one": "1 block per pixel",
+  "minimap.zoom.two": "2 blocks per pixel",
+  "minimap.zoom.four": "4 blocks per pixel",
+  "minimap.setting.rotate": "Rotate with view",
+  "minimap.setting.rotate.tooltip": "Turn the map with where you look instead of keeping north up.",
+  "minimap.setting.round": "Round"
+}
