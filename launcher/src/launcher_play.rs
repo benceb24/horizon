@@ -714,7 +714,7 @@ impl Launcher {
                 let _ = tx.send(Msg::AccountRemoved(
                     uuid,
                     generation,
-                    Ok(Accounts::load().has_owner(account::store())),
+                    Ok(Accounts::load().may_play(account::store())),
                 ));
             }
         });

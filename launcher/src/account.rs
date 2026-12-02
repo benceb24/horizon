@@ -28,6 +28,12 @@ pub const NOT_CONFIGURED: &str = "This build of the launcher has no Microsoft si
 /// What every Play says while no account in the launcher owns the game.
 pub const NEEDS_OWNER: &str =
     "Sign in with a Microsoft account that owns Minecraft: Java Edition to play";
+/// Whether Play needs a Microsoft account that owns the game. This build plays without one: with
+/// no owner signed in, the game starts offline under the name it keeps (`HORIZON_PLAYER_NAME`
+/// sets another), and nothing is downloaded from Mojang (`backend::download_for_owner`): the game
+/// is prepared from the player's own install (the official launcher, Prism Launcher...). An
+/// account signed in anyway still plays under its own name and session.
+pub const OWNER_GATE: bool = false;
 const DOES_NOT_OWN: &str = "This account doesn't own Minecraft: Java Edition.";
 const NO_PROFILE: &str =
     "This account has no Minecraft profile yet. Create one at minecraft.net, then sign in again.";
@@ -1866,6 +1872,12 @@ impl Accounts {
     }
     /// Whether an account here owned the game at its last check (the keychain's answer, no
     /// request): what Play needs.
+    /// Whether Play plays: always without the gate ([`OWNER_GATE`]), else [`Self::has_owner`].
+    /// The window and the CLI ask this, so the launcher never asks to sign in without the gate.
+    pub fn may_play(&self, store: &dyn SecretStore) -> bool {
+        !OWNER_GATE || self.has_owner(store)
+    }
+
     pub fn has_owner(&self, store: &dyn SecretStore) -> bool {
         // The selected account first: it owning the game ends the search after one account's
         // item — every account's item read can ask for the keychain (macOS, #4912).
@@ -2319,12 +2331,17 @@ pub struct GameSession {
 /// for it, and the other accounts' for its splitscreen players.
 pub fn session_for_game(game_home: &Path) -> Result<GameSession, NoOwner> {
     let mut accounts = Accounts::load();
-    let pass = launch_for_game(
+    let pass = match launch_for_game(
         &Endpoints::live(),
         client_id().as_deref(),
         store(),
         &mut accounts,
-    )?;
+    ) {
+        Ok(pass) => pass,
+        // No owner signed in: the game plays offline, under the name it keeps.
+        Err(_) if !OWNER_GATE => return Ok(GameSession::default()),
+        Err(refused) => return Err(refused),
+    };
     let env = split_sessions(
         game_home,
         &mut accounts,

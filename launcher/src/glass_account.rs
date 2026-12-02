@@ -10,6 +10,9 @@ use horizon_theme::glass::{ink, radius};
 
 impl Launcher {
     pub(super) fn glass_account(&mut self, cx: &mut Context<Self>) -> Div {
+        if !account::OWNER_GATE {
+            return div().p(px(20.)).child(tr("No Microsoft account needed: Horizon plays offline, under the name the game keeps (HORIZON_PLAYER_NAME sets another). Online-mode servers need a signed-in account, so they won't let you join.").to_string());
+        }
         let wide = self.window_width >= crate::glass_home::WIDE;
         // Signed out, "who plays" would only repeat the Microsoft card's call to sign in.
         if self.accounts.selected().is_none() {

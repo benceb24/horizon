@@ -120,7 +120,7 @@ impl Launcher {
 
         // Not prepared: an owner can have Horizon download Minecraft from Mojang; without an
         // owner there is nothing to play, so signing in comes first.
-        let first = (!prepared && !self.preparing)
+        let first = (!prepared && !self.preparing && account::OWNER_GATE)
             .then_some(self.owner)
             .flatten();
         // No launcher folder with Minecraft on this computer: an owner needs none.
@@ -203,7 +203,7 @@ impl Launcher {
             )),
             None => div().child(prepare),
         };
-        let owner = self.owner == Some(true);
+        let owner = self.owner == Some(true) && account::OWNER_GATE;
         let minecraft = self.settings.minecraft_dir.as_deref().map_or_else(
             || {
                 div()

@@ -603,6 +603,16 @@ impl Launcher {
     /// rows are numbered from 01; returns them and how many there are.
     pub(crate) fn account_rows(&mut self, cx: &mut Context<Self>) -> (Div, usize) {
         let t = self.theme;
+        if !account::OWNER_GATE {
+            let row = index_row(
+                1,
+                tr("Account"),
+                Some(div().child(tr("No Microsoft account needed: Horizon plays offline, under the name the game keeps (HORIZON_PLAYER_NAME sets another). Online-mode servers need a signed-in account, so they won't let you join.").to_string()).into_any_element()),
+                None,
+                &t,
+            );
+            return (div().child(row), 1);
+        }
         let (mut rows, mut n) = self.microsoft_rows(cx);
         n += 1;
         let (title, detail, action) = self.sign_in_parts(cx);
@@ -711,7 +721,7 @@ impl Launcher {
                         let result = accounts
                             .remove(account::store(), &uuid)
                             .and_then(|()| accounts.save())
-                            .map(|()| accounts.has_owner(account::store()));
+                            .map(|()| accounts.may_play(account::store()));
                         let _ = tx.send(Msg::AccountRemoved(uuid, generation, result));
                     });
                     cx.notify();

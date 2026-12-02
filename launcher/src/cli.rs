@@ -1998,7 +1998,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
                         "authentication": account::session::status(account::store(), &a.uuid),
                     })).collect::<Vec<_>>(),
                     "sign_in_configured": account::client_id().is_some(),
-                    "owner": accounts.has_owner(account::store()),
+                    "owner": accounts.may_play(account::store()),
                 }));
             } else if accounts.accounts.is_empty() {
                 println!(
@@ -2020,7 +2020,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
                     };
                     println!("{mark} {}  {}  {}{why}", a.name, a.uuid, status.label());
                 }
-                if !accounts.has_owner(account::store()) {
+                if !accounts.may_play(account::store()) {
                     println!(
                         "{} {}",
                         account::NoOwner::default(),

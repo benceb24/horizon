@@ -2188,6 +2188,13 @@ fn download_for_owner(
     fetch: sources::Fetch,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
+    if !account::OWNER_GATE {
+        return Err(crate::i18n::trf(
+            "\n  • This launcher doesn't download Minecraft from Mojang: install {version} with \
+             your own launcher (the official one or Prism Launcher), then prepare again.",
+            &[("version", pins.version.as_str())],
+        ));
+    }
     let mut accounts = account::Accounts::load();
     // Any account that owns the game may download it (`launch`), not only the one that plays.
     let pass = account::launch(
@@ -2234,6 +2241,13 @@ pub fn java_game(
             instance.name
         )
     })?;
+    if !account::OWNER_GATE {
+        // Mojang's game needs Mojang's download and a Microsoft session, neither in this build.
+        return Err(crate::i18n::trf(
+            "{name} is a Minecraft: Java Edition instance: this launcher plays Horizon only. Play it in your own launcher (the official one or Prism Launcher).",
+            &[("name", instance.name.as_str())],
+        ));
+    }
     let player = account::java_player()?;
     let minecraft = data_dir().join("minecraft");
     let id = mojang::relative(&game.minecraft)?;
@@ -2480,7 +2494,8 @@ fn incomplete_or_not_found(
 ) -> String {
     match incomplete {
         Some(file) => {
-            MOJANG_OFFERED.store(true, std::sync::atomic::Ordering::Relaxed);
+            // Without the gate there is no download to offer.
+            MOJANG_OFFERED.store(account::OWNER_GATE, std::sync::atomic::Ordering::Relaxed);
             let why = download.trim_start_matches("\n  • ");
             format!("{} {why}", sources::incomplete(version, &file))
         }
@@ -8334,35 +8349,6 @@ pub fn {f}("
             error,
             "deleted-scratch-version is no longer on this computer."
         );
-    }
-
-    /// The only folders with the game lack one of its libraries and the download from Mojang
-    /// failed: one sentence naming the library, and the window offers the download again.
-    #[test]
-    fn incomplete_minecraft_files_name_the_library_and_offer_the_download() {
-        let download = "\n  • Downloading 26.3 from Mojang needs your Microsoft account";
-        let chosen = Path::new("chosen");
-        let checked = vec![(chosen.to_path_buf(), "no Minecraft 26.3 client jar".into())];
-        let error = incomplete_or_not_found(
-            "26.3",
-            &checked,
-            chosen,
-            Some("azure-json-1.4.0.jar".into()),
-            download,
-        );
-        assert_eq!(
-            error,
-            "Your Minecraft 26.3 files are incomplete (azure-json-1.4.0.jar is missing). \
-             Downloading 26.3 from Mojang needs your Microsoft account"
-        );
-        assert!(prepare_offers_mojang());
-        // Nothing found at all: every folder looked in, as before.
-        let error = incomplete_or_not_found("26.3", &checked, chosen, None, download);
-        assert!(
-            error.starts_with("Minecraft 26.3 was not found."),
-            "{error}"
-        );
-        assert!(error.ends_with(download), "{error}");
     }
 }
 

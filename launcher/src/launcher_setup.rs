@@ -323,7 +323,7 @@ impl Launcher {
         std::thread::spawn(move || {
             let store = account::store();
             let _ = keychain_tx.send(Msg::Keychain(account::no_keychain()));
-            let _ = keychain_tx.send(Msg::Owner(accounts.has_owner(store)));
+            let _ = keychain_tx.send(Msg::Owner(accounts.may_play(store)));
         });
         std::thread::spawn(move || {
             let reused = backend::reuse_prepared_everywhere();
