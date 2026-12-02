@@ -2456,13 +2456,19 @@ mod tests {
         s.horizon.upscaler = Upscaler::Taa;
         let upscaling = Item::Horizon(H::Upscaling);
         upscaling.cycle(&mut s, false, [854, 480], &NONE);
-        assert_eq!(upscaling.label(&s, &NONE).plain(), "Upscaling: Quality");
+        assert_eq!(
+            upscaling.label(&s, &NONE).plain(),
+            "Upscaling: Ultra Quality"
+        );
         assert!(s.horizon.taa);
         // FSR 3.1 upscales in TAA's place, its 1x named Native AA; a renderer that can't draw
         // 4x MSAA goes from it to Off.
         item.cycle(&mut s, false, [854, 480], &NONE);
         assert_eq!(item.label(&s, &NONE).plain(), "Anti-aliasing: FSR 3.1");
-        assert_eq!(upscaling.label(&s, &NONE).plain(), "Upscaling: Quality");
+        assert_eq!(
+            upscaling.label(&s, &NONE).plain(),
+            "Upscaling: Ultra Quality"
+        );
         s.horizon.upscaling = Upscaling::Native;
         assert_eq!(upscaling.label(&s, &NONE).plain(), "Upscaling: Native AA");
         item.cycle(&mut s, false, [854, 480], &NONE);

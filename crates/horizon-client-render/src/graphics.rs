@@ -517,14 +517,17 @@ impl LeafCullingMode {
 pub enum Upscaling {
     #[default]
     Native,
+    /// FSR 1's and 2's Ultra Quality ratio, between Native and Quality.
+    UltraQuality,
     Quality,
     Balanced,
     Performance,
     UltraPerformance,
 }
 impl Upscaling {
-    pub const ALL: [Upscaling; 5] = [
+    pub const ALL: [Upscaling; 6] = [
         Upscaling::Native,
+        Upscaling::UltraQuality,
         Upscaling::Quality,
         Upscaling::Balanced,
         Upscaling::Performance,
@@ -533,6 +536,7 @@ impl Upscaling {
     pub fn name(self) -> &'static str {
         match self {
             Upscaling::Native => "native",
+            Upscaling::UltraQuality => "ultraQuality",
             Upscaling::Quality => "quality",
             Upscaling::Balanced => "balanced",
             Upscaling::Performance => "performance",
@@ -542,6 +546,7 @@ impl Upscaling {
     pub fn label(self) -> &'static str {
         match self {
             Upscaling::Native => "Native",
+            Upscaling::UltraQuality => "Ultra Quality",
             Upscaling::Quality => "Quality",
             Upscaling::Balanced => "Balanced",
             Upscaling::Performance => "Performance",
@@ -552,6 +557,7 @@ impl Upscaling {
     pub fn ratio(self) -> f32 {
         match self {
             Upscaling::Native => 1.0,
+            Upscaling::UltraQuality => 1.3,
             Upscaling::Quality => 1.5,
             Upscaling::Balanced => 1.7,
             Upscaling::Performance => 2.0,
