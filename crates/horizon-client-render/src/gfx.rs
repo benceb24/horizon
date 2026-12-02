@@ -13780,6 +13780,10 @@ impl Renderer {
             startup_step(format_args!("submitting the first frame"));
             self.first_frame = FirstFrame::Drawn;
         }
+        // Frame generation's last pair goes on the GPU before this frame (`wait_handed`).
+        let handing = Instant::now();
+        self.frame_gen.wait_handed();
+        self.last_wait += handing.elapsed();
         let submission = crate::spans::time("submit", || {
             self.queue.submit(copies.into_iter().chain([commands]))
         });
