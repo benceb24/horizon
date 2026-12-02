@@ -1,0 +1,263 @@
+//! Create's processing recipes (`ProcessingRecipe`), read from the JSON the game keeps for the
+//! types `crate::recipes` registered, and matched in the mod.
+//!
+//! The files are Create's 1.21.1 shape carried to 26.3: item ingredients `{"item": id}` or
+//! `{"tag": name}` (or a list of them, any of which matches), fluid ingredients
+//! `{"type": "neoforge:single", "fluid": id, "amount": mb}`, results
+//! `{"id": item, "count": n, "chance": p}` or fluid results `{"id": fluid, "amount": mb}`,
+//! `processing_time` in ticks and `heat_requirement`.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use mod_api::serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ingredient {
+    Item(String),
+    Tag(String),
+    Any(Vec<Ingredient>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FluidIngredient {
+    /// A fluid id or `#tag`.
+    pub fluid: String,
+    pub amount: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Output {
+    pub item: String,
+    pub count: u32,
+    pub chance: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Heat {
+    None,
+    Heated,
+    Superheated,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recipe {
+    pub id: String,
+    pub ingredients: Vec<Ingredient>,
+    pub fluids: Vec<FluidIngredient>,
+    pub results: Vec<Output>,
+    pub fluid_results: Vec<FluidIngredient>,
+    pub processing_time: u32,
+    pub heat: Heat,
+}
+
+fn ingredient(v: &Value) -> Option<Ingredient> {
+    match v {
+        Value::String(s) => Some(match s.strip_prefix('#') {
+            Some(tag) => Ingredient::Tag(tag.to_owned()),
+            None => Ingredient::Item(s.clone()),
+        }),
+        Value::Array(list) => Some(Ingredient::Any(
+            list.iter().filter_map(ingredient).collect(),
+        )),
+        Value::Object(o) => {
+            if let Some(item) = o.get("item").and_then(Value::as_str) {
+                Some(Ingredient::Item(item.to_owned()))
+            } else if let Some(tag) = o.get("tag").and_then(Value::as_str) {
+                Some(Ingredient::Tag(tag.to_owned()))
+            } else if let Some(children) = o.get("children").or_else(|| o.get("items")) {
+                ingredient(children)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn fluid(o: &serde_json::Map<String, Value>) -> Option<FluidIngredient> {
+    let amount = o.get("amount").and_then(Value::as_u64)? as u32;
+    let fluid = if let Some(f) = o.get("fluid").and_then(Value::as_str) {
+        f.to_owned()
+    } else if let Some(t) = o
+        .get("tag")
+        .or_else(|| o.get("fluid_tag"))
+        .and_then(Value::as_str)
+    {
+        format!("#{t}")
+    } else {
+        o.get("id").and_then(Value::as_str)?.to_owned()
+    };
+    Some(FluidIngredient { fluid, amount })
+}
+
+use mod_api::serde_json;
+
+/// Parse one recipe file.
+pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
+    let mut ingredients = Vec::new();
+    let mut fluids = Vec::new();
+    for v in json.get("ingredients")?.as_array()? {
+        let is_fluid = v.get("amount").is_some()
+            && (v.get("fluid").is_some()
+                || v.get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.contains("fluid") || t.starts_with("neoforge:")));
+        if is_fluid {
+            fluids.push(fluid(v.as_object()?)?);
+        } else {
+            ingredients.push(ingredient(v)?);
+        }
+    }
+    let mut results = Vec::new();
+    let mut fluid_results = Vec::new();
+    for v in json
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let o = v.as_object()?;
+        if o.contains_key("amount") {
+            fluid_results.push(fluid(o)?);
+            continue;
+        }
+        let item = o
+            .get("id")
+            .or_else(|| o.get("item"))
+            .and_then(Value::as_str)?
+            .to_owned();
+        let count = o.get("count").and_then(Value::as_u64).unwrap_or(1) as u32;
+        let chance = o.get("chance").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+        results.push(Output {
+            item,
+            count,
+            chance,
+        });
+    }
+    let processing_time = json
+        .get("processing_time")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    let heat = match json.get("heat_requirement").and_then(Value::as_str) {
+        Some("heated") => Heat::Heated,
+        Some("superheated") => Heat::Superheated,
+        _ => Heat::None,
+    };
+    Some(Recipe {
+        id: id.to_owned(),
+        ingredients,
+        fluids,
+        results,
+        fluid_results,
+        processing_time,
+        heat,
+    })
+}
+
+/// How to ask whether an item is in a tag.
+pub trait TagCheck {
+    fn item_in_tag(&self, item: &str, tag: &str) -> bool;
+}
+
+impl Ingredient {
+    pub fn test(&self, item: &str, tags: &dyn TagCheck) -> bool {
+        match self {
+            Ingredient::Item(i) => i == item,
+            Ingredient::Tag(t) => tags.item_in_tag(item, t),
+            Ingredient::Any(list) => list.iter().any(|i| i.test(item, tags)),
+        }
+    }
+}
+
+impl Recipe {
+    /// A one-ingredient recipe (pressing, milling, crushing, splashing...) for `item`.
+    pub fn takes_one(&self, item: &str, tags: &dyn TagCheck) -> bool {
+        self.ingredients.len() == 1
+            && self.fluids.is_empty()
+            && self.ingredients[0].test(item, tags)
+    }
+}
+
+/// One type's parsed recipes and the stamp of the table they came from.
+type Parsed = (usize, Arc<Vec<Recipe>>);
+
+/// The parsed recipes of each type, read once per data load.
+#[derive(Default)]
+pub struct Book {
+    by_type: Mutex<HashMap<String, Parsed>>,
+}
+
+impl Book {
+    /// The recipes of `kind` in force.
+    pub fn of(&self, host: &dyn mod_api::Host, kind: &str) -> Arc<Vec<Recipe>> {
+        let raw = host.recipes_of_type(kind);
+        // The game hands the same table until a reload: its address tells them apart.
+        let stamp = raw.as_ptr() as usize ^ raw.len();
+        if let Some((s, parsed)) = self.by_type.lock().unwrap().get(kind)
+            && *s == stamp
+        {
+            return Arc::clone(parsed);
+        }
+        let parsed: Arc<Vec<Recipe>> =
+            Arc::new(raw.iter().filter_map(|r| parse(&r.id, &r.json)).collect());
+        self.by_type
+            .lock()
+            .unwrap()
+            .insert(kind.to_owned(), (stamp, Arc::clone(&parsed)));
+        parsed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoTags;
+    impl TagCheck for NoTags {
+        fn item_in_tag(&self, item: &str, tag: &str) -> bool {
+            tag == "c:ingots/iron" && item == "minecraft:iron_ingot"
+        }
+    }
+
+    #[test]
+    fn a_milling_recipe_reads_its_chances_and_time() {
+        let json: Value = serde_json::from_str(
+            r#"{"type":"create:milling","ingredients":[{"item":"minecraft:allium"}],"processing_time":50,
+            "results":[{"count":2,"id":"minecraft:magenta_dye"},{"chance":0.1,"id":"minecraft:pink_dye"}]}"#,
+        )
+        .unwrap();
+        let r = parse("create:milling/allium", &json).unwrap();
+        assert_eq!(r.processing_time, 50);
+        assert_eq!(
+            r.results[0],
+            Output {
+                item: "minecraft:magenta_dye".into(),
+                count: 2,
+                chance: 1.0
+            }
+        );
+        assert_eq!(r.results[1].chance, 0.1);
+        assert!(r.takes_one("minecraft:allium", &NoTags));
+    }
+
+    #[test]
+    fn fluids_and_tags_are_told_apart() {
+        let json: Value = serde_json::from_str(
+            r#"{"type":"create:compacting","ingredients":[{"tag":"c:ingots/iron"},
+            {"type":"neoforge:single","amount":100,"fluid":"minecraft:lava"}],"results":[{"id":"minecraft:andesite"}],
+            "heat_requirement":"heated"}"#,
+        )
+        .unwrap();
+        let r = parse("x", &json).unwrap();
+        assert_eq!(
+            r.fluids,
+            vec![FluidIngredient {
+                fluid: "minecraft:lava".into(),
+                amount: 100
+            }]
+        );
+        assert!(r.ingredients[0].test("minecraft:iron_ingot", &NoTags));
+        assert_eq!(r.heat, Heat::Heated);
+    }
+}

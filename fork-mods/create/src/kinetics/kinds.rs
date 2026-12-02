@@ -62,6 +62,10 @@ pub enum Look {
     Wheel,
     /// A shaft half on its shaft face; the body stays (motors, machines).
     ShaftFacing,
+    /// The press: its shaft turns, its head goes down and up (`MechanicalPressRenderer`).
+    Press,
+    /// The millstone: its inner stone turns.
+    Millstone,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -259,7 +263,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
             let a = facing().unwrap_or(Dir::North).axis();
             Desc {
                 impact: 8.0,
-                look: Look::None,
+                look: Look::Press,
                 ..Desc::new(a, both(a))
             }
         }
@@ -272,7 +276,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         "millstone" => Desc {
             cog: Cog::Small,
             impact: 4.0,
-            look: Look::None,
+            look: Look::Millstone,
             ..Desc::new(Axis::Y, Dir::Down.bit())
         },
         "encased_fan" => {

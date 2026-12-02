@@ -17,6 +17,7 @@ use mod_api::{
 use crate::kinetics::geometry::{Axis, Dir};
 use crate::kinetics::kinds::{Desc, Look};
 use crate::kinetics::world::{SPEED, describe_state, get_f32};
+use crate::processing::press;
 
 /// The standalone models the renderers draw, by `<part>/<direction>`.
 #[derive(Default)]
@@ -25,9 +26,19 @@ pub struct Models {
 }
 
 /// The parts, each with the direction it points to in its own file.
-const PARTS: [(&str, &str, Dir); 2] = [
+const PARTS: [(&str, &str, Dir); 4] = [
     ("shaft_half", "create:block/shaft_half", Dir::South),
     ("crank_handle", "create:block/hand_crank/handle", Dir::North),
+    (
+        "press_head",
+        "create:block/mechanical_press/head",
+        Dir::North,
+    ),
+    (
+        "millstone_inner",
+        "create:block/millstone/inner",
+        Dir::South,
+    ),
 ];
 
 /// The blockstate quarter turns (x, y) that point a model drawn towards `from` towards `to`.
@@ -200,7 +211,75 @@ pub fn draw(
                 draw.still();
             }
         }
+        Look::Press => {
+            // The shaft turns along the press' facing axis.
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::North);
+            let running = crate::kinetics::world::get_bool(nbt, press::RUNNING);
+            let offset = if running {
+                let start = match nbt.get(&press::START.into()) {
+                    Some(mod_api::Tag::Long(v)) => *v,
+                    _ => 0,
+                };
+                let rate = crate::kinetics::world::get_i32(nbt, press::RATE) as f32;
+                let ticks = ((draw.game_time() - start) as f32 + draw.partial()) * rate;
+                press::head_offset(ticks.min(press::CYCLE as f32))
+                    * press::Mode::from(crate::kinetics::world::get_i32(nbt, press::MODE)).reach()
+            } else {
+                0.0
+            };
+            if let Some(model) = models.get("press_head", facing) {
+                draw.push();
+                draw.translate([0.0, -offset, 0.0]);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.pop();
+            }
+            if running {
+                // The head moves every frame while the press runs: nothing to keep.
+                return;
+            }
+        }
+        Look::Millstone => {
+            if let Some(model) = models.get("millstone_inner", Dir::South) {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
         Look::None => {}
+    }
+    draw.keep();
+}
+
+/// The depot's held stack lying on top, and its outputs beside it (`DepotRenderer`).
+pub fn draw_depot(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let stacks = crate::processing::items::read_display(host, nbt);
+    for (i, stack) in stacks.iter().enumerate() {
+        let Some(stack) = stack else { continue };
+        // The held stack in the middle; outputs in a ring.
+        let (x, z) = if i == 0 {
+            (0.5, 0.5)
+        } else {
+            let a = (i as f32 - 1.0) / 8.0 * std::f32::consts::TAU;
+            (0.5 + 0.3 * a.cos(), 0.5 + 0.3 * a.sin())
+        };
+        draw.push();
+        draw.translate([x, 13.0 / 16.0 + 0.01 * i as f32, z]);
+        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0, 0.0, 0.0]);
+        draw.scale([0.5, 0.5, 0.5]);
+        draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, i as i32);
+        draw.pop();
     }
     draw.keep();
 }

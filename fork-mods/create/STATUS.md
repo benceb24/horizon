@@ -54,3 +54,21 @@ Known gaps of slice 1:
 Gaps of slice 2: water wheel tested only by unit test; the large water wheel's 3x3 structure blocks
 are not placed; valve handles act as cranks; sneak-cranking backwards isn't read (the click has no
 sneak flag); networks over 4096 blocks are solved in part; goggles' overlay is not drawn.
+
+## Slice 3: processing (in progress)
+
+- Create's recipes are parsed in the mod (`src/processing/recipes.rs`: item/tag/fluid
+  ingredients, chance results, `processing_time`, `heat_requirement`) from the JSON the game keeps
+  for the registered types. Tag membership goes through `registry_entry_in_tag` (the `tags()`
+  service isn't reachable from a wasm block entity tick: it traps with `Missing("tags")`).
+- Depot: 1 held slot + 8 output slots (`block_container`, so hoppers work), right-click on top
+  puts the hand's stack down / takes everything back, items drawn on top from a `Display` list
+  the server keeps (refreshed on `contents_changed`).
+- Mechanical press: Create's 240-tick cycle at `lerp(|rpm|/512, 1, 60)` per tick, presses one
+  item of a depot's stack two blocks below (output to the depot's buffer) or a dropped stack in the
+  block below; head drawn moving (`getRenderedHeadOffset` x mode reach) every frame while running.
+- Millstone: 1 input + 9 outputs, Create's timer (`processing_time` counted down by
+  `clamp(|rpm|/16, 1, 512)`), picks up items dropped on top every 10 ticks, empty-hand click takes
+  outputs; its inner stone spins.
+- Checked in the game: iron ingots on a depot become iron sheets under a motor-driven press; wheat
+  in a millstone becomes wheat flour; press head and depot items drawn.

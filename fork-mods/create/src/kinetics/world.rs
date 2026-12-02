@@ -35,6 +35,8 @@ pub const MOTOR_SPEED: &str = "MotorSpeed";
 #[derive(Default)]
 pub struct Kinetics {
     pending: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
+    /// Block entities whose ticks changed what clients draw: sent after the level's tick.
+    syncs: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
     /// Descriptions by block state: they depend on the state alone.
     cache: Mutex<HashMap<BlockState, Option<Desc>>>,
 }
@@ -102,6 +104,16 @@ impl Kinetics {
             .insert(pos);
     }
 
+    /// Send the block entity at `pos` to clients after this level's tick.
+    pub fn sync(&self, dimension: &str, pos: Pos) {
+        self.syncs
+            .lock()
+            .unwrap()
+            .entry(dimension.to_owned())
+            .or_default()
+            .insert(pos);
+    }
+
     pub fn forget_dimension(&self, dimension: &str) {
         self.pending.lock().unwrap().remove(dimension);
     }
@@ -117,6 +129,10 @@ impl Kinetics {
 
     /// Solve the networks the changes in `level` touched.
     pub fn tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
+        let syncs = self.syncs.lock().unwrap().remove(level.dimension_id());
+        for pos in syncs.into_iter().flatten() {
+            host.block_entity_sync(pos);
+        }
         let Some(changed) = self.pending.lock().unwrap().remove(level.dimension_id()) else {
             return;
         };

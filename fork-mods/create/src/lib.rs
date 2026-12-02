@@ -12,11 +12,12 @@ use mod_api::{
     BlockEntityUpdateTagEvent, BlockPart, BlockState, ClientHost, Compound, Hooks, Host, HostSide,
     InteractionResult, LevelHost, LevelSide, LevelTickPostEvent, ModelBakingCompletedEvent,
     OnBlockStateChangeEvent, Registrar, RegistrationContext, ServerHost, StandaloneModelsEvent,
-    StateForPlacementEvent, UseWithoutItemEvent,
+    StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
 pub mod kinetics;
 pub mod placement;
+pub mod processing;
 pub mod recipes;
 pub mod render;
 
@@ -28,6 +29,7 @@ use kinetics::world::{self as kw, Kinetics};
 pub struct Mod {
     kinetics: Arc<Kinetics>,
     models: Arc<render::Models>,
+    book: Arc<processing::recipes::Book>,
 }
 
 /// The block behaviour of Create's blocks: placement, and for kinetic blocks, network changes
@@ -38,11 +40,18 @@ struct CreateBlock {
     kinetics: Option<Arc<Kinetics>>,
 }
 
-/// The kinetic block entity: ticking generators, what clients receive, and the drawing.
+/// The kinetic block entity: ticking generators and machines, what clients receive, the drawing.
 struct KineticEntity {
     kinetics: Arc<Kinetics>,
     models: Arc<render::Models>,
+    book: Arc<processing::recipes::Book>,
 }
+
+/// The depot's block entity: what clients receive and the items drawn on it.
+struct DepotEntity;
+
+/// Blocks with item slots: the depot's display follows its contents.
+struct DepotBlock;
 
 #[mod_api::horizon_part]
 impl BlockPart for CreateBlock {
@@ -68,11 +77,27 @@ impl BlockPart for CreateBlock {
         );
     }
 
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        match self.path {
+            "depot" => processing::depot::on_use(host, event.click),
+            _ => None,
+        }
+    }
+
     fn use_without_item(
         &self,
         host: &mut dyn ServerHost,
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
+        match self.path {
+            "depot" => return processing::depot::on_use(host, event.click),
+            "millstone" => return processing::millstone::on_use(host, event.click),
+            _ => {}
+        }
         let kinetics = self.kinetics.as_ref()?;
         if !matches!(self.path, "hand_crank") && !self.path.ends_with("valve_handle") {
             return None;
@@ -100,8 +125,10 @@ impl BlockPart for KineticEntity {}
 impl BlockEntityPart for KineticEntity {
     fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         let path = kw::create_path(event.block).unwrap_or("");
-        if matches!(path, "hand_crank" | "water_wheel" | "large_water_wheel")
-            || path.ends_with("valve_handle")
+        if matches!(
+            path,
+            "hand_crank" | "water_wheel" | "large_water_wheel" | "mechanical_press" | "millstone"
+        ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
         }
@@ -118,6 +145,34 @@ impl BlockEntityPart for KineticEntity {
         let Some(desc) = kw::describe_state(&*host, state) else {
             return;
         };
+        match desc.look {
+            kinetics::kinds::Look::Press => {
+                let out =
+                    processing::press::tick(host, &self.book, level, pos, &mut event.entity.nbt);
+                if out.sync {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Millstone => {
+                let entity = &mut *event.entity;
+                let mut slots = entity.items.clone();
+                let mut nbt = entity.nbt.clone();
+                let changed =
+                    processing::millstone::tick(host, &self.book, level, pos, &mut nbt, &mut slots);
+                if changed {
+                    event.entity.items = slots;
+                    event.entity.nbt = nbt;
+                } else {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            _ => {}
+        }
         match desc.generator {
             Generator::Crank { .. } => {
                 let in_use = kw::get_i32(&event.entity.nbt, kw::IN_USE);
@@ -169,6 +224,16 @@ impl BlockEntityPart for KineticEntity {
             kw::OVERSTRESSED.into(),
             kw::bool_tag(kw::get_bool(nbt, kw::OVERSTRESSED)),
         );
+        for key in [
+            processing::press::RUNNING,
+            processing::press::MODE,
+            processing::press::START,
+            processing::press::RATE,
+        ] {
+            if let Some(v) = nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
         Some(tag)
     }
 
@@ -181,6 +246,44 @@ impl BlockEntityPart for KineticEntity {
             &event.entity.nbt,
             &mut *event.draw,
         );
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for DepotBlock {
+    fn contents_changed(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::ContentsChangedEvent,
+    ) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let level = event.level;
+        if let Some(slots) =
+            processing::depot::read_slots(&*host, level, pos, processing::depot::SLOTS)
+        {
+            processing::depot::refresh_display(host, level, pos, &slots);
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for DepotEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for DepotEntity {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut tag = Compound::new();
+        if let Some(v) = event.entity.nbt.get(&processing::items::DISPLAY.into()) {
+            tag.insert(processing::items::DISPLAY.into(), v.clone());
+        }
+        Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_depot(host, &event.entity.nbt, &mut *event.draw);
     }
 }
 
@@ -198,14 +301,30 @@ impl Hooks for Mod {
             KineticEntity {
                 kinetics: Arc::clone(&self.kinetics),
                 models: Arc::clone(&self.models),
+                book: Arc::clone(&self.book),
             },
         );
         debug_assert!(
             attached.is_ok(),
             "the kinetic part attaches once: {attached:?}"
         );
+        let depots = registrar
+            .block_entity_type("depot")
+            .blocks(&["depot"])
+            .build();
+        let attached = registrar.block_entity_part(&depots, DepotEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the depot part attaches once: {attached:?}"
+        );
+        let depot = registrar.block_key("create:depot");
+        registrar.block_container(&depot, processing::depot::container());
+        registrar.block_part(depot, DepotBlock);
+        let millstone = registrar.block_key("create:millstone");
+        registrar.block_container(&millstone, processing::millstone::container());
 
         let mut paths: Vec<&'static str> = KINETIC_BLOCKS.to_vec();
+        paths.push("depot");
         for (path, _) in placement::DECLARED {
             if !paths.contains(path) {
                 paths.push(path);
