@@ -11,6 +11,10 @@
 Build first (see README.txt for the commands), then:
 
     python3 tools/windows_bundle.py --wasm-std PATH/horizon-wasm-std.wasm --out horizon-windows-x64.zip
+    python3 tools/windows_bundle.py --wasm-std PATH/horizon-wasm-std.wasm --dir ~/horizon-sync --mods dist/mods
+
+--dir writes the same tree unpacked into a folder (a synced one: Syncthing), replacing what an earlier run
+put there and leaving other files alone; --mods adds a folder of .hmod files as mods/.
 """
 import argparse
 import hashlib
@@ -47,6 +51,9 @@ README = """Horizon for Windows x64 (a local build)
    Preparing compiles small Java exporters, so it needs a JDK 25 (javac), on the PATH or
    in JAVA_HOME.
 
+Mods: copy the .hmod files in mods/ into the instance's horizon-mods\ folder (Mods page >
+Open folder), then turn them on in the game's Options > Mods.
+
 No Microsoft account is needed: the game plays offline under the name it keeps
 (set HORIZON_PLAYER_NAME for another). Online-mode servers need a signed-in account.
 
@@ -70,7 +77,10 @@ def main() -> int:
         "--launcher", type=Path, default=REPO / "launcher/target" / TARGET / "release/horizon-launcher.exe"
     )
     parser.add_argument("--wasm-std", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    out = parser.add_mutually_exclusive_group(required=True)
+    out.add_argument("--out", type=Path, help="a zip to write")
+    out.add_argument("--dir", type=Path, help="a folder to write the tree into, unpacked")
+    parser.add_argument("--mods", type=Path, help="a folder of .hmod files, copied as mods/")
     args = parser.parse_args()
 
     client = args.game / "horizon-official.exe"
@@ -94,7 +104,8 @@ def main() -> int:
         for program in PROGRAMS:
             shutil.copy2(args.game / program, game / program)
         shutil.copy2(args.wasm_std, game / "horizon-wasm-std.wasm")
-        digest = hashlib.sha256(revision.encode())
+        # The game program alone: a commit that leaves it as it was installs no new version.
+        digest = hashlib.sha256()
         with open(client, "rb") as f:
             for block in iter(lambda: f.read(1 << 20), b""):
                 digest.update(block)
@@ -103,7 +114,24 @@ def main() -> int:
         shutil.copy2(args.launcher, root / "horizon-launcher.exe")
         tag = f"developer-{bundle}"
         (root / "README.txt").write_text(README.format(tag=tag, revision=revision).replace("\n", "\r\n"))
+        if args.mods:
+            (root / "mods").mkdir()
+            for mod in sorted(args.mods.glob("*.hmod")):
+                shutil.copy2(mod, root / "mods" / mod.name)
 
+        if args.dir:
+            # Replace only what this script writes; Syncthing's own files (.stfolder) stay.
+            args.dir.mkdir(parents=True, exist_ok=True)
+            for name in ["horizon-launcher.exe", "README.txt", "game", "mods"]:
+                old = args.dir / name
+                if old.is_dir():
+                    shutil.rmtree(old)
+                elif old.exists():
+                    old.unlink()
+                if (root / name).exists():
+                    shutil.move(str(root / name), str(old))
+            print(f"{args.dir}: version {tag}, commit {revision[:12]}")
+            return 0
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(args.out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for path in sorted(root.rglob("*")):
