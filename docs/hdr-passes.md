@@ -28,7 +28,7 @@ doesn't hard-code the gamma.
 Each frame without a shader pack (`Renderer::render` in `gfx.rs`), in order:
 
 1. The world.
-2. `world_post` (`gfx/world_post.rs`): resolution scale, FXAA or TAA, sharpening. An upscaler goes here.
+2. `world_post` (`gfx/world_post.rs`): resolution scale, FXAA, TAA or FSR 3.1 (`world_post/fsr.rs`), sharpening. An upscaler goes here.
 3. Post effects: vanilla's post chains, entity outlines.
 4. The tone curve (`Hdr::tonemap` in `gfx/hdr.rs`; the curve itself is `hdr_tone_scale` in `hdr_look.wgsl`): the
    light eases into the display's peak.

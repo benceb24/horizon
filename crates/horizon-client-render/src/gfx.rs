@@ -7311,6 +7311,11 @@ impl Renderer {
     pub fn frame_generation_share(&self) -> Option<f32> {
         self.frame_gen.made_share
     }
+    /// FSR 3.1 upscales in TAA's place while TAA is on (Anti-aliasing's FSR 3.1). Returns
+    /// whether it will: where the device can't build it, TAA stays.
+    pub fn set_upscaler(&mut self, fsr: bool) -> bool {
+        self.world_post.set_fsr(&self.device, fsr)
+    }
     /// Frame generation on or off (FSR 3.1's frame interpolation).
     pub fn set_frame_generation(&mut self, on: bool) {
         if !on {
@@ -9138,6 +9143,11 @@ impl Renderer {
             view_proj,
             frame.camera,
         );
+        (self.world_post).set_projection(
+            NEAR_PLANE,
+            frame.depth_far,
+            frame.fov_degrees.to_radians(),
+        );
         let jittered = jitter * view_proj;
         if frame.title {
             self.panorama.prepare(
@@ -10569,6 +10579,16 @@ impl Renderer {
             self.frame_gen
                 .halfway_hand(frame.hand, hand_view, &mut self.entity_batch.combined);
             self.frame_gen.track_entities(
+                &self.device,
+                &self.entity_atlas,
+                frame.entities,
+                frame.entity_motion,
+                frame.camera,
+            );
+        }
+        // FSR 3.1's motion vectors for mobs and dropped items, as frame generation's.
+        if self.world_post.fsr_active() && !frame.title {
+            self.world_post.track_entities(
                 &self.device,
                 &self.entity_atlas,
                 frame.entities,
@@ -12746,6 +12766,26 @@ impl Renderer {
                     keep_depth,
                     self.own_timing.as_mut(),
                     "World after copy",
+                    world_pixels,
+                );
+                pass.set_bind_group(0, &self.group, &[]);
+                pack_frame(&mut pass);
+            }
+            // FSR 3.1's reactive mask compares the world before translucent terrain, particles,
+            // clouds and weather with the finished one: the pass ends, the colour is copied, and
+            // a pass that loads it carries on.
+            if self.world_post.wants_opaque()
+                && let Some((color, _)) = &scaled
+            {
+                drop(pass);
+                self.world_post.copy_opaque(&mut encoder, color.texture());
+                pass = world_pass_after_culling(
+                    &mut encoder,
+                    world_view,
+                    world_depth,
+                    keep_depth,
+                    self.own_timing.as_mut(),
+                    "World after FSR copy",
                     world_pixels,
                 );
                 pass.set_bind_group(0, &self.group, &[]);

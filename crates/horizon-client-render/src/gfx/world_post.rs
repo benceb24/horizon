@@ -7,23 +7,43 @@
 //! the frame into a history reprojected through the depth buffer: its motion
 //! vectors are the camera's, so what moves on its own leans on the neighbourhood
 //! clamp alone.
+//!
+//! FSR 3.1 (`fsr`, Anti-aliasing's FSR 3.1) is the other upscaler backend: the same jitter
+//! and camera reprojection, the entities' own motion vectors (`frame_gen::motion`) and a
+//! reactive mask from the world before translucent things.
 
+mod fsr;
+
+use super::frame_gen::motion::ObjectMotion;
 use glam::{DMat4, DVec3, Mat4, Vec2};
 
 /// The least a world is scaled to when memory runs out.
 const MIN_SCALE: f32 = 0.25;
 /// The TAA history format: 8 bits would band as frames accumulate.
 const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Blocks the camera moves in one frame that FSR takes for a cut rather than motion.
+const CAMERA_CUT: f64 = 32.0;
 
 struct WorldTarget {
     size: [u32; 2],
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
     group: wgpu::BindGroup,
+    /// The upscaler's output size, while TAA or FSR runs.
+    history_size: Option<[u32; 2]>,
     taa: Option<History>,
+    /// FSR 3.1's resources, in TAA's place while it is the upscaler.
+    fsr: Option<fsr::Targets>,
     /// The world resolved, at `resolved_size`, made on first use (`resolved`); `Some(None)`
     /// where there was no video memory for it, until the target is made again.
     resolved: Option<Option<wgpu::TextureView>>,
+}
+
+impl WorldTarget {
+    /// Made for these sizes and this upscaler.
+    fn fits(&self, size: [u32; 2], history_size: Option<[u32; 2]>, fsr: bool) -> bool {
+        self.size == size && self.history_size == history_size && self.fsr.is_some() == fsr
+    }
 }
 
 /// TAA's two history textures at the output size (the world's, times the upscale), written
@@ -54,9 +74,9 @@ struct TaaResources {
 }
 
 /// One frame handed to an upscaler backend: the jittered world at `render_size` and what
-/// it needs to rebuild it at `output_size`. The motion is the camera's alone (`reproject`);
-/// objects that move on their own carry no motion vectors yet.
-// Only TAA reads it so far; a vendor backend reads the rest (#12918).
+/// it needs to rebuild it at `output_size`. The motion is the camera's (`reproject`), and
+/// where `object_motion` has one an entity's own.
+// TAA reads part of it; FSR 3.1 the rest, as a vendor backend would (#12918).
 #[allow(dead_code)]
 pub(super) struct UpscaleFrame<'a> {
     /// The world's colour, rendered with this frame's jitter.
@@ -75,11 +95,24 @@ pub(super) struct UpscaleFrame<'a> {
     pub reset: bool,
     /// Frames jittered so far.
     pub index: u32,
+    /// The last frame's `jitter_pixels`.
+    pub previous_jitter_pixels: [f32; 2],
+    /// Frames since the last reset.
+    pub frames: u32,
+    /// The jitter's phase count, eased toward a new ratio's a phase a frame.
+    pub jitter_sequence_length: u32,
+    /// Near plane, far plane and vertical field of view (radians) of the projection.
+    pub projection: [f32; 3],
+    /// What moved on its own: `motion::FORMAT` at `render_size`, xy its motion vector in UV
+    /// where z is 1; `None` where nothing was drawn.
+    pub object_motion: Option<&'a wgpu::TextureView>,
+    /// The Upscaling Sharpness to sharpen the output by (0..=1), `None` for none.
+    pub sharpness: Option<f32>,
 }
 
 /// Something that turns the jittered low-resolution world into the output picture.
-/// TAA (`TaaResources`) is the only backend; `Target` is the per-size state a backend
-/// keeps beside the world target (TAA's history textures).
+/// TAA (`TaaResources`) and FSR 3.1 (`fsr::Fsr`); `Target` is the per-size state a backend
+/// keeps beside the world target (TAA's history textures, FSR's resources).
 pub(super) trait UpscalerBackend {
     type Target;
     /// The name its GPU timing is shown under.
@@ -182,6 +215,33 @@ pub struct Post {
     taa_previous: Option<(DMat4, DVec3)>,
     taa_this_frame: TaaUniform,
     light_key: Option<LightKey>,
+    /// Anti-aliasing's FSR 3.1: FSR upscales in TAA's place (`set_fsr`).
+    fsr: bool,
+    /// FSR's pipelines, made when it is first chosen; `None` inside where the device can't.
+    fsr_resources: Option<Option<fsr::Fsr>>,
+    /// FSR runs this frame (`jitter`), and its state across frames.
+    fsr_on: bool,
+    fsr_state: FsrState,
+    /// The entities' own motion vectors for FSR, made on the first frame that tracks them.
+    fsr_motion: Option<ObjectMotion>,
+    /// `track_entities` ran this frame.
+    fsr_motion_tracked: bool,
+}
+
+/// What FSR carries from one frame to the next, kept by `Post::jitter`.
+#[derive(Clone, Copy, Debug, Default)]
+struct FsrState {
+    jitter_pixels: [f32; 2],
+    previous_jitter_pixels: [f32; 2],
+    frames: u32,
+    sequence_length: u32,
+    /// This frame's world projection (jittered), the same unjittered, and the last frame's
+    /// from this frame's camera.
+    jittered: Mat4,
+    current: Mat4,
+    previous: Mat4,
+    /// Near, far, vertical field of view (`set_projection`).
+    projection: [f32; 3],
 }
 
 /// What the colour TAA's history keeps was drawn under: a change makes the history unusable.
@@ -382,6 +442,73 @@ impl Post {
             taa_previous: None,
             taa_this_frame: bytemuck::Zeroable::zeroed(),
             light_key: None,
+            fsr: false,
+            fsr_resources: None,
+            fsr_on: false,
+            fsr_state: FsrState {
+                projection: [0.05, 1024.0, 70f32.to_radians()],
+                ..Default::default()
+            },
+            fsr_motion: None,
+            fsr_motion_tracked: false,
+        }
+    }
+
+    /// Anti-aliasing's FSR 3.1 on or off: while TAA is on, FSR upscales in its place. Its
+    /// pipelines are made the first time; where the device can't build them TAA stays.
+    /// Returns whether FSR will run.
+    pub fn set_fsr(&mut self, device: &wgpu::Device, on: bool) -> bool {
+        if on && self.fsr_resources.is_none() {
+            self.fsr_resources = Some(fsr::Fsr::new(device));
+        }
+        self.fsr = on;
+        self.supports_fsr() && on
+    }
+
+    /// Whether FSR 3.1 could be built on this GPU, once it was first chosen.
+    pub fn supports_fsr(&self) -> bool {
+        self.fsr_resources.as_ref().is_some_and(Option::is_some)
+    }
+
+    /// FSR upscales this frame (`jitter` decided it).
+    pub fn fsr_active(&self) -> bool {
+        self.fsr_on
+    }
+
+    /// The projection's near and far planes and vertical field of view (radians), for FSR's
+    /// depth; once a frame, after `jitter`.
+    pub fn set_projection(&mut self, near: f32, far: f32, fov_y: f32) {
+        self.fsr_state.projection = [near, far, fov_y];
+    }
+
+    /// This frame's entity vertices (relative to `camera`) and the entity ids of their spans
+    /// (`Frame::entity_motion`), for FSR's motion vectors of what moves on its own; `atlas`:
+    /// the entities' textures. Once a frame while `fsr_active`.
+    pub fn track_entities(
+        &mut self,
+        device: &wgpu::Device,
+        atlas: &wgpu::TextureView,
+        entities: &[crate::mesher::Vertex],
+        spans: &[(u32, u64)],
+        camera: DVec3,
+    ) {
+        self.fsr_motion
+            .get_or_insert_with(|| ObjectMotion::new(device, Some(atlas.clone()), false))
+            .track(entities, spans, camera);
+        self.fsr_motion_tracked = true;
+    }
+
+    /// Whether FSR wants a copy of the world before translucent terrain this frame
+    /// (`copy_opaque`), for its reactive mask.
+    pub fn wants_opaque(&self) -> bool {
+        self.fsr_on && self.target.as_ref().is_some_and(|t| t.fsr.is_some())
+    }
+
+    /// Copies the world's colour (`color`, the target `prepare` returned) as it is before
+    /// translucent things are drawn, for FSR's reactive mask.
+    pub fn copy_opaque(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::Texture) {
+        if let Some(t) = self.target.as_ref().and_then(|t| t.fsr.as_ref()) {
+            t.copy_opaque(encoder, color);
         }
     }
 
@@ -475,16 +602,27 @@ impl Post {
     ) -> Mat4 {
         self.taa_on = on && self.taa && self.taa_resources.is_some();
         self.jitter_on = self.taa_on || pack;
+        self.fsr_motion_tracked = false;
+        let fsr_on = self.taa_on && self.fsr && self.supports_fsr();
+        if fsr_on != self.fsr_on {
+            // The other backend's history means nothing to this one.
+            self.taa_previous = None;
+            self.fsr_on = fsr_on;
+        }
         if !self.jitter_on {
             self.taa_previous = None;
             return Mat4::IDENTITY;
         }
         self.taa_frame = self.taa_frame.wrapping_add(1);
-        let (size, _) = self.sizes(window, false);
+        let (size, output) = self.sizes(window, false);
         // Halton (2, 3) over 8 frames per output pixel (FSR's count), in rendered
         // pixels around the centre.
         let upscale = if self.taa_on { self.taa_upscale() } else { 1.0 };
-        let phases = (8.0 * upscale * upscale).ceil() as u32;
+        let phases = if self.fsr_on {
+            fsr::jitter_phase_count(size[0], output[0])
+        } else {
+            (8.0 * upscale * upscale).ceil() as u32
+        };
         let i = self.taa_frame % phases + 1;
         let offset = Vec2::new(halton(i, 2), halton(i, 3)) - 0.5;
         let jitter = offset * 2.0 / Vec2::new(size[0] as f32, size[1] as f32);
@@ -495,6 +633,14 @@ impl Post {
                 jitter: [jitter.x, jitter.y, 1.0, 0.0],
             };
             return Mat4::from_translation(jitter.extend(0.0));
+        }
+        // A camera cut (a teleport, a respawn, another dimension) starts FSR's history over;
+        // TAA keeps leaning on its reprojection leaving the screen.
+        if self.fsr_on
+            && (self.taa_previous)
+                .is_some_and(|(_, previous)| previous.distance(camera) > CAMERA_CUT)
+        {
+            self.taa_previous = None;
         }
         let current = view_proj.as_dmat4();
         let (reproject, reset) = match self.taa_previous {
@@ -509,7 +655,24 @@ impl Post {
             reproject: reproject.as_mat4().to_cols_array_2d(),
             jitter: [jitter.x, jitter.y, reset, 0.0],
         };
-        Mat4::from_translation(jitter.extend(0.0))
+        let translation = Mat4::from_translation(jitter.extend(0.0));
+        if self.fsr_on {
+            let state = &mut self.fsr_state;
+            let restart = reset > 0.5;
+            state.previous_jitter_pixels = state.jitter_pixels;
+            state.jitter_pixels = [offset.x, -offset.y];
+            state.frames = if restart {
+                0
+            } else {
+                state.frames.saturating_add(1)
+            };
+            state.sequence_length =
+                fsr::next_sequence_length(state.sequence_length, phases, restart);
+            state.jittered = translation * view_proj;
+            state.current = view_proj;
+            state.previous = reproject.as_mat4() * view_proj;
+        }
+        translation
     }
 
     /// This frame's jitter in clip space, the translation `jitter` multiplies into the
@@ -545,7 +708,7 @@ impl Post {
         }
         let (size, output) = self.sizes(window, pack);
         let history_size = self.taa_on.then_some(output);
-        target.size != size || target.taa.as_ref().map(|h| h.size) != history_size
+        !target.fits(size, history_size, self.fsr_on)
     }
 
     /// The world's colour and depth targets this frame, or `None` to draw
@@ -572,11 +735,7 @@ impl Post {
         loop {
             let (size, output) = self.sizes(window, pack);
             let history_size = self.taa_on.then_some(output);
-            if self
-                .target
-                .as_ref()
-                .is_some_and(|t| t.size == size && t.taa.as_ref().map(|h| h.size) == history_size)
-            {
+            if (self.target.as_ref()).is_some_and(|t| t.fits(size, history_size, self.fsr_on)) {
                 break;
             }
             self.target = None;
@@ -659,7 +818,11 @@ impl Post {
             )
             .create_view(&Default::default());
             let group = self.bind(device, &color);
-            let taa = history_size.and_then(|output| {
+            let fsr = history_size.filter(|_| self.fsr_on).and_then(|output| {
+                let res = self.fsr_resources.as_ref()?.as_ref()?;
+                Some(res.targets(size, output, self.format, |v| self.bind(device, v)))
+            });
+            let taa = history_size.filter(|_| fsr.is_none()).and_then(|output| {
                 let res = self.taa_resources.as_ref()?;
                 let history = [0, 1].map(|_| {
                     make_tex("TAA history", output, HISTORY_FORMAT, sampled)
@@ -706,7 +869,9 @@ impl Post {
                 color,
                 depth,
                 group,
+                history_size,
                 taa,
+                fsr,
                 resolved: None,
             }
         }
@@ -779,7 +944,7 @@ impl Post {
     /// upscaling makes larger than the world's, else the world's target's.
     pub(super) fn resolved_size(&self) -> Option<[u32; 2]> {
         let target = self.target.as_ref()?;
-        Some(target.taa.as_ref().map_or(target.size, |h| h.size))
+        Some(target.history_size.unwrap_or(target.size))
     }
 
     /// Bindings that copy (or anti-alias) `view` onto the screen in `finish_with`.
@@ -802,12 +967,22 @@ impl Post {
 
     /// Draw the scaled world onto `screen`, through TAA when this frame's `jitter` had it on.
     pub fn finish(
-        &self,
+        &mut self,
         uploads: &mut super::upload::Uploads,
         encoder: &mut wgpu::CommandEncoder,
         screen: &wgpu::TextureView,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
+        if self.target.is_none() {
+            return;
+        }
+        let motion = self.fsr_object_motion(uploads, encoder);
+        if let Some((res, frame, t)) = self.fsr_frame(motion.as_ref()) {
+            // FSR sharpens its own output (RCAS).
+            let shown = res.resolve(uploads, encoder, &frame, t, timing.as_deref_mut());
+            self.draw_onto(encoder, screen, shown, &self.copy, timing);
+            return;
+        }
         let Some(target) = &self.target else { return };
         let Some((res, frame, taa)) = self.taa_frame() else {
             self.finish_with(encoder, screen, &target.group, timing.as_deref_mut());
@@ -834,6 +1009,12 @@ impl Post {
         encoder: &mut wgpu::CommandEncoder,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) -> Option<wgpu::TextureView> {
+        let motion = self.fsr_object_motion(uploads, encoder);
+        if let Some((res, frame, t)) = self.fsr_frame(motion.as_ref()) {
+            // FSR's output, sharpened by its RCAS, in the frame's encoding.
+            res.resolve(uploads, encoder, &frame, t, timing.as_deref_mut());
+            return Some(t.output_view.clone());
+        }
         // Made only for a frame TAA resolves.
         let sharpened = (self.taa_frame().is_some() && self.taa_upscale() > 1.0)
             .then(|| self.resolved(device))
@@ -879,8 +1060,74 @@ impl Post {
             reproject: self.taa_this_frame.reproject,
             reset: self.taa_this_frame.jitter[2] > 0.5,
             index: self.taa_frame,
+            previous_jitter_pixels: self.jitter_pixels(),
+            frames: 0,
+            jitter_sequence_length: 0,
+            projection: self.fsr_state.projection,
+            object_motion: None,
+            sharpness: None,
         };
         Some((res, frame, taa))
+    }
+
+    /// Draws the entities' own motion vectors for FSR this frame, where it runs and
+    /// `track_entities` gave it them.
+    fn fsr_object_motion(
+        &mut self,
+        uploads: &mut super::upload::Uploads,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Option<wgpu::TextureView> {
+        if !self.fsr_on || !self.fsr_motion_tracked {
+            return None;
+        }
+        let target = self.target.as_ref().filter(|t| t.fsr.is_some())?;
+        let device = self.fsr_resources.as_ref()?.as_ref()?.device();
+        let motion = self.fsr_motion.as_mut()?;
+        let s = &self.fsr_state;
+        motion.prepare_with(
+            device,
+            target.size,
+            s.jittered,
+            s.current,
+            s.previous,
+            |buffer, bytes| uploads.buffer(encoder, buffer, 0, bytes),
+        );
+        Some(motion.draw(device, encoder, &target.depth))
+    }
+
+    /// What FSR resolves this frame, when `jitter` had it on and the target has its resources.
+    fn fsr_frame<'s>(
+        &'s self,
+        object_motion: Option<&'s wgpu::TextureView>,
+    ) -> Option<(&'s fsr::Fsr, UpscaleFrame<'s>, &'s fsr::Targets)> {
+        if !self.fsr_on {
+            return None;
+        }
+        let target = self.target.as_ref()?;
+        let t = target
+            .fsr
+            .as_ref()
+            .filter(|_| self.taa_previous.is_some())?;
+        let res = self.fsr_resources.as_ref()?.as_ref()?;
+        let s = &self.fsr_state;
+        let frame = UpscaleFrame {
+            color: &target.color,
+            depth: &target.depth,
+            render_size: target.size,
+            output_size: t.output,
+            jitter_clip: [self.taa_this_frame.jitter[0], self.taa_this_frame.jitter[1]],
+            jitter_pixels: s.jitter_pixels,
+            reproject: self.taa_this_frame.reproject,
+            reset: self.taa_this_frame.jitter[2] > 0.5,
+            index: self.taa_frame,
+            previous_jitter_pixels: s.previous_jitter_pixels,
+            frames: s.frames,
+            jitter_sequence_length: s.sequence_length,
+            projection: s.projection,
+            object_motion,
+            sharpness: (self.sharpness > 0.0).then_some(self.sharpness),
+        };
+        Some((res, frame, t))
     }
 
     /// Draw what `group` binds (`bind`) onto `screen`.

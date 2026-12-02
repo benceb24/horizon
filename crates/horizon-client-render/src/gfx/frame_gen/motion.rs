@@ -212,6 +212,26 @@ impl ObjectMotion {
         current: Mat4,
         previous: Mat4,
     ) {
+        self.prepare_with(
+            device,
+            size,
+            jittered,
+            current,
+            previous,
+            |buffer, bytes| queue.write_buffer(buffer, 0, bytes),
+        );
+    }
+
+    /// `prepare`, writing its buffers through `write` (the start of the buffer, the bytes).
+    pub(in crate::gfx) fn prepare_with(
+        &mut self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+        jittered: Mat4,
+        current: Mat4,
+        previous: Mat4,
+        mut write: impl FnMut(&wgpu::Buffer, &[u8]),
+    ) {
         if self.target.as_ref().is_none_or(|t| t.0 != size) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("Frame generation motion"),
@@ -236,14 +256,14 @@ impl ObjectMotion {
             self.vertices = vertex_buffer(device, (bytes.len() as u64).next_power_of_two());
         }
         if !bytes.is_empty() {
-            queue.write_buffer(&self.vertices, 0, bytes);
+            write(&self.vertices, bytes);
         }
         let params = Params {
             jittered: jittered.to_cols_array_2d(),
             current: current.to_cols_array_2d(),
             previous: previous.to_cols_array_2d(),
         };
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        write(&self.params, bytemuck::bytes_of(&params));
     }
 
     /// Draw the staged entities' motion vectors where `depth` (the world's, at `prepare`'s
