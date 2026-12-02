@@ -95,6 +95,8 @@ fn run_launcher() {
     #[cfg(windows)]
     backend::remove_replaced_binaries();
     backend::cleanup_launcher_updates();
+    // The game shipped beside the launcher (`game/`): installed and selected, never looked for online.
+    horizon_launcher::bundled::install();
     // What the launcher downloads goes through the player's proxy, if they set one: the parts
     // that build their own agents (`horizon-port-pack`) are told before anything starts.
     horizon_launcher::proxy::announce(horizon_launcher::backend::Settings::load().proxy);

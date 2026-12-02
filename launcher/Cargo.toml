@@ -136,3 +136,8 @@ strip = true
 # builds too: unoptimised, one Blur step took 0.7-1 s and one Glass step 70 ms.
 [profile.dev.package.horizon-launcher-scenery]
 opt-level = 3
+
+# GPUI's Windows platform, patched to compile its shaders at startup with Windows' own
+# d3dcompiler_47.dll instead of fxc.exe at build time, so the launcher cross-compiles from Linux.
+[patch.crates-io]
+gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
