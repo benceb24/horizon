@@ -9,7 +9,7 @@ use crate::{
     graphics::{
         EntityCullingMode, FarDetail, FrameGeneration, GpuCullingMode, GraphicsApi, HdrLook,
         HdrMode, HdrSetup as Setup, LeafCullingMode, Overlay, Pacing, ParallelTickMode,
-        ParticleCullingMode, PresentMode, Preset, RayTracingMode, Upscaling,
+        ParticleCullingMode, PresentMode, Preset, RayTracingMode, Upscaler, Upscaling,
     },
     graphics_style::Cost,
     lang,
@@ -990,11 +990,15 @@ impl H {
                 "Anti-aliasing",
                 match (g.msaa4x && out.msaa, g.fxaa, g.taa) {
                     (true, _, _) => "4x MSAA",
-                    (_, _, true) => "TAA",
+                    (_, _, true) => g.upscaler.label(),
                     (_, true, false) => "FXAA",
                     (_, false, false) => "Off",
                 },
             ),
+            // FSR's own name for its 1x mode.
+            H::Upscaling if g.upscaler == Upscaler::Fsr31 && g.upscaling == Upscaling::Native => {
+                labelled("Upscaling", "Native AA")
+            }
             H::Upscaling => labelled("Upscaling", g.upscaling.label()),
             H::UpscalingSharpness => {
                 labelled("Upscaling Sharpness", format!("{}%", g.upscaling_sharpness))
@@ -1128,19 +1132,25 @@ impl H {
             H::DynamicResolution => g.dynamic_resolution = !g.dynamic_resolution,
             H::DitherCutoutMips => g.dither_cutout_mips = !g.dither_cutout_mips,
             H::PresentMode => g.present_mode = step(&PresentMode::ALL, g.present_mode, back),
-            // Off, FXAA, TAA, and 4x MSAA where the renderer can draw it.
+            // Off, FXAA, TAA, FSR 3.1, and 4x MSAA where the renderer can draw it.
             H::Antialiasing => {
-                let modes = if out.msaa { 4 } else { 3 };
+                let modes = if out.msaa { 5 } else { 4 };
                 let i = if g.msaa4x {
-                    3
+                    4
                 } else if g.taa {
-                    2
+                    2 + usize::from(g.upscaler == Upscaler::Fsr31)
                 } else {
                     usize::from(g.fxaa)
                 };
                 let i = (i + if back { modes - 1 } else { 1 }) % modes;
-                (g.fxaa, g.taa, g.msaa4x) = (i == 1, i == 2, i == 3);
-                if !g.taa {
+                (g.fxaa, g.taa, g.msaa4x) = (i == 1, i == 2 || i == 3, i == 4);
+                if g.taa {
+                    g.upscaler = if i == 3 {
+                        Upscaler::Fsr31
+                    } else {
+                        Upscaler::Taa
+                    };
+                } else {
                     g.upscaling = Upscaling::Native;
                 }
             }
@@ -2427,7 +2437,7 @@ mod tests {
         let mut s = Settings::default();
         let item = Item::Horizon(H::Antialiasing);
         let msaa = EffectiveOutput { msaa: true, ..NONE };
-        for label in ["FXAA", "TAA", "4x MSAA", "Off"] {
+        for label in ["FXAA", "TAA", "FSR 3.1", "4x MSAA", "Off"] {
             item.cycle(&mut s, false, [854, 480], &msaa);
             assert_eq!(
                 item.label(&s, &msaa).plain(),
@@ -2443,11 +2453,18 @@ mod tests {
         // Upscaling needs TAA: a ratio turns it on, leaving TAA goes back to Native.
         s.horizon.taa = false;
         s.horizon.msaa4x = false;
+        s.horizon.upscaler = Upscaler::Taa;
         let upscaling = Item::Horizon(H::Upscaling);
         upscaling.cycle(&mut s, false, [854, 480], &NONE);
         assert_eq!(upscaling.label(&s, &NONE).plain(), "Upscaling: Quality");
         assert!(s.horizon.taa);
-        // A renderer that can't draw 4x MSAA goes from TAA to Off.
+        // FSR 3.1 upscales in TAA's place, its 1x named Native AA; a renderer that can't draw
+        // 4x MSAA goes from it to Off.
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(item.label(&s, &NONE).plain(), "Anti-aliasing: FSR 3.1");
+        assert_eq!(upscaling.label(&s, &NONE).plain(), "Upscaling: Quality");
+        s.horizon.upscaling = Upscaling::Native;
+        assert_eq!(upscaling.label(&s, &NONE).plain(), "Upscaling: Native AA");
         item.cycle(&mut s, false, [854, 480], &NONE);
         assert_eq!(s.horizon.upscaling, Upscaling::Native);
         assert_eq!(item.label(&s, &NONE).plain(), "Anti-aliasing: Off");
