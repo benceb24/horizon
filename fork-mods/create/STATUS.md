@@ -21,5 +21,36 @@ Known gaps of slice 1:
 - Connected textures (casings, windows) are Create code: windows and casings show their base
   texture.
 - Copper shingles and tiles don't weather; doors don't slide (they open like oak doors).
-- Parts Create draws with block entity renderers (cogwheels, shafts, press head, mixer whisk, fan
-  propeller, water wheel, crank handle) are invisible until slice 2/3.
+- Parts Create draws with block entity renderers for machines (press head, mixer whisk, fan
+  propeller) are invisible until slice 3.
+
+## Slice 2: kinetics (done)
+
+- One block entity type, `create:kinetic`, for the 25 kinetic blocks (`src/kinetics/kinds.rs`):
+  shafts, cogwheels, large cogwheels, encased shafts and cogwheels, gearbox, clutch, gearshift,
+  hand crank, water wheels, creative motor, and the machines' stress (press, mixer, millstone,
+  fan, turntable, crushing wheel; gauges).
+- The network (`src/kinetics/network.rs`) is solved from scratch for the blocks a change reaches,
+  once per level tick (`level_tick_post`): sources fastest first, Create's speed modifiers (axis,
+  gearbox sides, clutch/gearshift, small/large cogs 1:-1, 1:-2, large-large), stress
+  `sum(impact*|rpm|)` against capacity `sum(capacity*|generated rpm|)`, overstress stops the
+  network, opposed sources / gear loops that don't close / over 256 rpm break the block (as Create).
+  Unit tests cover them without the game (`cargo test`).
+- Generators: hand crank (32 rpm, 8 su/rpm, 10 ticks per click as `inUse`), water wheels
+  (Create's flow score every 60 ticks, 8 rpm / size), creative motor (16 rpm, 16384 su/rpm).
+- Each block entity stores `Speed` (0 when overstressed), `Theoretical`, `Overstressed`, `Stress`,
+  `Capacity`; clients get them through the update tag.
+- Rendering (`src/render.rs`): shafts and cogwheels draw their own model, gearboxes and encased
+  shafts shaft halves (standalone forms of `create:block/shaft_half`), the crank its handle, the
+  motor its shaft; all kept geometry spinning on the client clock at `rpm * 0.3` degrees per tick
+  with Create's 22.5/11.25 degree offsets.
+- Placement (`src/placement.rs`): Create's rules for kinetic blocks (line up with a neighbour's
+  shaft, crank on the clicked face, motor towards a shaft, gearbox axis Y, press along a shaft);
+  other blocks with a declared facing or axis face away from the player.
+- Checked in the game: a motor drives shafts, a meshing cog turns the other way, the gearbox
+  reverses straight through and turns the corner; a crank click turns its network at -32 rpm with
+  a press at exactly its capacity (256 su); parts visibly turn between two frames.
+
+Gaps of slice 2: water wheel tested only by unit test; the large water wheel's 3x3 structure blocks
+are not placed; valve handles act as cranks; sneak-cranking backwards isn't read (the click has no
+sneak flag); networks over 4096 blocks are solved in part; goggles' overlay is not drawn.
