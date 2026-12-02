@@ -53,6 +53,16 @@ impl Gpu {
         world: World<'_>,
         inputs: horizon_shaders::GameInputs,
     ) -> PackPost {
+        self.load_with(files, world, inputs, horizon_shaders::Macros::standard())
+    }
+    /// `load`, the pack read with `macros`.
+    pub(super) fn load_with(
+        &self,
+        files: Vec<(String, String)>,
+        world: World<'_>,
+        inputs: horizon_shaders::GameInputs,
+        mut macros: horizon_shaders::Macros,
+    ) -> PackPost {
         use std::io::{Cursor, Write};
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, contents) in files {
@@ -68,7 +78,6 @@ impl Gpu {
             zip.finish().unwrap().into_inner(),
         )
         .unwrap();
-        let mut macros = horizon_shaders::Macros::standard();
         let (properties, _) = horizon_shaders::read_properties(&pack, &mut macros);
         let post = horizon_shaders::load_post(&pack, "", &properties, &macros, &inputs);
         assert!(

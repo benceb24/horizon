@@ -1,6 +1,7 @@
 //! Reads real packs as black boxes: `HORIZON_TEST_SHADER_PACKS=<folder> cargo test -p
 //! horizon-shaders --release -- --ignored --nocapture`. The folder (and its subfolders) holds
 //! pack zips or folders, which are never committed; this prints what was read and how long it took.
+//! `DISTANT_HORIZONS=1` reads them as with far terrain on: packs with `dh_*` programs load them.
 
 use std::path::Path;
 use std::time::Instant;
@@ -33,6 +34,9 @@ fn real_packs_read() {
             // (at Mipmap Levels 4), then the features the pack turns on.
             let mut macros = Macros::standard();
             macros.define_renderer(4);
+            if std::env::var_os("DISTANT_HORIZONS").is_some() {
+                macros.define_distant_horizons();
+            }
             let (shaders, feature_notes) = horizon_shaders::read_properties(&pack, &mut macros);
             let ids: Vec<Properties> = ["block", "item", "entity", "dimension"]
                 .iter()
@@ -222,6 +226,8 @@ fn real_packs_read() {
                         .into(),
                     index: "uint(@)".into(),
                 }),
+                // As the game's: far tiles told apart, so `dh_*` programs load with the macro.
+                far_tile: Some("(hz_v_pos.y > 0.0)".into()),
             };
                 let mut macros = macros.clone();
                 if std::env::var_os("SUBGROUPS").is_some() {
@@ -231,6 +237,14 @@ fn real_packs_read() {
                     println!("    {note}");
                 }
                 let post = load_post(&pack, &folder, &shaders, &macros, &inputs);
+                if macros.is_defined("DISTANT_HORIZONS") {
+                    let loaded = |p: &Option<horizon_shaders::PostProgram>| p.is_some();
+                    println!(
+                        "    {folder}: dh_terrain {}, dh_water {}",
+                        loaded(&post.dh_terrain),
+                        loaded(&post.dh_water)
+                    );
+                }
                 if std::env::var_os("BACKENDS").is_some() {
                     backends(&post);
                 }

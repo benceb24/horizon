@@ -252,7 +252,7 @@ pub fn translate_composite(
     fragment: &Preprocessed,
     target: Target,
 ) -> Result<Program, Vec<Error>> {
-    translate(vertex, fragment, target, None, false)
+    translate(vertex, fragment, target, None, Camera::Gbuffers)
 }
 
 /// Translates a gbuffers-style program (`gbuffers_terrain`...) drawing the game's geometry
@@ -263,7 +263,7 @@ pub fn translate_gbuffers(
     target: Target,
     inputs: &GbuffersInputs,
 ) -> Result<Program, Vec<Error>> {
-    translate(vertex, fragment, target, Some(inputs), false)
+    translate(vertex, fragment, target, Some(inputs), Camera::Gbuffers)
 }
 
 /// Translates a shadow program (`shadow`, `shadow_water`...) drawing the game's geometry
@@ -274,7 +274,43 @@ pub fn translate_shadow(
     fragment: &Preprocessed,
     inputs: &GbuffersInputs,
 ) -> Result<Program, Vec<Error>> {
-    translate(vertex, fragment, Target::Buffers, Some(inputs), true)
+    translate(
+        vertex,
+        fragment,
+        Target::Buffers,
+        Some(inputs),
+        Camera::Shadow,
+    )
+}
+
+/// Translates a program drawing far terrain (`dh_terrain`, `dh_water`) described by `inputs`
+/// into the pack's buffers (Iris ShaderDoc's `dh-support.md`): the compatibility projection is
+/// `dhProjection`, the frame's `gbufferProjection` is not declared for it (packs declare a
+/// global of that name there, set from `dhProjection`), and `dhMaterialId` is declared for the
+/// vertex stage unless the pack declares it, read from the input `crate::DH_MATERIAL_ID`.
+pub fn translate_distant(
+    vertex: &Preprocessed,
+    fragment: &Preprocessed,
+    inputs: &GbuffersInputs,
+) -> Result<Program, Vec<Error>> {
+    translate(
+        vertex,
+        fragment,
+        Target::Buffers,
+        Some(inputs),
+        Camera::Distant,
+    )
+}
+
+/// Whose matrices a program's compatibility profile reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Camera {
+    /// The frame's (`gbufferModelView`, `gbufferProjection`).
+    Gbuffers,
+    /// The shadow camera's (5.2).
+    Shadow,
+    /// The frame's model-view and far terrain's projection (`dhProjection`).
+    Distant,
 }
 
 /// The matrices of the compatibility profile in a gbuffers-style program, from the frame's.
@@ -313,12 +349,14 @@ fn translate(
     fragment: &Preprocessed,
     target: Target,
     gbuffers: Option<&GbuffersInputs>,
-    shadow: bool,
+    camera: Camera,
 ) -> Result<Program, Vec<Error>> {
-    let matrices = if shadow {
-        GBUFFERS_MATRICES.replace("gbuffer", "shadow")
-    } else {
-        GBUFFERS_MATRICES.to_owned()
+    let shadow = camera == Camera::Shadow;
+    let distant = camera == Camera::Distant;
+    let matrices = match camera {
+        Camera::Shadow => GBUFFERS_MATRICES.replace("gbuffer", "shadow"),
+        Camera::Distant => GBUFFERS_MATRICES.replace("gbufferProjection", "dhProjection"),
+        Camera::Gbuffers => GBUFFERS_MATRICES.to_owned(),
     };
     let (vertex_flat, fragment_flat) = (
         reachability::prepare(vertex),
@@ -384,6 +422,11 @@ fn translate(
             "gbufferProjection",
             "gbufferProjectionInverse",
         ] {
+            let name = match name {
+                "gbufferProjection" if distant => "dhProjection",
+                "gbufferProjectionInverse" if distant => "dhProjectionInverse",
+                n => n,
+            };
             uniforms.insert(name.to_owned(), "mat4".to_owned());
             if shadow {
                 uniforms.insert(name.replace("gbuffer", "shadow"), "mat4".to_owned());
@@ -511,6 +554,21 @@ fn translate(
     let chunk_fade = gbuffers
         .and_then(|g| g.attributes.iter().find(|(n, _)| n == "mc_chunkFade"))
         .filter(|_| uses_name(&vertex.code, "mc_chunkFade") && !v.globals.contains("mc_chunkFade"));
+    // Far terrain's material (`dhMaterialId`), declared for the pack as Iris's DH page says,
+    // unless the pack declares it itself (then it is an attribute like any other).
+    let dh_material = gbuffers
+        .filter(|_| distant)
+        .filter(|_| uses_name(&vertex.code, crate::DH_MATERIAL_ID))
+        .filter(|_| {
+            !v.globals.contains(crate::DH_MATERIAL_ID)
+                && !v.attributes.iter().any(|a| a.0 == crate::DH_MATERIAL_ID)
+        })
+        .map(|g| {
+            g.attributes
+                .iter()
+                .find(|(n, _)| n == crate::DH_MATERIAL_ID)
+                .map_or_else(|| "0".to_owned(), |(_, value)| value.clone())
+        });
     let header = |stage: &Stage| {
         let mut h = resources(&uniforms, &samplers, &images);
         match (alpha_test_ref, &part_ref) {
@@ -565,6 +623,9 @@ fn translate(
             if chunk_fade.is_some() {
                 h.push_str("float mc_chunkFade;\n");
             }
+            if dh_material.is_some() {
+                writeln!(h, "int {};", crate::DH_MATERIAL_ID).unwrap();
+            }
         }
         h.push_str(&stage.prelude());
         h
@@ -582,6 +643,9 @@ fn translate(
             vertex_main.push_str(&matrices);
             vertex_main.push_str(&inputs.body);
         }
+    }
+    if let Some(value) = &dh_material {
+        writeln!(vertex_main, "    {} = int({value});", crate::DH_MATERIAL_ID).unwrap();
     }
     if let Some((_, value)) = chunk_fade {
         writeln!(vertex_main, "    mc_chunkFade = {value};").unwrap();

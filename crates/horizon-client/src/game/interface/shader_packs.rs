@@ -549,6 +549,18 @@ impl Game<'_> {
             Dim::Nether => -1,
             Dim::End => 1,
         };
+        // A pack that draws far terrain with programs of its own was loaded for far terrain on or
+        // off (`DISTANT_HORIZONS`): it loads again when that changes.
+        let far_terrain = self.lod.is_some();
+        if !native
+            && let Some(renderer) = &mut self.renderer
+            && renderer.shader_pack_dimension().is_some()
+            && renderer
+                .pack_far_terrain()
+                .is_some_and(|on| on != far_terrain)
+        {
+            renderer.unload_shader_pack();
+        }
         if native {
             // One of Horizon's own packs (game/modding/native_shaders.rs).
             self.tick_native_shader_pack(&path);
@@ -566,6 +578,14 @@ impl Game<'_> {
                     Ok(pack) => {
                         let mut macros = Macros::standard();
                         renderer.define_pack_macros(&mut macros);
+                        let folder = dimension_folder_named(&pack, self.dim.id(), dimension);
+                        // Far terrain drawn by the pack's own `dh_*` programs: they, and every
+                        // property file, see `DISTANT_HORIZONS` (docs/graphics.md).
+                        let distant = horizon_shaders::has_distant_horizons(&pack, &folder);
+                        if distant && far_terrain {
+                            macros.define_distant_horizons();
+                        }
+                        renderer.set_pack_far_terrain(distant.then_some(far_terrain));
                         // Its conditionals test the pack's options too.
                         let (properties, notes) =
                             horizon_shaders::read_properties(&pack, &mut macros);
@@ -593,13 +613,16 @@ impl Game<'_> {
                                 })
                                 .collect(),
                         );
-                        let folder = dimension_folder_named(&pack, self.dim.id(), dimension);
                         // Without room in video memory for its block atlas it is not loaded.
                         let inputs = renderer.pack_inputs().map_err(|refused| {
                             no_room = refused.is_no_room();
                             refused.reason
                         })?;
                         let mut post = load_post(&pack, &folder, &properties, &macros, &inputs);
+                        // Far tiles' materials (`dhMaterialId`), by their sprites' names.
+                        post.dh_materials = horizon_shaders::dh_layer_materials(
+                            (self.pack.render.sprite_layers.iter()).map(|(n, &l)| (n.as_str(), l)),
+                        );
                         // Textures that name one of the game's: from the resource packs over
                         // the game's own resources.
                         let resources = self.pack.source.clone();

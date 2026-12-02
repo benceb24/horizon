@@ -178,7 +178,7 @@ fn terrain_source_ownership_gpu() {
     ]));
     let vertex_storage = storage(bytemuck::cast_slice(&vertices));
     let rects = storage(bytemuck::cast_slice(
-        &super::super::pack_post::terrain_tables(&[31, -1, 47, 59], &[0, 1]),
+        &super::super::pack_post::terrain_tables(&[31, -1, 47, 59], &[0, 1], &[]),
     ));
     let group = |set: u32, buffers: &[&wgpu::Buffer]| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -385,7 +385,7 @@ fn terrain_source_ownership_gpu() {
     // Reload changes only the immutable mapping; the same raw state/owner records
     // resolve to new material ids without baking a previous pack's ids into a mesh.
     let changed = storage(bytemuck::cast_slice(
-        &super::super::pack_post::terrain_tables(&[211, -1, 223, 59], &[0, 1]),
+        &super::super::pack_post::terrain_tables(&[211, -1, 223, 59], &[0, 1], &[]),
     ));
     let changed_groups = [
         groups[0].clone(),
@@ -592,7 +592,7 @@ fn packed_and_fallback_sources_reach_shader_gpu() {
     let ids = storage(bytemuck::cast_slice(&expanded));
     let vertex_storage = storage(bytemuck::cast_slice(&packed));
     let rects = storage(bytemuck::cast_slice(
-        &super::super::pack_post::terrain_tables(&[31, -1, 47, 59], &[0, 1]),
+        &super::super::pack_post::terrain_tables(&[31, -1, 47, 59], &[0, 1], &[]),
     ));
     let group = |set: u32, buffers: &[&wgpu::Buffer]| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -778,7 +778,7 @@ fn far_packed_sources_reach_shader_gpu() {
     let ids = storage(bytemuck::cast_slice(&expanded));
     let vertex_storage = storage(bytemuck::cast_slice(&packed));
     let rects = storage(bytemuck::cast_slice(
-        &super::super::pack_post::terrain_tables(&[31, -1, 47, 59], &[0, 1]),
+        &super::super::pack_post::terrain_tables(&[31, -1, 47, 59], &[0, 1], &[]),
     ));
     let group = |set: u32, buffers: &[&wgpu::Buffer]| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -836,5 +836,140 @@ fn far_packed_sources_reach_shader_gpu() {
             "far compact2 pos {i}"
         );
         assert_eq!(actual[i * 2 + 1][3], 0.0, "far compact2 emission {i}");
+    }
+}
+
+/// A far tile's quad reads its sprite layer's far terrain material from the terrain tables
+/// (`dhMaterialId`), and the far-tile test (`GameInputs::far_tile`) tells a far tile's instance
+/// from a section's by its UV step.
+#[test]
+fn far_material_and_tile_reach_shader_gpu() {
+    let _gpu = crate::gfx::test_gpu::lock();
+    let instance = crate::gfx::test_gpu::instance();
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let atlas = PackAtlas::new(&device, &mut encoder, &[texture], 1, 1, 1).unwrap();
+    queue.submit([encoder.finish()]);
+    let inputs = atlas.terrain_inputs(true);
+    let far_tile = game_terrain(Some(inputs.clone()), &[], true)
+        .far_tile
+        .expect("terrain tells far tiles apart");
+    // Two far quads of sprite layer 1 (word 1's low half), packed as records (one alone would
+    // not be smaller than its vertices, and stays unpacked).
+    let quad = crate::lod::packed::corners([u32::MAX, 1, 64, 0, 0, (4 << 3) | (4 << 14)]).unwrap();
+    let record = crate::lod::packed::pack(&quad).expect("far quad packs");
+    let packed = crate::mesher::packed::place(&[Some(record); 2], &[quad; 2]);
+    assert!(!packed.is_empty());
+    let declarations = inputs
+        .declarations
+        .lines()
+        .filter(|l| !l.starts_with("layout(location"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let material = (inputs.attributes.iter())
+        .find(|(n, _)| n == horizon_shaders::DH_MATERIAL_ID)
+        .unwrap()
+        .1
+        .clone();
+    let source = format!(
+        "#version 450\n{declarations}\n\
+         layout(local_size_x=1) in;\n\
+         layout(set=0,binding=0) buffer Results {{ vec4 result[]; }};\n\
+         void main() {{\n\
+         uint out_idx=gl_GlobalInvocationID.x;\n\
+         uint hz_index=0x20000000u + out_idx;\n\
+         vec3 hz_v_pos=vec3(0.0); uvec2 hz_v_uv=uvec2(0); uint hz_v_layer=0u; vec4 hz_v_color=vec4(1); uvec2 hz_v_light=uvec2(0);\n\
+         vec4 hz_Vertex, hz_MultiTexCoord0, hz_MultiTexCoord1, hz_MultiTexCoord2, hz_Color; vec3 hz_Normal;\n\
+         {}\nresult[2u*out_idx]=vec4(float({material}), {far_tile} ? 1.0 : 0.0, 0.0, 0.0); result[2u*out_idx+1u]=vec4(0.0);\n}}",
+        inputs.body.replace("gl_VertexIndex", "hz_index"),
+    );
+    let module = naga::front::glsl::Frontend::default()
+        .parse(
+            &naga::front::glsl::Options::from(naga::ShaderStage::Compute),
+            &source,
+        )
+        .unwrap();
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Far terrain material"),
+        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &shader,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let storage = |bytes: &[u8]| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytes,
+            usage: wgpu::BufferUsages::STORAGE,
+        })
+    };
+    let group = |set: u32, buffers: &[&wgpu::Buffer]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(set),
+            entries: &buffers
+                .iter()
+                .enumerate()
+                .map(|(i, b)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: b.as_entire_binding(),
+                })
+                .collect::<Vec<_>>(),
+        })
+    };
+    let sources = storage(bytemuck::cast_slice(&[0u32; 8]));
+    let vertices = storage(bytemuck::cast_slice(&packed));
+    // Layer 0 water (12), layer 1 leaves (1); no source states.
+    let tables = storage(bytemuck::cast_slice(
+        &super::super::pack_post::terrain_tables(&[], &[0, 1, 0, 1], &[12, 1]),
+    ));
+    let slots = storage(bytemuck::cast_slice(&[0u32]));
+    // A far tile's instance (`lod::instance`), then a section's (`section_instance`).
+    for (step, far) in [
+        (1.0 / crate::mesher::TILED_UV_STEPS, 1.0),
+        (1.0 / crate::mesher::UV_STEPS, 0.0),
+    ] {
+        let result = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 8 * 32,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let origins = storage(bytemuck::cast_slice(&[[0.0f32, 0.0, 0.0, step]]));
+        let groups = [
+            group(0, &[&result]),
+            group(1, &[&slots, &origins]),
+            group(2, &[]),
+            group(3, &[&sources, &vertices, &tables]),
+        ];
+        let actual = dispatch(&device, &queue, &pipeline, &groups, &result);
+        for corner in 0..8 {
+            assert_eq!(actual[corner * 2], [1.0, far, 0.0, 0.0], "corner {corner}");
+        }
     }
 }

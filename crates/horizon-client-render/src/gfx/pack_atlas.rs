@@ -761,10 +761,21 @@ pub fn game_terrain(
             }),
             ..t.clone()
         }),
+        // A far tile's instance carries the tiles' UV step (`lod::instance`), a section's the
+        // finer one of sections: the same test `solid` makes.
+        far_tile: state_layers.then(|| FAR_TILE.to_owned()),
         terrain,
         ..Default::default()
     }
 }
+
+/// GLSL: the terrain vertex is a far tile's (`TILED_UV_STEPS`), not a section's (`UV_STEPS`).
+const FAR_TILE: &str = "(hz_uv_scale > 0.0009765625)";
+
+/// GLSL: the far quad's `DH_BLOCK_*` material (`dhMaterialId`), from its sprite layer, in flat
+/// draws: the table after the ids (`pack_post::terrain_tables`); `UNKNOWN` past its end.
+const DH_MATERIAL: &str = "(2u + uint(hz_tables[0]) + 2u * uint(hz_tables[1]) + hz_layer < uint(hz_tables.length()) \
+    ? hz_tables[2u + uint(hz_tables[0]) + 2u * uint(hz_tables[1]) + hz_layer] : 0)";
 
 impl PackAtlas {
     /// The vertex inputs of a gbuffers program drawing terrain (`TerrainVertex`, terrain.wgsl's
@@ -912,6 +923,12 @@ impl PackAtlas {
             ("vaUV2", "hz_MultiTexCoord1.xy"),
             ("vaColor", "hz_Color"),
             ("vaNormal", "hz_Normal"),
+            // Far terrain's material: from the terrain tables in flat draws, which carry it;
+            // others have no table, and read `DH_BLOCK_UNKNOWN`.
+            (
+                horizon_shaders::DH_MATERIAL_ID,
+                if flat { DH_MATERIAL } else { "0" },
+            ),
         ];
         horizon_shaders::GbuffersInputs {
             declarations,

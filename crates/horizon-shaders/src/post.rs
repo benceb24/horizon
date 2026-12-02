@@ -496,6 +496,15 @@ pub struct Post {
     pub terrain_cutout: Option<PostProgram>,
     /// What draws translucent terrain (water, stained glass) after deferred.
     pub water: Option<PostProgram>,
+    /// What draws far solid terrain (`dh_terrain`), before `terrain`, into the same buffers and
+    /// far terrain's own depth; when it loads, `terrain` leaves far tiles out.
+    pub dh_terrain: Option<PostProgram>,
+    /// What draws far translucent terrain (`dh_water`), before `water`; when it loads, `water`
+    /// leaves far tiles out.
+    pub dh_water: Option<PostProgram>,
+    /// Each sprite layer's `DH_BLOCK_*` material (`crate::dh_layer_materials`), which
+    /// `dhMaterialId` reads: the game fills it in, from its sprites' names.
+    pub dh_materials: Vec<i32>,
     /// The pack has no program for solid and cutout terrain (none of `gbuffers_terrain`'s
     /// chain, nor `_solid` or `_cutout`), or for translucent terrain (none of
     /// `gbuffers_water`'s): nothing draws that terrain, into no buffer nor depth. Iris 1.11.7
@@ -595,6 +604,8 @@ impl Post {
             &self.terrain,
             &self.terrain_cutout,
             &self.water,
+            &self.dh_terrain,
+            &self.dh_water,
             &self.sky,
             &self.sky_textured,
             &self.entities,
@@ -716,6 +727,17 @@ pub struct GameInputs {
     pub terrain_geometry: Option<crate::GeometryInputs>,
     /// Entities and block entities read vertex by vertex, for the same.
     pub entity_geometry: Option<crate::GeometryInputs>,
+    /// A GLSL `bool` expression of `terrain`'s vertex inputs (set by its `body`): the vertex is
+    /// a far tile's (Horizon's distant terrain), not a chunk section's. Given, a pack loaded with
+    /// `DISTANT_HORIZONS` draws far tiles with its `dh_terrain` and `dh_water` programs (when it
+    /// has them) and leaves them out of `gbuffers_terrain` and `gbuffers_water`.
+    pub far_tile: Option<String>,
+}
+
+/// GLSL run last in a vertex stage: the vertex leaves the clip volume when `condition` holds,
+/// so its quad draws nothing (the way terrain's two parts leave each other's quads out).
+fn leave_out(condition: &str) -> String {
+    format!("    if ({condition}) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n")
 }
 
 /// Loads the post-processing programs of `folder` and, for the geometry `inputs` describes, the
@@ -756,6 +778,9 @@ pub fn load_post(
         terrain: None,
         terrain_cutout: None,
         water: None,
+        dh_terrain: None,
+        dh_water: None,
+        dh_materials: Vec::new(),
         terrain_undrawn: false,
         water_undrawn: false,
         sky: None,
@@ -876,6 +901,70 @@ pub fn load_post(
             }
         }
     }
+    // Far terrain's programs, with `DISTANT_HORIZONS` and a game that tells far tiles apart: each
+    // draws only far tiles, and the ordinary program of its kind leaves them out when it loads.
+    let far = inputs
+        .far_tile
+        .as_deref()
+        .filter(|_| macros.is_defined("DISTANT_HORIZONS"));
+    let (dh_terrain, dh_water) = match (far, &inputs.terrain) {
+        (Some(far), Some(terrain)) => {
+            let mut only_far = terrain.clone();
+            only_far.after.push_str(&leave_out(&format!("!({far})")));
+            let mut load = |name: &str, group| {
+                let mut inputs = only_far.clone();
+                if let Some(test) = properties
+                    .get(&format!("alphaTest.{name}"))
+                    .and_then(|v| crate::AlphaTest::parse(v.trim()))
+                {
+                    inputs.alpha_test = test;
+                }
+                loader.load(name.to_owned(), group, |v, f| {
+                    crate::translate_distant(v, f, &inputs)
+                })
+            };
+            let solid = load(crate::DH_PROGRAMS[0], Group::Gbuffers).map(|mut p| {
+                p.blend = blend(properties, &p.name).flatten();
+                p
+            });
+            let water = load(crate::DH_PROGRAMS[1], Group::Translucent).map(|mut p| {
+                p.blend = blend(properties, &p.name).unwrap_or(Some(TRANSLUCENT_BLEND));
+                p
+            });
+            (solid, water)
+        }
+        _ => (None, None),
+    };
+    // Translucent terrain's own inputs, before solid terrain's leave far tiles out.
+    let water_base = inputs.terrain.clone().map(|mut t| {
+        if let (Some(far), Some(_)) = (far, &dh_water) {
+            t.after.push_str(&leave_out(far));
+        }
+        t
+    });
+    // The shadow pass keeps far tiles: no `dh_shadow` draws them there.
+    let shadow_terrain = inputs.terrain.clone();
+    let near;
+    let inputs = match (far, &dh_terrain) {
+        (Some(far), Some(_)) => {
+            let mut n = inputs.clone();
+            let cut = leave_out(far);
+            let parts = n.terrain_parts.iter_mut().flatten();
+            for t in n
+                .terrain
+                .iter_mut()
+                .chain(&mut n.terrain_one_pass)
+                .chain(parts)
+            {
+                t.after.push_str(&cut);
+            }
+            near = n;
+            &near
+        }
+        _ => inputs,
+    };
+    loader.post.dh_terrain = dh_terrain;
+    loader.post.dh_water = dh_water;
     let split_terrain = ["gbuffers_terrain_solid", "gbuffers_terrain_cutout"]
         .iter()
         .any(|n| loader.has(n));
@@ -1098,7 +1187,7 @@ pub fn load_post(
             Group::Translucent,
             &GbuffersInputs {
                 water_mask: true,
-                ..terrain.clone()
+                ..water_base.clone().unwrap_or_else(|| terrain.clone())
             },
         );
         loader.post.notes.extend(lone);
@@ -1153,7 +1242,7 @@ pub fn load_post(
     };
     load_shadow(
         &mut loader,
-        inputs.terrain.as_ref(),
+        shadow_terrain.as_ref(),
         inputs.entities.as_ref(),
         [&inputs.terrain_geometry, &inputs.entity_geometry].map(Option::as_ref),
     );
@@ -2856,6 +2945,75 @@ blend.composite1.colortex3 = ONE ONE ONE ONE
         );
     }
 
+    /// With far terrain on (`DISTANT_HORIZONS`, `GameInputs::far_tile`), `dh_terrain` and
+    /// `dh_water` load as Iris's DH page describes them: through `dhProjection` (the pack's own
+    /// global `gbufferProjection` set from it doesn't clash with ours), with `dhMaterialId` given
+    /// though the pack never declares it. Without the macro they don't load.
+    #[test]
+    fn distant_horizons_programs_load_with_far_terrain() {
+        let dh_vsh = "#version 120\nuniform mat4 dhProjection;\nuniform mat4 gbufferModelView;\n\
+                      uniform mat4 gbufferModelViewInverse;\nvarying vec4 color;\nvarying float mat;\n\
+                      void main() {\n\
+                      vec4 p = gbufferModelViewInverse * gl_ModelViewMatrix * gl_Vertex;\n\
+                      gl_Position = dhProjection * gbufferModelView * p;\n\
+                      mat = float(dhMaterialId);\ncolor = gl_Color;\n}\n";
+        let dh_fsh = "#version 120\nuniform mat4 dhProjection;\nuniform sampler2D dhDepthTex1;\n\
+                      mat4 gbufferProjection = dhProjection;\nvarying vec4 color;\nvarying float mat;\n\
+                      void main() {\n/* DRAWBUFFERS:0 */\n\
+                      float leaves = mat == float(DH_BLOCK_LEAVES) ? 0.5 : 1.0;\n\
+                      gl_FragData[0] = color * leaves + gbufferProjection[0] * texture2D(dhDepthTex1, vec2(0.5)).r * 0.0;\n}\n";
+        let files = [
+            ("shaders/gbuffers_terrain.vsh", VSH),
+            ("shaders/gbuffers_terrain.fsh", FSH),
+            ("shaders/dh_terrain.vsh", dh_vsh),
+            ("shaders/dh_terrain.fsh", dh_fsh),
+            ("shaders/dh_water.vsh", dh_vsh),
+            ("shaders/dh_water.fsh", dh_fsh),
+        ];
+        let pack = Pack::from_zip_bytes("t", zip(&files)).unwrap();
+        assert!(crate::has_distant_horizons(&pack, ""));
+        let game = crate::GbuffersInputs {
+            declarations: "layout(location = 0) in vec3 hz_v_pos;".into(),
+            body: "    hz_Vertex = vec4(hz_v_pos, 1.0);\n    hz_Color = vec4(1.0);\n".into(),
+            attributes: vec![(crate::DH_MATERIAL_ID.into(), "1".into())],
+            ..Default::default()
+        };
+        let inputs = GameInputs {
+            terrain: Some(game),
+            far_tile: Some("hz_v_pos.x > 100.0".into()),
+            ..Default::default()
+        };
+        let mut macros = Macros::standard();
+        macros.define_distant_horizons();
+        let post = load_post(&pack, "", &Properties::default(), &macros, &inputs);
+        let dh = post.dh_terrain.as_ref().expect("dh_terrain loads");
+        assert!(post.dh_water.is_some(), "{:?}", post.notes);
+        assert!(post.terrain.is_some(), "{:?}", post.notes);
+        let program = dh.program.as_ref().unwrap();
+        let uniforms: Vec<&str> = (program.interface.uniforms.iter())
+            .map(|u| u.name.as_str())
+            .collect();
+        assert!(uniforms.contains(&"dhProjection"), "{uniforms:?}");
+        assert!(!uniforms.contains(&"gbufferProjection"), "{uniforms:?}");
+        assert!(
+            (program.interface.samplers.iter()).any(|s| s.name == "dhDepthTex1"),
+            "{:?}",
+            program.interface.samplers
+        );
+        assert_eq!(dh.buffers, [0]);
+        // The translucent one blends as translucent terrain does.
+        assert_eq!(post.dh_water.unwrap().blend, Some(TRANSLUCENT_BLEND));
+
+        let post = load_post(
+            &pack,
+            "",
+            &Properties::default(),
+            &Macros::standard(),
+            &inputs,
+        );
+        assert!(post.dh_terrain.is_none() && post.dh_water.is_none());
+    }
+
     /// The shadow pass runs when a program reads a shadow buffer or `shadow.enabled` says so;
     /// then `shadow`, `shadow_water` and the `shadowcomp` series load, writing shadowcolor0/1.
     #[test]
@@ -3544,6 +3702,7 @@ blend.composite1.colortex3 = ONE ONE ONE ONE
             terrain_one_pass: None,
             terrain_geometry: None,
             entity_geometry: None,
+            far_tile: None,
         };
         let post = load_post(&pack, "", &Properties::default(), &macros, &inputs);
         let (terrain, water) = (post.terrain.unwrap(), post.water.unwrap());

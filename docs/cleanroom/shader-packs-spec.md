@@ -2,7 +2,8 @@
 
 > Published on 2026-11-08 as the record of the shader-pack clean room (#6739, #1555). The text is as written in
 > October 2026, except that local paths, machine names and the names of private files are replaced by a
-> description of what they were. Nothing else was changed.
+> description of what they were. Nothing else was changed, except revision 1.1 (2026-12-02), which added section 2.7
+> and its source `[SD-DH]` (see the changelog).
 
 Revision 1, 2026-10-24. Written by the spec team (an AI agent working for Ludovic) from public documentation only.
 Process and rules: [README.md](README.md).
@@ -53,7 +54,8 @@ may depend on. "Implementer decides" means the documentation is silent; see sect
 Mod integrations described by `[IR:Mod Support/*]` (Distant Horizons `dh*` programs and keys, Voxy `voxy.json`,
 Vivecraft, Photonics, Colorwheel `colorwheel.properties`), resource-pack custom skies and connected textures.
 Packs that ship such files must still load; the extra files are ignored. `[PACK]` shows `voxy.json`,
-`colorwheel.properties`, `pack.json` and `dh*` keys in real packs.
+`colorwheel.properties`, `pack.json` and `dh*` keys in real packs. Revision 1.1: Distant Horizons' programs are in
+scope, as section 2.7 describes them; the host's own far terrain stands in for the mod's.
 
 ---
 
@@ -343,6 +345,35 @@ column, recursively. `[OF-SH Shader Programs]`, `[IR:Programs/gbuffers]`
 - E `allowConcurrentCompute=true`: the compute shaders of one program may run at the same time; a barrier is only
   guaranteed after the last of them. Passes of different programs stay in order. `[IR:ordering]`
 - Compute shaders write colortex and shadowcolor buffers only through images (6.5). `[IR:Programs/overview]`
+
+### 2.7 Distant Horizons programs (revision 1.1)
+
+Distant Horizons draws far terrain ("LODs") beyond the game's chunks. Packs that support it ship extra programs, which
+a host with far terrain of its own can run the same way.
+
+- `DISTANT_HORIZONS` is defined for all programs and property files while DH is enabled. `[SD-DH]`
+- `dh_terrain` draws far solid terrain; it runs before normal terrain. `dh_water` draws far water; it runs before
+  normal water. `dh_shadow` draws far terrain in the shadow pass, before shadow terrain and shadow water, with the
+  normal shadow textures and projection; it is on by default and turned off with `dhShadow.enabled`; DH has no shadow
+  distance of its own, every chunk is drawn. `[SD-DH]` No fallback program is documented. Packs write the same
+  buffers from them as from the corresponding gbuffers programs (`DRAWBUFFERS`), and set `blend.dh_water`. `[PACK]`
+- Depth: two depth textures, `dhDepthTex0` and `dhDepthTex1`, behave like `depthtex0`/`depthtex1` but use DH's near
+  and far planes and contain only DH terrain and water. `[SD-DH]` Packs also read `dhDepthTex` where `dhDepthTex0` is
+  meant, and test a value below 1 as "far terrain here" where `depthtex0` holds the sky. `[PACK]`
+- Uniforms: `float dhNearPlane` (the near plane of DH's projection; not for the shadow pass), `float dhFarPlane` (the
+  projection's far plane, not the render distance), `int dhRenderDistance` (the render distance set in DH),
+  `mat4 dhProjection`, `dhProjectionInverse`, `dhPreviousProjection` (DH's non-shadow projection). `[SD-DH]` Packs use
+  `dhRenderDistance` in blocks, in the place of `far`. `[PACK]`
+- Vertex inputs of the DH programs: `gl_Vertex`, `gl_MultiTexCoord2`, `gl_Normal`, `gl_Color`, and `dhMaterialId`, an
+  int declared automatically (the "mini-ID"). `mc_Entity` is not supported. The compatibility matrices
+  (`gl_ModelViewMatrix`, `gl_ProjectionMatrix`, `gl_NormalMatrix` and their inverses) are. `[SD-DH]` Packs build the
+  position as `gbufferModelViewInverse * gl_ModelViewMatrix * gl_Vertex` (player space) and project it with
+  `dhProjection`; in their DH programs they declare no `gbufferProjection` uniform but a global of that name set from
+  `dhProjection`. `[PACK]`
+- `dhMaterialId` takes one of the `DH_BLOCK_*` values: UNKNOWN (any other block that gives no light), LEAVES, STONE,
+  WOOD, METAL, DIRT, LAVA, DEEPSLATE, SNOW, SAND, TERRACOTTA, NETHER_STONE, WATER, AIR (never used) and ILLUMINATED
+  (any other block that gives light). `[SD-DH]` Packs also compare with `DH_BLOCK_GRASS`, which that list
+  doesn't name. `[PACK]`
 
 ---
 
@@ -1176,6 +1207,7 @@ All fetched on 2026-10-24. Documentation only; no implementation source was open
 | `[OF-TX]` | OptiFine `texture.properties` | https://github.com/sp614x/optifine/blob/master/OptiFineDoc/doc/texture.properties | same | same |
 | `[OD]` | OptiDocs "Shaders (developers)" pages | https://optifine.readthedocs.io/shaders_dev.html (source https://gitlab.com/whoatemybutter/optifinedocs) | rendering of OptiFine doc commit `83d482c` | CC0 (stated on the site). Used only to cross-check the uniform list |
 | `[IR]` | "shaders.properties" documentation site, Reference, How To and Guide pages | https://shaders.properties/current/reference/overview/ (source repository https://github.com/IrisShaders/docs, `src/content/docs/current/**/*.mdx`) | commit `98f84cbe456e` | MIT (repository licence). Documentation pages only; the guide links to tutorial pack code, which was not opened |
+| `[SD-DH]` | ShaderDoc `dh-support.md` (revision 1.1, fetched 2026-12-02) | https://github.com/IrisShaders/ShaderDoc/blob/master/dh-support.md | `master` as of 2026-12-02 | LGPL-3.0 (repository licence) |
 | `[SD]` | ShaderDoc | https://github.com/IrisShaders/ShaderDoc | commit `ddf473726710` | LGPL-3.0 (repository licence). Pages read: `uniforms.md`, `const-directives.md`, `iris-features.md`, `vertex-format-extensions.md`, `passes/composite.md`, `unsupported-features.md`, `directives/properties.md`, `README.md` |
 | `[SL]` | shaderLABS wiki: "Rendering Pipeline (OptiFine, ShadersMod)", "Shader Stages", "Compiler Behavior Notes", "LabPBR Material Standard", "Legacy Shaderpacks"; "Coordinate Spaces" cited through `[IR]` | https://shaderlabs.org/wiki/Main_Page | page text as of 2026-10-24 | CC BY-NC-SA 4.0 (site footer). Facts only |
 | `[GLSL]` | The OpenGL Shading Language, Version 4.60.8 | https://registry.khronos.org/OpenGL/specs/gl/GLSLangSpec.4.60.html | 4.60.8 | © The Khronos Group, freely published specification |
@@ -1200,6 +1232,7 @@ Downloaded copies and their SHA-256 are in [provenance-log.md](provenance-log.md
 | 1.6 `#version`, built-ins | GLSL §3.3, §7, §8.9.5; OF-SH; IR (compatibility_vs_core, attributes, patcher, guide 6); SL (compiler notes) |
 | 1.7 Comment directives | OF-SH, IR (constants/*), SD (const-directives), SL (pipeline) |
 | 2 Programs and order | OF-SH, OF-SP, IR (programs/*, gbuffers, shadow, ordering, depthtex, guide 1/2), SD (passes/composite), SL (pipeline) |
+| 2.7 Distant Horizons programs | SD-DH; PACK (Complementary Reimagined r5.10's `dh_*` programs and `shaders.properties`) |
 | 3 shaders.properties | OF-SP, OF-PF, IR (shaders.properties/*), SD (directives/properties), PACK |
 | 4 ID mapping | OF-SH, OF-PF, IR (misc/*, macros/IRIS_TAG_SUPPORT, attributes/mc_Entity), PACK |
 | 5 Interface | OF-SH, OF-SP, IR (uniforms/*, attributes/*, buffers/*, macros/*, how-to), SD (uniforms, vertex-format-extensions, unsupported-features), GLSL §7, GL (enums), LOGL, SL (pipeline, coordinate spaces via IR) |
@@ -1213,3 +1246,6 @@ Downloaded copies and their SHA-256 are in [provenance-log.md](provenance-log.md
 ## Changelog
 
 - Revision 1 (2026-10-24): first version, from the sources of section 10.
+- Revision 1.1 (2026-12-02): section 2.7, Distant Horizons' programs, from ShaderDoc's `dh-support.md` (`[SD-DH]`)
+  and one pack's use of them; 0.4 no longer leaves them out. Written by the agent that implemented them, not by a
+  separate spec team: the provenance log's entry of that date says what it read.

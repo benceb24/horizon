@@ -170,6 +170,13 @@ impl Macros {
         m
     }
 
+    /// `DISTANT_HORIZONS`: far terrain is on and the pack draws it with its own `dh_*` programs
+    /// (`crate::has_distant_horizons`). Defined, as Iris's DH page says, for every program and
+    /// property file, so before `shaders.properties` is read.
+    pub fn define_distant_horizons(&mut self) {
+        self.define("DISTANT_HORIZONS", "");
+    }
+
     /// The macros the renderer adds: the mipmap levels terrain is drawn with (`MC_MIPMAP_LEVEL`,
     /// Iris's: it follows the Mipmap Levels option), and `OTHER` as the GL vendor and renderer
     /// (OptiFine's shaders.txt, E and F: one of each is defined). Horizon draws through wgpu, not
@@ -772,6 +779,9 @@ mod tests {
         assert_eq!(m.get("DH_BLOCK_WATER"), Some("12"));
         assert_eq!(m.get("DH_BLOCK_ILLUMINATED"), Some("15"));
         assert_eq!(m.get("DISTANT_HORIZONS"), None);
+        let mut m = m;
+        m.define_distant_horizons();
+        assert!(m.is_defined("DISTANT_HORIZONS"));
     }
 
     #[test]

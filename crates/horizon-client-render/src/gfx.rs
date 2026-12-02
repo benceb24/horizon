@@ -2258,6 +2258,9 @@ pub struct Renderer {
     shadow_translucent_scratch: Vec<(u64, [u32; 5], (u32, Option<u32>))>,
     /// Lava's sprite layers, which a pack's solid terrain draws (`pack_atlas::game_terrain`).
     pack_lava_layers: Vec<u16>,
+    /// Whether far terrain was on when the `shaders/` pack was loaded with its far terrain
+    /// programs (`DISTANT_HORIZONS`); `None` for a pack without them.
+    pack_far_terrain: Option<bool>,
     pub hud: HudRenderer,
     /// Vanilla's menu background blur, made on first use.
     menu_blur: Option<crate::menu_blur::MenuBlur>,
@@ -5388,6 +5391,7 @@ impl Renderer {
             shadow_seen_scratch: crate::fast_hash::FxHashSet::default(),
             shadow_translucent_scratch: Vec::new(),
             pack_lava_layers: Vec::new(),
+            pack_far_terrain: None,
             hud,
             menu_blur: None,
             post_effects: None,
@@ -7786,6 +7790,17 @@ impl Renderer {
         self.pack_post = None;
         self.replace_executor(None);
         self.separate_ao = false;
+        self.pack_far_terrain = None;
+    }
+    /// The `shaders/` pack being loaded has far terrain programs (`dh_terrain`, `dh_water`):
+    /// whether far terrain is on for it (`DISTANT_HORIZONS`). `None` for a pack without them.
+    pub fn set_pack_far_terrain(&mut self, on: Option<bool>) {
+        self.pack_far_terrain = on;
+    }
+    /// What `set_pack_far_terrain` last said: a pack with far terrain programs loads again when
+    /// far terrain is turned on or off.
+    pub fn pack_far_terrain(&self) -> Option<bool> {
+        self.pack_far_terrain
     }
     /// Sets whether shader pack terrain inputs pass vertex alpha to `hz_Color.a` (`separateAo=true`).
     pub fn set_separate_ao(&mut self, separate_ao: bool) {

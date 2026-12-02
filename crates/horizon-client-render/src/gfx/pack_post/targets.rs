@@ -226,6 +226,18 @@ impl PackPost {
             let view = t.create_view(&Default::default());
             (t, view)
         });
+        // Far terrain's depth and its copy before `dh_water`, cleared to 1 each frame (`run`).
+        let dh_depth = self.distant.then(|| {
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+            [
+                texture("dhDepthTex0", depth32, usage),
+                texture("dhDepthTex1", depth32, wgpu::TextureUsages::COPY_DST),
+            ]
+            .map(|t| {
+                let view = t.create_view(&Default::default());
+                (t, view)
+            })
+        });
         let scratch = std::array::from_fn(|i| {
             (self.copied & 1 << i != 0).then(|| {
                 // A copy also read as an image before a dispatch.
@@ -261,6 +273,7 @@ impl PackPost {
             depth1,
             depth2,
             water_mask,
+            dh_depth,
             mips,
         }
     }

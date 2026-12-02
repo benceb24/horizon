@@ -306,6 +306,13 @@ pub const NAMES: &[&str] = &[
     "gbufferProjectionInverse",
     "gbufferPreviousModelView",
     "gbufferPreviousProjection",
+    // Far terrain's (Iris ShaderDoc's `dh-support.md`, `distant_projection`).
+    "dhNearPlane",
+    "dhFarPlane",
+    "dhRenderDistance",
+    "dhProjection",
+    "dhProjectionInverse",
+    "dhPreviousProjection",
     "atlasSize",
     "shadowModelView",
     "shadowModelViewInverse",
@@ -436,6 +443,8 @@ pub struct FrameUniforms {
     /// carry their smoothing and randoms.
     custom_restart: Option<u64>,
     previous: Option<(glam::DVec3, Mat4, Mat4)>,
+    /// The last frame's `dhProjection`.
+    previous_distant: Option<Mat4>,
     wetness: f32,
     eye_smooth: [f32; 2],
     /// `depthtex0` at the screen's centre as last read back, and `centerDepthSmooth`.
@@ -457,6 +466,7 @@ impl Default for FrameUniforms {
             frame: 0,
             custom_restart: None,
             previous: None,
+            previous_distant: None,
             wetness: 0.0,
             eye_smooth: [0.0; 2],
             center_depth_raw: None,
@@ -613,9 +623,25 @@ pub fn shadow_model_view(frame: &Frame, shadow: &Shadow) -> (Mat4, Mat4) {
 /// and JOML's general `invert()` of that, in floats. glam's perspective differs in the last
 /// bits.
 pub fn pack_projection(fov_degrees: f32, aspect: f32, far: f32) -> (Mat4, Mat4) {
+    perspective_projection(fov_degrees, aspect, 0.05, far)
+}
+
+/// Far terrain's near and far planes (`dhNearPlane`, `dhFarPlane`): the frame's far plane, which
+/// already reaches past the far terrain (`crate::camera::depth_far` of the terrain distance),
+/// and a near plane of [`DISTANT_NEAR`] blocks, which keeps far depth precise. Far tiles stand
+/// beyond the chunks drawn in full, so none is cut by it.
+pub(super) fn distant_planes(frame: &Frame) -> [f32; 2] {
+    [DISTANT_NEAR, frame.depth_far.max(DISTANT_NEAR * 2.0)]
+}
+
+/// `dhNearPlane`, in blocks.
+pub(super) const DISTANT_NEAR: f32 = 1.0;
+
+/// A perspective as `pack_projection` makes it, with the near plane `near`.
+pub fn perspective_projection(fov_degrees: f32, aspect: f32, near: f32, far: f32) -> (Mat4, Mat4) {
     use horizon_core::geometry::trig::DEG_TO_RAD;
     let fov = f64::from(fov_degrees * DEG_TO_RAD);
-    let (aspect, near, far) = (f64::from(aspect), f64::from(0.05f32), f64::from(far));
+    let (aspect, near, far) = (f64::from(aspect), f64::from(near), f64::from(far));
     let h = (fov * 0.5).tan();
     let m = glam::DMat4::from_cols(
         glam::DVec4::new(1.0 / (h * aspect), 0.0, 0.0, 0.0),
@@ -844,6 +870,11 @@ impl FrameUniforms {
         };
         let (projection, projection_inverse) =
             pack_projection(frame.fov_degrees, aspect, frame.depth_far);
+        let [dh_near, dh_far] = distant_planes(frame);
+        let (dh_projection, dh_projection_inverse) =
+            perspective_projection(frame.fov_degrees, aspect, dh_near, dh_far);
+        let dh_previous = self.previous_distant.replace(dh_projection);
+        let dh_previous = dh_previous.unwrap_or(dh_projection);
         let camera = frame.camera.as_vec3();
         let first_frame = self.previous.is_none();
         let (previous_exact, previous_view, previous_projection) =
@@ -1040,6 +1071,13 @@ impl FrameUniforms {
                 "gbufferProjectionInverse" => m4(projection_inverse),
                 "gbufferPreviousModelView" => m4(previous_view),
                 "gbufferPreviousProjection" => m4(previous_projection),
+                "dhNearPlane" => Value::f(&[dh_near]),
+                "dhFarPlane" => Value::f(&[dh_far]),
+                // In blocks, the reach of the terrain drawn: packs use it where they use `far`.
+                "dhRenderDistance" => Value::i(&[frame.distance as i32]),
+                "dhProjection" => m4(dh_projection),
+                "dhProjectionInverse" => m4(dh_projection_inverse),
+                "dhPreviousProjection" => m4(dh_previous),
                 "horizonWaterPatchCount" => Value::i(&[patches.len() as i32]),
                 n if water_patch_index(n).is_some() => Value::f(
                     &(water_patch_index(n).and_then(|k| patches.get(k / 2).map(|p| p[k % 2])))
@@ -1882,6 +1920,36 @@ pub(super) mod initial_history_tests {
             assert_eq!(bits(&u, "shadowModelView"), view, "{sun:x}");
             assert_eq!(bits(&u, "shadowModelViewInverse"), inverse, "{sun:x}");
         }
+    }
+
+    /// Far terrain's projection puts `dhNearPlane` and `dhFarPlane` at the clip volume's near
+    /// and far ends (GL's -1 and 1) and inverts with its inverse; `dhRenderDistance` is the
+    /// terrain's reach in blocks, LOD Distance included, while `far` stays the full-detail one.
+    #[test]
+    fn far_terrain_projection_spans_its_planes() {
+        let hud = HudBatch::scratch([800, 450]);
+        let mut f = frame(&hud);
+        (f.distance, f.detail_distance, f.depth_far) = (1536.0, 192.0, 6144.0);
+        let mut u = FrameUniforms::default();
+        u.update(&f, &PackInputs::default(), [800, 450]);
+        let scalar = |name: &str| match u.values[index(name).unwrap()] {
+            Value::F(v) => v[0],
+            Value::I(v) => v[0] as f32,
+        };
+        assert_eq!(scalar("dhRenderDistance"), 1536.0);
+        assert_eq!(scalar("far"), 192.0);
+        let (near, far) = (scalar("dhNearPlane"), scalar("dhFarPlane"));
+        assert_eq!((near, far), (1.0, 6144.0));
+        let projection = Mat4::from_cols_array(&float(&u, "dhProjection"));
+        let inverse = Mat4::from_cols_array(&float(&u, "dhProjectionInverse"));
+        for (distance, ndc) in [(near, -1.0), (far, 1.0)] {
+            let clip = projection * Vec4::new(0.0, 0.0, -distance, 1.0);
+            assert!((clip.z / clip.w - ndc).abs() < 1e-4, "{distance}: {clip}");
+        }
+        let round = inverse * projection;
+        assert!(round.abs_diff_eq(Mat4::IDENTITY, 1e-4), "{round}");
+        // The first frame's previous projection is this one.
+        assert_eq!(float(&u, "dhPreviousProjection"), float(&u, "dhProjection"));
     }
 
     #[test]

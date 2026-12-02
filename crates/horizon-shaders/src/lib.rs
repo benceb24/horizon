@@ -9,7 +9,7 @@
 //! - [`options`], [`Screens`]: the options the player can change, and how the pack lays them out
 //!   on its screens (8.1 to 8.3); [`Pack::with_chosen`] runs the pack with the player's values.
 //! - [`preprocess`]: a stage file through `#include` and the GLSL preprocessor, lines mapped back (1.4, 1.5).
-//! - [`translate_composite`], [`translate_gbuffers`], [`translate_shadow`]: a program into naga modules and its interface (1.6, 2.2).
+//! - [`translate_composite`], [`translate_gbuffers`], [`translate_shadow`], [`translate_distant`]: a program into naga modules and its interface (1.6, 2.2).
 //! - [`Config`] and [`draw_buffers`]: the buffer settings and output lists stage files carry (1.7, 6.1).
 //! - [`load_post`]: a dimension's `prepare`, `deferred`, `composite` and `final` programs, in order (2.1).
 //! - [`load_textures`]: the custom textures `texture.*` and `customTexture.*` name (3.4).
@@ -22,6 +22,7 @@ mod condition;
 mod config;
 mod custom;
 mod discover;
+mod distant;
 mod lang;
 mod macros;
 mod options;
@@ -46,6 +47,10 @@ pub use config::{
 };
 pub use custom::{Custom, Val};
 pub use discover::{Found, discover};
+pub use distant::{
+    DH_MATERIAL_ID, DH_PROGRAMS, has_distant_horizons, layer_materials as dh_layer_materials,
+    sprite_material as dh_sprite_material,
+};
 pub use lang::Lang;
 pub use macros::{MC_VERSION, Macros, RENDER_STAGES, render_stage};
 pub use options::{
@@ -69,6 +74,6 @@ pub use textures::{
 pub use translate::{
     AlphaTest, ComputeProgram, DRAW_UNIFORMS, Error, GbuffersInputs, GeometryInputs, Image,
     Interface, Parts, Program, Sampler, Target, Uniform, WATER_MASK, WATER_PATCHES,
-    translate_composite, translate_compute, translate_gbuffers, translate_geometry,
-    translate_shadow,
+    translate_composite, translate_compute, translate_distant, translate_gbuffers,
+    translate_geometry, translate_shadow,
 };
