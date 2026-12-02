@@ -450,7 +450,10 @@ impl FrameGen {
             self.made_share = Some(self.made as f32 / self.real as f32);
             (self.real, self.made, self.shown_since) = (0, 0, now);
         }
-        let Some(send) = self.presenter.as_ref().and_then(|p| p.send.as_ref()) else {
+        let Some(presenter) = self.presenter.as_mut() else {
+            return;
+        };
+        let Some(send) = presenter.send.as_ref() else {
             return;
         };
         let pair = if generated_only() {
@@ -475,7 +478,28 @@ impl FrameGen {
                 interval: self.interval,
             }
         };
-        let _ = send.send(pair);
+        if send.send(pair).is_ok() {
+            presenter.awaiting += 1;
+        }
+    }
+
+    /// Before the renderer submits its next frame: waits until the present thread has queued
+    /// the copies of the pairs handed to it. A frame submitted ahead of a pair's copies runs
+    /// on the GPU before them: in a GPU-bound view (far terrain at 1440p) the real frame then
+    /// reached the screen a real frame late, right before the next made one, and the screen
+    /// showed made frames with real ones flashing between them, a frame or two behind.
+    pub fn wait_handed(&mut self) {
+        let Some(presenter) = self.presenter.as_mut() else {
+            return;
+        };
+        while presenter.awaiting > 0 {
+            // A closed channel: the thread died, and `frames` stops it.
+            if presenter.handed.recv().is_err() {
+                presenter.awaiting = 0;
+                break;
+            }
+            presenter.awaiting -= 1;
+        }
     }
 }
 
@@ -631,10 +655,10 @@ fn frame(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Te
 
 /// One real frame's frames for the present thread: `first` (the made frame) now,
 /// `second` (the real one) half an `interval` later; `spare` goes straight back.
-struct Pair {
-    first: Option<wgpu::Texture>,
-    second: wgpu::Texture,
-    spare: Option<wgpu::Texture>,
+struct Pair<T = wgpu::Texture> {
+    first: Option<T>,
+    second: T,
+    spare: Option<T>,
     interval: Duration,
 }
 
@@ -642,11 +666,124 @@ struct Pair {
 ///
 /// On macOS winit implements that call as `dispatch_sync` onto the main queue,
 /// and the callback it runs there is empty. This thread is not the main thread.
-/// The main thread is blocked in the pair channel until `show` returns, so the
-/// sync never runs and the window stops (spinning cursor). Wayland is the
-/// platform that uses the notify.
+/// The main thread is blocked in the pair channel and on its pair's copies
+/// (`show_pair`), so the sync never runs and the window stops (spinning cursor).
+/// Wayland is the platform that uses the notify.
 fn notify_before_present(vsync: bool) -> bool {
     vsync && cfg!(not(target_os = "macos"))
+}
+
+/// The screen as the present thread uses it, apart from the surface so its pacing can be
+/// tested without a window.
+trait Screen {
+    type Texture;
+    /// A swapchain frame with a texture's copy queued onto it.
+    type Frame;
+    /// The copy's submission.
+    type Copy;
+    /// Acquire a frame and queue `texture`'s copy onto it; `None` when the surface gave none.
+    fn copy(&mut self, texture: &Self::Texture) -> Option<(Self::Frame, Self::Copy)>;
+    fn present(&mut self, frame: Self::Frame);
+    /// Wait until `copy` has run on the GPU.
+    fn wait(&mut self, copy: &Self::Copy);
+}
+
+/// One pair on the present thread. Both copies are queued before the renderer hears of it
+/// (`handed`), so its next frame runs on the GPU after them (`FrameGen::wait_handed`). The
+/// made frame is presented at once and the real one half an interval after the made one's
+/// copy has run, when it can show: timed from before its acquire, which waits while the GPU
+/// is behind, the two were presented back to back and the made frame hardly showed.
+fn show_pair<S: Screen>(
+    screen: &mut S,
+    pair: Pair<S::Texture>,
+    handed: impl FnOnce(),
+    mut give: impl FnMut(S::Texture),
+) {
+    let made = pair.first.and_then(|texture| {
+        let copied = screen.copy(&texture);
+        give(texture);
+        let (frame, copy) = copied?;
+        screen.present(frame);
+        Some(copy)
+    });
+    let real = screen.copy(&pair.second);
+    give(pair.second);
+    if let Some(spare) = pair.spare {
+        give(spare);
+    }
+    handed();
+    let Some((frame, _)) = real else {
+        return;
+    };
+    if let Some(made) = made {
+        // ponytail: sleep pacing; a spin for the last half millisecond if it shows uneven
+        // on some systems.
+        screen.wait(&made);
+        thread::sleep(pair.interval / 2);
+    }
+    screen.present(frame);
+}
+
+/// The window's swapchain, from the present thread.
+struct Surface {
+    surface: Arc<wgpu::Surface<'static>>,
+    window: Arc<winit::window::Window>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    vsync: bool,
+    failed: Arc<AtomicBool>,
+    shown: Arc<AtomicBool>,
+}
+
+impl Screen for Surface {
+    type Texture = wgpu::Texture;
+    type Frame = wgpu::SurfaceTexture;
+    type Copy = wgpu::SubmissionIndex;
+
+    fn copy(&mut self, texture: &wgpu::Texture) -> Option<(Self::Frame, Self::Copy)> {
+        if self.failed.load(Ordering::Relaxed) {
+            return None;
+        }
+        // Anything but a frame (outdated, lost, occluded...): the renderer stops this thread
+        // and acquires itself, handling it as it does without frame generation. A suboptimal
+        // frame still shows. This runs off the main thread. On macOS the Metal acquire must
+        // not call into AppKit here, and `nextDrawable` must be able to time out: the main
+        // thread waits on this thread for targets.
+        let target = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) => t,
+            wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                self.failed.store(true, Ordering::Relaxed);
+                t
+            }
+            _ => {
+                self.failed.store(true, Ordering::Relaxed);
+                return None;
+            }
+        };
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_texture(
+            texture.as_image_copy(),
+            target.texture.as_image_copy(),
+            target.texture.size(),
+        );
+        let copy = self.queue.submit([encoder.finish()]);
+        Some((target, copy))
+    }
+
+    fn present(&mut self, frame: Self::Frame) {
+        if notify_before_present(self.vsync) {
+            self.window.pre_present_notify();
+        }
+        self.queue.present(frame);
+        self.shown.store(true, Ordering::Relaxed);
+    }
+
+    fn wait(&mut self, copy: &Self::Copy) {
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(copy.clone()),
+            timeout: Some(Duration::from_secs(1)),
+        });
+    }
 }
 
 /// The thread that copies frames to the swapchain and presents them on time.
@@ -654,6 +791,10 @@ struct Presenter {
     config: wgpu::SurfaceConfiguration,
     send: Option<mpsc::SyncSender<Pair>>,
     free: mpsc::Receiver<wgpu::Texture>,
+    /// One message per pair whose copies are queued (`show_pair`).
+    handed: mpsc::Receiver<()>,
+    /// Pairs sent whose copies the renderer has not waited for (`FrameGen::wait_handed`).
+    awaiting: usize,
     /// The surface gave something other than a frame: the renderer takes it back.
     failed: Arc<AtomicBool>,
     /// A frame was presented.
@@ -672,69 +813,35 @@ impl Presenter {
         // One pair waiting at most: the renderer then waits as for a swapchain image.
         let (send, receive) = mpsc::sync_channel::<Pair>(1);
         let (give, free) = mpsc::channel();
+        let (hand, handed) = mpsc::channel();
         for _ in 0..FRAMES {
             let _ = give.send(frame(device, config));
         }
-        let (device, queue) = (device.clone(), queue.clone());
-        let vsync = config.present_mode == wgpu::PresentMode::Fifo;
         let failed = Arc::new(AtomicBool::new(false));
-        let failed_here = failed.clone();
         let shown = Arc::new(AtomicBool::new(false));
-        let shown_here = shown.clone();
+        let mut screen = Surface {
+            surface,
+            window,
+            device: device.clone(),
+            queue: queue.clone(),
+            vsync: config.present_mode == wgpu::PresentMode::Fifo,
+            failed: failed.clone(),
+            shown: shown.clone(),
+        };
         let thread = thread::Builder::new()
             .name("Frame generation present".into())
             .spawn(move || {
-                let show = |texture: &wgpu::Texture| {
-                    if failed_here.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    // Anything but a frame (outdated, lost, occluded...): the renderer
-                    // stops this thread and acquires itself, handling it as it does
-                    // without frame generation. A suboptimal frame still shows.
-                    // This runs off the main thread. On macOS the Metal acquire must
-                    // not call into AppKit here, and `nextDrawable` must be able to
-                    // time out: the main thread waits on this thread for targets.
-                    let target = match surface.get_current_texture() {
-                        wgpu::CurrentSurfaceTexture::Success(t) => t,
-                        wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
-                            failed_here.store(true, Ordering::Relaxed);
-                            t
-                        }
-                        _ => {
-                            failed_here.store(true, Ordering::Relaxed);
-                            return;
-                        }
-                    };
-                    let mut encoder = device.create_command_encoder(&Default::default());
-                    encoder.copy_texture_to_texture(
-                        texture.as_image_copy(),
-                        target.texture.as_image_copy(),
-                        target.texture.size(),
-                    );
-                    queue.submit([encoder.finish()]);
-                    if notify_before_present(vsync) {
-                        window.pre_present_notify();
-                    }
-                    queue.present(target);
-                    shown_here.store(true, Ordering::Relaxed);
-                };
                 while let Ok(pair) = receive.recv() {
-                    if let Some(first) = pair.first {
-                        let shown = Instant::now();
-                        show(&first);
-                        let _ = give.send(first);
-                        // ponytail: sleep pacing; a spin for the last half millisecond
-                        // if it shows uneven on some systems.
-                        let due = shown + pair.interval / 2;
-                        if let Some(wait) = due.checked_duration_since(Instant::now()) {
-                            thread::sleep(wait);
-                        }
-                    }
-                    show(&pair.second);
-                    let _ = give.send(pair.second);
-                    if let Some(spare) = pair.spare {
-                        let _ = give.send(spare);
-                    }
+                    show_pair(
+                        &mut screen,
+                        pair,
+                        || {
+                            let _ = hand.send(());
+                        },
+                        |texture| {
+                            let _ = give.send(texture);
+                        },
+                    );
                 }
             })
             .expect("spawn the frame generation present thread");
@@ -742,6 +849,8 @@ impl Presenter {
             config: config.clone(),
             send: Some(send),
             free,
+            handed,
+            awaiting: 0,
             failed,
             shown,
             thread: Some(thread),
@@ -782,6 +891,78 @@ mod tests {
     fn the_present_thread_does_not_wait_on_the_main_queue() {
         assert!(!notify_before_present(false));
         assert_eq!(notify_before_present(true), cfg!(not(target_os = "macos")));
+    }
+
+    /// A screen whose GPU is behind: a copy runs `gpu` after it is queued.
+    struct Behind {
+        start: Instant,
+        gpu: Duration,
+        /// What happened, in order, with the time since `start`.
+        events: Vec<(&'static str, Duration)>,
+    }
+
+    impl Screen for Behind {
+        type Texture = &'static str;
+        type Frame = &'static str;
+        type Copy = Instant;
+        fn copy(&mut self, texture: &&'static str) -> Option<(&'static str, Instant)> {
+            self.events.push((texture, self.start.elapsed()));
+            Some((texture, Instant::now() + self.gpu))
+        }
+        fn present(&mut self, frame: &'static str) {
+            let what = if frame == "made" {
+                "present made"
+            } else {
+                "present real"
+            };
+            self.events.push((what, self.start.elapsed()));
+        }
+        fn wait(&mut self, copy: &Instant) {
+            if let Some(left) = copy.checked_duration_since(Instant::now()) {
+                thread::sleep(left);
+            }
+            self.events.push(("made ran", self.start.elapsed()));
+        }
+    }
+
+    /// With the GPU behind, both copies are queued before the renderer may submit its next
+    /// frame, and the real frame shows half an interval after the made one's copy has run,
+    /// not straight after the made one.
+    #[test]
+    fn the_real_frame_shows_half_a_frame_after_the_made_one_runs() {
+        let mut screen = Behind {
+            start: Instant::now(),
+            gpu: Duration::from_millis(30),
+            events: Vec::new(),
+        };
+        let pair = Pair {
+            first: Some("made"),
+            second: "real",
+            spare: None,
+            interval: Duration::from_millis(40),
+        };
+        let mut handed = None;
+        let mut given = Vec::new();
+        let start = screen.start;
+        show_pair(
+            &mut screen,
+            pair,
+            || handed = Some(start.elapsed()),
+            |t| given.push(t),
+        );
+        let at = |what| {
+            let found = screen.events.iter().find(|(e, _)| *e == what);
+            found.expect("happened").1
+        };
+        let order: Vec<_> = screen.events.iter().map(|(e, _)| *e).collect();
+        assert_eq!(
+            order,
+            ["made", "present made", "real", "made ran", "present real"]
+        );
+        assert_eq!(given, ["made", "real"]);
+        let handed = handed.expect("handed");
+        assert!(at("real") <= handed && handed <= at("made ran"));
+        assert!(at("present real") >= at("made ran") + Duration::from_millis(20));
     }
 
     /// A swing lands halfway; a hand still on screen while the camera turns stays still;
