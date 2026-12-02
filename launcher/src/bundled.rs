@@ -2,15 +2,27 @@
 //! program (horizon-client, horizon-ctl, horizon-prepare, horizon-server, research-lock.json, the
 //! exporters' sources and a `developer.json` naming its commit). At startup it is installed once as
 //! a local developer version (`developer-<bundle>`, copied into the versions folder as
-//! `developer-install` does) and selected, so Play never looks for a version online.
+//! `developer-install` does) and selected, so Play never looks for a version online. The `.hmod`
+//! files in `mods/` beside it are copied into the selected instance's `horizon-mods/`, where the
+//! launcher's own Mods page puts them; a new mod starts off, as an installed one does.
 use crate::{backend, i18n::trf};
 use std::{fs, path::Path, path::PathBuf};
 
 /// The folder beside the launcher's program that holds the game.
 pub const FOLDER: &str = "game";
 
-/// Installs and selects the game beside the launcher, if there is one; says why on failure.
+/// Installs and selects the game beside the launcher, if there is one, and copies the mods
+/// beside it; says why on failure.
 pub fn install() {
+    if let Err(error) = copy_mods() {
+        eprintln!(
+            "{}",
+            trf(
+                "The mods beside the launcher weren't copied: {error}",
+                &[("error", &error)]
+            )
+        );
+    }
     let Some(dir) = beside() else {
         return;
     };
@@ -85,6 +97,40 @@ fn install_from(dir: &Path) -> Result<(), String> {
             .map_or(true, |selected| !backend::is_installed(&selected))
     {
         crate::instances::use_version(&tag)?;
+    }
+    Ok(())
+}
+
+/// `mods/*.hmod` beside the launcher, into the selected Horizon instance's `horizon-mods/`
+/// when that copy is missing or differs.
+fn copy_mods() -> Result<(), String> {
+    let Some(mods) = std::env::current_exe()
+        .ok()
+        .and_then(|program| Some(program.parent()?.join("mods")))
+        .filter(|dir| dir.is_dir())
+    else {
+        return Ok(());
+    };
+    let instance = crate::instances::selected();
+    if instance.java.is_some() {
+        return Ok(());
+    }
+    let target = instance.home.join(crate::browser::java::MODS_DIR);
+    for entry in fs::read_dir(&mods).map_err(|e| format!("{}: {e}", mods.display()))? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("hmod")) {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let to = target.join(name);
+        let new = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if fs::read(&to).is_ok_and(|old| old == new) {
+            continue;
+        }
+        fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+        fs::write(&to, new).map_err(|e| format!("{}: {e}", to.display()))?;
     }
     Ok(())
 }
