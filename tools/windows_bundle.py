@@ -51,8 +51,8 @@ README = """Horizon for Windows x64 (a local build)
    Preparing compiles small Java exporters, so it needs a JDK 25 (javac), on the PATH or
    in JAVA_HOME.
 
-Mods: copy the .hmod files in mods/ into the instance's horizon-mods\ folder (Mods page >
-Open folder), then turn them on in the game's Options > Mods.
+Mods: copy the .hmod files in mods/ into the horizon-mods\ folder of the instance's game
+folder, then turn them on in the game's Options > Mods.
 
 No Microsoft account is needed: the game plays offline under the name it keeps
 (set HORIZON_PLAYER_NAME for another). Online-mode servers need a signed-in account.
