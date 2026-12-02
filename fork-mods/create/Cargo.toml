@@ -1,0 +1,17 @@
+[package]
+# A port of Create (Creators-of-Create/Create, MIT code) to Horizon as a WebAssembly mod.
+name = "mod-create"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# This checkout's API crate: built against the fork's own game, no SDK to fetch.
+horizon-mod-api = { path = "../../crates/horizon-mod-api" }
+
+# A mod is its own project, not a member of the game's workspace.
+[workspace]

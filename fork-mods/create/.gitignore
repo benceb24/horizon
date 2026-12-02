@@ -1,0 +1,5 @@
+# Prepared by tools/prepare.py from the player's own Create jar: Create's art is All Rights
+# Reserved and never committed. The port's own files live in content/ and src/.
+/assets/
+/data/
+__pycache__/
