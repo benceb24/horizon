@@ -105,10 +105,11 @@ fn assemble(
     }
     let front = add(pos, facing, 1);
     let assembly =
-        StructureAssembly::new(front, blocks, [0.5, 0.5, 0.5]).with_kind("create:bearing");
+        StructureAssembly::new(front, blocks.clone(), [0.5, 0.5, 0.5]).with_kind("create:bearing");
     let Ok(id) = host.assemble_structure(level, &assembly) else {
         return false;
     };
+    crate::GLUE.take(&*host, level.dimension_id(), &blocks, front, nbt);
     nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
     nbt.insert(RUNNING.into(), bool_tag(true));
     nbt.insert(ANGLE.into(), f32_tag(0.0));
@@ -116,12 +117,20 @@ fn assemble(
     true
 }
 
-fn disassemble(host: &mut dyn ServerHost, nbt: &mut Compound, facing: Dir, windmill: bool) {
+fn disassemble(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    nbt: &mut Compound,
+    facing: Dir,
+    windmill: bool,
+) {
     if windmill {
         apply(host, nbt, facing, 0.0);
     }
-    if let Some(id) = super::structure_id(nbt) {
-        let _ = host.disassemble_structure(id);
+    if let Some(id) = super::structure_id(nbt)
+        && let Ok(report) = host.disassemble_structure(id)
+    {
+        crate::GLUE.restore(&*host, level.dimension_id(), nbt, &report);
     }
     nbt.remove(&STRUCTURE.into());
     nbt.insert(RUNNING.into(), bool_tag(false));
@@ -186,7 +195,7 @@ pub fn tick(
         if running {
             // A windmill toggles off; a mechanical bearing stops when its speed is 0.
             if windmill || speed == 0.0 {
-                disassemble(host, nbt, facing, windmill);
+                disassemble(host, level, nbt, facing, windmill);
                 out.toggled = true;
                 return out;
             }

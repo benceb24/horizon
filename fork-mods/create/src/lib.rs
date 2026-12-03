@@ -32,7 +32,7 @@ use kinetics::world::{self as kw, Kinetics};
 const VALVE_COOLDOWN: &str = "Cooldown";
 
 /// Glued areas (super glue), by level.
-static GLUE: std::sync::LazyLock<contraptions::glue::Glues> =
+pub(crate) static GLUE: std::sync::LazyLock<contraptions::glue::Glues> =
     std::sync::LazyLock::new(Default::default);
 
 /// Players' first belt connector clicks.
@@ -754,7 +754,7 @@ impl BlockEntityPart for KineticEntity {
             }
             kinetics::kinds::Look::Bearing => {
                 let windmill = matches!(desc.generator, Generator::Windmill);
-                let glue = GLUE.of(level.dimension_id());
+                let glue = GLUE.of(&*host, level.dimension_id());
                 let out = contraptions::bearing::tick(
                     host,
                     level,
@@ -775,7 +775,7 @@ impl BlockEntityPart for KineticEntity {
                 return;
             }
             kinetics::kinds::Look::Piston => {
-                let glue = GLUE.of(level.dimension_id());
+                let glue = GLUE.of(&*host, level.dimension_id());
                 let out =
                     contraptions::piston::tick(host, level, pos, &mut event.entity.nbt, &glue);
                 if out.sync {
@@ -787,7 +787,7 @@ impl BlockEntityPart for KineticEntity {
                 return;
             }
             kinetics::kinds::Look::Pulley => {
-                let glue = GLUE.of(level.dimension_id());
+                let glue = GLUE.of(&*host, level.dimension_id());
                 // The level's bottom: the overworld's, else 0.
                 let min_y = if level.dimension_id() == "minecraft:overworld" {
                     -64
@@ -1199,6 +1199,8 @@ impl Hooks for Mod {
         );
         let wrench = registrar.item_key("create:wrench");
         registrar.item_part(wrench, wrench::WrenchItem);
+        let glue = registrar.item_key("create:super_glue");
+        registrar.item_part(glue, contraptions::glue::GlueItem);
         let chutes = registrar
             .block_entity_type("chute")
             .blocks(&["chute"])

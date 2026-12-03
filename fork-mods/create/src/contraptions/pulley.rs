@@ -298,10 +298,11 @@ fn assemble(
     }
     nbt.remove(&STRUCTURE.into());
     if can && !blocks.is_empty() {
-        let assembly =
-            StructureAssembly::new(anchor, blocks, [0.5, 0.5, 0.5]).with_kind("create:pulley");
+        let assembly = StructureAssembly::new(anchor, blocks.clone(), [0.5, 0.5, 0.5])
+            .with_kind("create:pulley");
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+            crate::GLUE.take(&*host, level.dimension_id(), &blocks, anchor, nbt);
         }
     } else {
         nbt.remove(&BLOCKS.into());
@@ -332,8 +333,10 @@ fn disassemble(
             let _ = level.set_block(host, below(pos, k), rope, flags);
         }
     }
-    if let Some(id) = super::structure_id(nbt) {
-        let _ = host.disassemble_structure(id);
+    if let Some(id) = super::structure_id(nbt)
+        && let Ok(report) = host.disassemble_structure(id)
+    {
+        crate::GLUE.restore(&*host, level.dimension_id(), nbt, &report);
     }
     nbt.remove(&STRUCTURE.into());
     nbt.remove(&BLOCKS.into());

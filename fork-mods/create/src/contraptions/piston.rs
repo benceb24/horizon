@@ -428,6 +428,7 @@ fn assemble(
             .with_kind("create:piston");
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+            crate::GLUE.take(&*host, level.dimension_id(), &blocks, *first, nbt);
             let a = sub(*first, head);
             nbt.insert(ANCHOR.into(), Tag::IntArray(a.to_vec().into()));
         }
@@ -451,8 +452,10 @@ fn disassemble(
 ) {
     let len = get_i32(nbt, LENGTH);
     pose(host, nbt, facing, at as f32);
-    if let Some(id) = super::structure_id(nbt) {
-        let _ = host.disassemble_structure(id);
+    if let Some(id) = super::structure_id(nbt)
+        && let Ok(report) = host.disassemble_structure(id)
+    {
+        crate::GLUE.restore(&*host, level.dimension_id(), nbt, &report);
     }
     let sticky = id_at(&*host, level, pos) == "create:sticky_mechanical_piston";
     let pole = host.block_state_id(&format!(
