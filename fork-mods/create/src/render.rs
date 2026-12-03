@@ -137,7 +137,8 @@ const PARTS: [(&str, &str, Dir); 56] = [
     ("psi_middle", "create:block/portable_storage_interface/block_middle", Dir::Up),
     ("psi_middle_powered", "create:block/portable_storage_interface/block_middle_powered", Dir::Up),
     ("psi_top", "create:block/portable_storage_interface/block_top", Dir::Up),
-    ("drill_head", "create:block/mechanical_drill/head", Dir::Up),
+    // Create's head model points south (`partialFacing`: `horizontalAngle` 0).
+    ("drill_head", "create:block/mechanical_drill/head", Dir::South),
     ("harvester_blade", "create:block/mechanical_harvester/blade", Dir::North),
     ("harvester_block", "create:block/mechanical_harvester/block", Dir::North),
     (
