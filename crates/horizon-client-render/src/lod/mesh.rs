@@ -313,8 +313,7 @@ enum Canopy {
 impl Canopy {
     fn of(name: &str) -> Self {
         let name = name.strip_prefix("minecraft:").unwrap_or(name);
-        if name.ends_with("_leaves") || name == "nether_wart_block" || name == "warped_wart_block"
-        {
+        if name.ends_with("_leaves") || name == "nether_wart_block" || name == "warped_wart_block" {
             Self::Crown
         } else if name.ends_with("_log") || name.ends_with("_wood") || name.ends_with("_stem") {
             Self::Trunk

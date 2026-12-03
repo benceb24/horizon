@@ -32,7 +32,10 @@ const DETAIL_KEEP: Duration = Duration::from_secs(10);
 fn tile_chunks(r: &Request) -> Vec<(i32, i32)> {
     let span = r.stride * SIDE as i32;
     let (x0, z0) = (r.x.div_euclid(16), r.z.div_euclid(16));
-    let (x1, z1) = ((r.x + span - 1).div_euclid(16), (r.z + span - 1).div_euclid(16));
+    let (x1, z1) = (
+        (r.x + span - 1).div_euclid(16),
+        (r.z + span - 1).div_euclid(16),
+    );
     (z0..=z1)
         .flat_map(|z| (x0..=x1).map(move |x| (x, z)))
         .collect()
@@ -619,7 +622,8 @@ mod tests {
         });
         let mut got = Vec::new();
         for id in [1, 2] {
-            let Verdict::Serve(request) = service.request(1, &request(id, -16), [0.0; 3], true, now)
+            let Verdict::Serve(request) =
+                service.request(1, &request(id, -16), [0.0; 3], true, now)
             else {
                 panic!("served");
             };
