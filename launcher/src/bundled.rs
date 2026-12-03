@@ -35,10 +35,7 @@ pub fn install() {
             "{}",
             trf(
                 "The game beside the launcher ({folder}) wasn't installed: {error}",
-                &[
-                    ("folder", &dir.display().to_string()),
-                    ("error", &error)
-                ],
+                &[("folder", &dir.display().to_string()), ("error", &error)],
             )
         );
     }
@@ -48,7 +45,11 @@ pub fn install() {
 /// the program's own folder, and for a program inside a macOS app, the app's `Contents/Resources`
 /// and the folder holding the app.
 fn places(program: &Path) -> Vec<PathBuf> {
-    let mut places: Vec<PathBuf> = program.parent().map(Path::to_path_buf).into_iter().collect();
+    let mut places: Vec<PathBuf> = program
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
     if let Some(app) = backend::app_bundle(program) {
         places.push(app.join("Contents/Resources"));
         places.extend(app.parent().map(Path::to_path_buf));
@@ -58,9 +59,10 @@ fn places(program: &Path) -> Vec<PathBuf> {
 
 /// The first `game/` among `places` that holds a game.
 fn game_in(places: &[PathBuf]) -> Option<PathBuf> {
-    places.iter().map(|place| place.join(FOLDER)).find(|dir| {
-        dir.join(backend::CLIENT).is_file() && dir.join("research-lock.json").is_file()
-    })
+    places
+        .iter()
+        .map(|place| place.join(FOLDER))
+        .find(|dir| dir.join(backend::CLIENT).is_file() && dir.join("research-lock.json").is_file())
 }
 
 /// `game/` beside the launcher's program (or its app), when it holds a game.
@@ -128,15 +130,12 @@ fn install_from(dir: &Path) -> Result<(), String> {
 /// `mods/*.hmod` beside the launcher, into the selected Horizon instance's `horizon-mods/`
 /// when that copy is missing or differs.
 fn copy_mods() -> Result<(), String> {
-    let Some(mods) = std::env::current_exe()
-        .ok()
-        .and_then(|program| {
-            places(&program)
-                .into_iter()
-                .map(|place| place.join("mods"))
-                .find(|dir| dir.is_dir())
-        })
-    else {
+    let Some(mods) = std::env::current_exe().ok().and_then(|program| {
+        places(&program)
+            .into_iter()
+            .map(|place| place.join("mods"))
+            .find(|dir| dir.is_dir())
+    }) else {
         return Ok(());
     };
     let instance = crate::instances::selected();
@@ -146,7 +145,10 @@ fn copy_mods() -> Result<(), String> {
     let target = instance.home.join(crate::browser::java::MODS_DIR);
     for entry in fs::read_dir(&mods).map_err(|e| format!("{}: {e}", mods.display()))? {
         let path = entry.map_err(|e| e.to_string())?.path();
-        if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("hmod")) {
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("hmod"))
+        {
             continue;
         }
         let Some(name) = path.file_name() else {
