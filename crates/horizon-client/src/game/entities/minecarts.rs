@@ -2099,6 +2099,19 @@ impl Game<'_> {
             CartKind::Spawner => registry.default_state("minecraft:spawner"),
         }
     }
+    /// Where the cart `id` is drawn `alpha` of the way through the tick (`cart_geometry`'s
+    /// position): what a moving structure riding it is drawn on.
+    pub(in crate::game) fn cart_drawn_position(&self, id: u32, alpha: f64) -> Option<glam::DVec3> {
+        let c = self.carts.iter().find(|c| c.id == id)?;
+        if let Some((p, _, _)) = self.remote_minecart_lerp(c.id, alpha as f32) {
+            return Some(glam::DVec3::new(p[0], p[1], p[2]));
+        }
+        Some(glam::DVec3::new(
+            c.previous.x + (c.position.x - c.previous.x) * alpha,
+            c.previous.y + (c.position.y - c.previous.y) * alpha,
+            c.previous.z + (c.position.z - c.previous.z) * alpha,
+        ))
+    }
     /// `AbstractMinecartRenderer` (old render): on the rail between the
     /// front and back points, pitched on slopes, with the display block.
     pub(in crate::game) fn cart_geometry(
