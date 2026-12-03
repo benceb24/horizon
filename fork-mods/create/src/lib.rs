@@ -18,6 +18,7 @@ use mod_api::{
 pub mod client_use;
 pub mod contraptions;
 pub mod fluids;
+pub mod goggles;
 pub mod kinetics;
 pub mod logistics;
 pub mod placement;
@@ -228,6 +229,41 @@ impl BlockEntityPart for SteamEngineEntity {
 /// rescores their flow (`determineAndApplyFlowScore`) besides the lazy tick every 60.
 static WHEEL_RESCORE: std::sync::Mutex<Vec<(String, [i32; 3])>> = std::sync::Mutex::new(Vec::new());
 
+/// The items `block_drops` adds: a shaft, a clipboard.
+static DROP_KEYS: std::sync::OnceLock<[mod_api::ItemKey; 2]> = std::sync::OnceLock::new();
+
+/// Every item stack (a compound with an `id`) under `keys` of a removed block entity's data,
+/// spilled once the level has ticked (`REMOVED_STACKS`).
+fn spill_removed(pos: [i32; 3], nbt: &Compound, keys: &[&str]) {
+    fn collect(tag: &mod_api::Tag, out: &mut Vec<Compound>) {
+        match tag {
+            mod_api::Tag::Compound(c) => {
+                if matches!(c.get(&"id".into()), Some(mod_api::Tag::String(_))) {
+                    out.push(c.clone());
+                } else {
+                    for v in c.values() {
+                        collect(v, out);
+                    }
+                }
+            }
+            mod_api::Tag::List(list) => list.iter().for_each(|t| collect(t, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for key in keys {
+        if let Some(t) = nbt.get(&(*key).into()) {
+            collect(t, &mut found);
+        }
+    }
+    let mut all = REMOVED_STACKS.lock().unwrap();
+    for c in found {
+        let mut inv = Compound::new();
+        inv.insert("Item".into(), mod_api::Tag::Compound(c));
+        all.push((pos, inv));
+    }
+}
+
 static REMOVED_STACKS: std::sync::Mutex<Vec<([i32; 3], Compound)>> =
     std::sync::Mutex::new(Vec::new());
 
@@ -336,6 +372,14 @@ impl BlockPart for DrainEntity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for DrainEntity {
+    fn pre_remove_side_effects(
+        &self,
+        _level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
+    ) {
+        spill_removed([event.pos.x, event.pos.y, event.pos.z], &event.entity.nbt, &[fluids::drain::HELD]);
+    }
+
     fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
     }
@@ -510,6 +554,14 @@ impl BlockPart for BrassTunnelEntity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for BrassTunnelEntity {
+    fn pre_remove_side_effects(
+        &self,
+        _level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
+    ) {
+        spill_removed([event.pos.x, event.pos.y, event.pos.z], &event.entity.nbt, &[logistics::brass_tunnel::STACK]);
+    }
+
     fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
     }
@@ -605,6 +657,25 @@ impl BlockPart for CreateBlock {
 
     /// `onRemove` of a multiblock part, for removals that skip block entity side effects
     /// (`/setblock`): its structure splits once the level has ticked.
+    fn has_analog_output(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        if matches!(self.path, "speedometer" | "stressometer") {
+            event.output = true;
+        }
+    }
+
+    /// `GaugeBlock.getAnalogOutputSignal`.
+    fn analog_output(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        if matches!(self.path, "speedometer" | "stressometer") {
+            let p = [event.pos.x, event.pos.y, event.pos.z];
+            event.output = goggles::GAUGE_SIGNALS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|m| m.get(&p).copied())
+                .unwrap_or(0);
+        }
+    }
+
     fn affect_neighbors_after_removal(
         &self,
         _level: &dyn mod_api::LevelHost,
@@ -703,6 +774,12 @@ impl BlockPart for CreateBlock {
         if self.path == "hand_crank" {
             return self.crank(host, event.click);
         }
+        if self.path == "mechanical_crafter"
+            && let Some(result) = processing::crafter::on_use(host, event.click)
+        {
+            self.wheels.sync(event.click.dimension.key().id(), event.click.pos);
+            return Some(result);
+        }
         if self.path == "deployer"
             && let Some(result) = logistics::deployer::on_use(host, event.click)
         {
@@ -775,6 +852,12 @@ impl BlockPart for CreateBlock {
         host: &mut dyn ServerHost,
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
+        if self.path == "mechanical_crafter"
+            && let Some(result) = processing::crafter::on_use(host, event.click)
+        {
+            self.wheels.sync(event.click.dimension.key().id(), event.click.pos);
+            return Some(result);
+        }
         if self.path == "item_drain" {
             let level = host.level(event.click.dimension.key().id())?;
             let entity = host.block_entity(level, event.click.pos)?;
@@ -968,6 +1051,9 @@ impl BlockEntityPart for KineticEntity {
                 | "powered_shaft"
                 | "mechanical_arm"
                 | "deployer"
+                | "fluid_valve"
+                | "turntable"
+                | "mechanical_crafter"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -985,6 +1071,38 @@ impl BlockEntityPart for KineticEntity {
         let Some(desc) = kw::describe_state(&*host, state) else {
             return;
         };
+        if path_of(&*host, state) == Some("mechanical_crafter") {
+            let time = level.game_time(&*host).unwrap_or(0);
+            if processing::crafter::tick(host, level, pos, &mut event.entity.nbt, time) {
+                self.kinetics.sync(level.dimension_id(), pos);
+            } else {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
+        if path_of(&*host, state) == Some("turntable") {
+            kinetics::turntable::tick(host, level, pos, kw::get_f32(&event.entity.nbt, kw::SPEED));
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            return;
+        }
+        if path_of(&*host, state) == Some("fluid_valve") {
+            // `FluidValveBlockEntity.tick`: its pipe, then the pointer chasing open (turning
+            // forwards) or shut at `|rpm| / 320` a tick; the state follows at either end.
+            let time = level.game_time(&*host).unwrap_or(0);
+            let pipe = self.fluids.sync(level.dimension_id(), time, pos, &*host, &mut event.entity.nbt);
+            let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+            let (value, moved) = fluids::pipes::valve_pointer(&mut event.entity.nbt, speed);
+            let open = level.block_property(&*host, pos, "enabled").as_deref() == Some("true");
+            if open && value == 0.0 {
+                self.kinetics.set_property_later(level.dimension_id(), pos, "enabled", "false");
+            } else if !open && value == 1.0 {
+                self.kinetics.set_property_later(level.dimension_id(), pos, "enabled", "true");
+            }
+            if !pipe && !moved {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         match desc.look {
             kinetics::kinds::Look::Pump => {
                 let time = level.game_time(&*host).unwrap_or(0);
@@ -1294,18 +1412,19 @@ impl BlockEntityPart for KineticEntity {
         event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
     ) {
         let _ = level;
-        for key in [logistics::arm::HELD, logistics::deployer::HELD] {
-            if let Some(mod_api::Tag::Compound(c)) = event.entity.nbt.get(&key.into())
-                && !c.is_empty()
-            {
-                let mut inv = Compound::new();
-                inv.insert("Item".into(), mod_api::Tag::Compound(c.clone()));
-                REMOVED_STACKS
-                    .lock()
-                    .unwrap()
-                    .push(([event.pos.x, event.pos.y, event.pos.z], inv));
-            }
-        }
+        // `destroy`: what the arm or deployer holds (and the deployer's overflow), the saw's
+        // items, what the crushing wheels hold.
+        spill_removed(
+            [event.pos.x, event.pos.y, event.pos.z],
+            &event.entity.nbt,
+            &[
+                logistics::arm::HELD,
+                logistics::deployer::HELD,
+                logistics::deployer::OVERFLOW,
+                processing::saw::ITEMS,
+                "Crush",
+            ],
+        );
         if let Some(inv) = event.entity.nbt.get(&logistics::belt::INVENTORY.into()) {
             REMOVED_BELTS
                 .lock()
@@ -1369,6 +1488,10 @@ impl BlockEntityPart for KineticEntity {
             contraptions::bearing::ANGLE,
             contraptions::bearing::SAILS,
             contraptions::bearing::STALLED,
+            processing::crafter::INVENTORY,
+            processing::crafter::GROUPED,
+            processing::crafter::PHASE,
+            processing::crafter::COVER,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1388,6 +1511,7 @@ impl BlockEntityPart for KineticEntity {
         );
         render_logistics::draw_filters(host, event);
         render_logistics::draw_saw_items(host, event);
+        render_logistics::draw_crafter_items(host, event);
     }
 }
 
@@ -1607,6 +1731,14 @@ impl Hooks for Mod {
         registrar.item_part(deployer_item, logistics::deployer::DeployerItem);
         let glue = registrar.item_key("create:super_glue");
         registrar.item_part(glue, contraptions::glue::GlueItem);
+        let empty_burner = registrar.item_key("create:empty_blaze_burner");
+        let _ = placement::EMPTY_BURNER.set(empty_burner);
+        let _ = DROP_KEYS.set([registrar.item_key("create:shaft"), registrar.item_key("create:clipboard")]);
+        for name in ["create:sand_paper", "create:red_sand_paper"] {
+            let paper = registrar.item_key(name);
+            registrar.item_part(paper, processing::sandpaper::SandPaperItem { book: Arc::clone(&self.book) });
+        }
+        registrar.item_part(empty_burner, processing::burner_item::EmptyBurnerItem);
         let chutes = registrar
             .block_entity_type("chute")
             .blocks(&["chute", "smart_chute"])
@@ -1651,7 +1783,6 @@ impl Hooks for Mod {
                 "encased_fluid_pipe",
                 "glass_fluid_pipe",
                 "smart_fluid_pipe",
-                "fluid_valve",
             ])
             .build();
         let attached = registrar.block_entity_part(
@@ -1759,6 +1890,11 @@ impl Hooks for Mod {
             })
                 as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
         });
+        let crafter = registrar.block_key("create:mechanical_crafter");
+        registrar.block_capability_before_game(&mod_api::ITEMS, &crafter, |_, at, _, _| {
+            Some(Box::new(processing::crafter::CrafterItems { level: at.level, pos: at.pos })
+                as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
+        });
         let deployer = registrar.block_key("create:deployer");
         registrar.block_capability_before_game(&mod_api::ITEMS, &deployer, |_, at, _, _| {
             Some(Box::new(logistics::deployer::DeployerItems {
@@ -1832,6 +1968,7 @@ impl Hooks for Mod {
         event
             .types
             .extend(logistics::filter::COMPONENTS.iter().map(|s| s.to_string()));
+        event.types.push(processing::assembly::COMPONENT.to_string());
     }
 
     /// `ArmInteractionPointHandler.rightClickingBlocksSelectsThem`: with an arm in hand, a click
@@ -1865,9 +2002,26 @@ impl Hooks for Mod {
     /// Create's client-side answers to clicks on its blocks (`client_use`).
     fn use_item_on_block(
         &self,
-        host: HostSide,
+        mut host: HostSide,
         event: &mut mod_api::UseItemOnBlockEvent<'_>,
     ) -> mod_api::Flow {
+        // `ManualApplicationRecipe`: casings from stripped logs and the like.
+        if event.phase == mod_api::UsePhase::Block {
+            let answer = match &host {
+                HostSide::Client(h) => processing::application::client_answer(&**h, &self.book, event.click),
+                HostSide::Server(_) => None,
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            if let HostSide::Server(h) = &mut host
+                && let Some(a) = processing::application::apply(&mut **h, &self.book, event.click)
+            {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+        }
         if let HostSide::Client(h) = &host
             && let Some(answer) = client_use::answer(&**h, event)
         {
@@ -1892,12 +2046,54 @@ impl Hooks for Mod {
         mod_api::Flow::Continue
     }
 
+    /// Drops Create adds in code: `BeltBlock.getDrops` adds the shaft of a part on a pulley;
+    /// `ClipboardBlock.getDrops` drops the clipboard (its loot table is empty).
+    fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> mod_api::Flow {
+        let Some([shaft, clipboard]) = DROP_KEYS.get().copied() else {
+            return mod_api::Flow::Continue;
+        };
+        let key = match level.state_block(event.state) {
+            Some("create:belt") if level.state_property(event.state, "part") != Some("middle") => shaft,
+            Some("create:clipboard") => clipboard,
+            _ => return mod_api::Flow::Continue,
+        };
+        if let Some(stack) = mod_api::ItemStack::new(key, 1) {
+            let p = event.pos;
+            let at = [p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 0.5];
+            event.drops.push(mod_api::ItemDrop::new(stack, at, [0.0, 0.1, 0.0], 10));
+        }
+        mod_api::Flow::Continue
+    }
+
+    /// `SandPaperItem.finishUsingItem`: the polish lands and the paper wears.
+    fn living_entity_use_item_finish(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::LivingEntityUseItemFinishEvent<'_>,
+    ) {
+        let HostSide::Server(host) = host else { return };
+        if event.entity.is_some()
+            || !processing::sandpaper::is_sand_paper(&processing::items::item_id(&*host, event.stack))
+        {
+            return;
+        }
+        let Some(player) = host.players().acting_player() else { return };
+        if let Some(paper) = processing::sandpaper::finish(host, &self.book, player.uuid(), event.stack) {
+            *event.result = paper;
+        }
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         logistics::value_settings::client_tick(host);
         logistics::filter_screen::client_tick(host);
         if logistics::filter_screen::take_close() {
             host.mod_screen_close("create");
         }
+    }
+
+    /// The goggles' overlay (`GoggleOverlayRenderer`).
+    fn gui_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent<'_>) {
+        goggles::render(host, event);
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
@@ -2081,7 +2277,15 @@ impl Hooks for Mod {
             let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
                 level.is_loaded(&*host, *p)
                     && level.block(&*host, *p).is_none_or(|b| {
-                        !matches!(b.id(&*host).as_str(), "create:mechanical_arm" | "create:deployer")
+                        !matches!(
+                            b.id(&*host).as_str(),
+                            "create:mechanical_arm"
+                                | "create:deployer"
+                                | "create:mechanical_saw"
+                                | "create:crushing_wheel"
+                                | "create:item_drain"
+                                | "create:brass_tunnel"
+                        )
                     })
             });
             *all = rest;

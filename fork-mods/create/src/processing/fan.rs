@@ -93,6 +93,11 @@ fn catalyst(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Option<
         }
         _ => {}
     }
+    // `SplashingType.isValidAt`: water in the block (`getFluidState().is(WATER)`): waterlogged
+    // stairs, slabs, leaves...
+    if level.block_property(host, pos, "waterlogged").as_deref() == Some("true") {
+        return Some(Kind::Splashing);
+    }
     None
 }
 
@@ -101,6 +106,13 @@ fn passes(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
     let Some(state) = level.block_state(host, pos) else {
         return false;
     };
+    // `AirCurrent.getFlowLimit`: `#create:fan_transparent` blocks never stop it.
+    if level
+        .block(host, pos)
+        .is_some_and(|b| host.block_in_tag(b, "create:fan_transparent") == Some(true))
+    {
+        return true;
+    }
     let shape = level
         .block_shape(host, state, pos, mod_api::BlockShapeKind::Collision)
         .unwrap_or_default();
@@ -244,6 +256,7 @@ pub fn tick(
             pos[2] + n[2] * along,
         ];
         process_belt(host, book, level, p, kind, &mut rng);
+        process_depot(host, book, level, p, kind, &mut rng);
     }
     for entity in entities {
         let Some(item) = host.item_entity(entity) else {
@@ -353,6 +366,59 @@ fn process_belt(
     }
     data.insert(belt::INVENTORY.into(), belt::items_tag(&*host, &out));
     entity.merge_data(host, data).is_ok()
+}
+
+/// Per depot (by position) the kind of air it is in and the ticks left on its item.
+static DEPOT_TIMERS: Mutex<Vec<([i32; 3], Kind, i32)>> = Mutex::new(Vec::new());
+
+/// Fan processing of the item a depot at `at` holds (`AirCurrent.tickAffectedHandlers` reaches
+/// a depot's `TransportedItemStackHandlerBehaviour` as a belt's).
+fn process_depot(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    at: [i32; 3],
+    kind: Kind,
+    rng: &mut Rng,
+) {
+    use super::depot;
+    if level.block(&*host, at).map(|b| b.id(&*host)).as_deref() != Some("create:depot") {
+        return;
+    }
+    let Some(slots) = depot::read_slots(&*host, level, at, depot::SLOTS) else {
+        return;
+    };
+    let Some(held) = slots[depot::HELD].clone() else {
+        DEPOT_TIMERS.lock().unwrap().retain(|(p, _, _)| *p != at);
+        return;
+    };
+    let Some(results) = convert(&*host, book, kind, &held, rng) else {
+        return;
+    };
+    let left = {
+        let mut timers = DEPOT_TIMERS.lock().unwrap();
+        let start = 150 * ((held.count() as i32 - 1) / 16 + 1) + 1;
+        let i = match timers.iter().position(|(p, _, _)| *p == at) {
+            Some(i) => i,
+            None => {
+                timers.push((at, kind, start));
+                timers.len() - 1
+            }
+        };
+        if timers[i].1 != kind {
+            timers[i] = (at, kind, start);
+        }
+        timers[i].2 -= STEP;
+        let left = timers[i].2;
+        if left <= 0 {
+            timers.remove(i);
+        }
+        left
+    };
+    if left > 0 {
+        return;
+    }
+    let _ = depot::replace_held(host, level, at, None, results);
 }
 
 /// Items that don't burn (`DataComponents.FIRE_RESISTANT`, `damage_resistant` against fire in

@@ -20,7 +20,7 @@ use mod_api::{
     Compound, LevelRef, ServerHost, StructureAssembly, StructurePose, Tag, quaternion_axis_angle,
 };
 
-use super::{STRUCTURE, add, glue::Glue, id_at, search};
+use super::{STRUCTURE, add, glue::Glue, search};
 use crate::kinetics::geometry::Dir;
 use crate::kinetics::world::{SPEED, bool_tag, f32_tag, get_bool, get_f32, get_i32};
 
@@ -100,9 +100,15 @@ fn assemble(
     if blocks.is_empty() {
         return false;
     }
+    // `WindmillBearingBlockEntity`: blocks in `#create:windmill_sails` (sails and wool).
     let sails = blocks
         .iter()
-        .filter(|b| is_sail(&id_at(&*host, level, **b)))
+        .filter(|b| {
+            level.block(&*host, **b).is_some_and(|k| {
+                host.block_in_tag(k, "create:windmill_sails") == Some(true)
+                    || is_sail(&k.id(&*host))
+            })
+        })
         .count() as i32;
     if windmill && sails < MIN_SAILS {
         return false;

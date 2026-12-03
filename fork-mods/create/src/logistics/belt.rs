@@ -310,7 +310,14 @@ pub fn connector_click(
         hand: click.hand,
     };
     let resource = ItemResource::of(stack);
-    let _ = host.transaction(|host, tx| Ok::<_, ()>(place.extract(host, tx, &resource, 1)));
+    // `BeltConnectorItem.useOn`: not used up in creative.
+    let creative = host
+        .player(click.player)
+        .and_then(|p| p.is_creative(&*host))
+        .unwrap_or(false);
+    if !creative {
+        let _ = host.transaction(|host, tx| Ok::<_, ()>(place.extract(host, tx, &resource, 1)));
+    }
     Some(InteractionResult::Success)
 }
 
@@ -736,7 +743,7 @@ fn press_takes(
         crate::kinetics::world::get_f32(&d, crate::kinetics::world::SPEED)
     });
     speed != 0.0
-        && crate::processing::press::pressing_for(host, book, &items::item_id(host, stack))
+        && crate::processing::press::pressing_for(host, book, stack)
             .is_some()
 }
 
@@ -1272,7 +1279,7 @@ pub fn press_held(
     };
     let t = list[i].clone();
     let Some(recipe) =
-        crate::processing::press::pressing_for(&*host, book, &items::item_id(&*host, &t.stack))
+        crate::processing::press::pressing_for(&*host, book, &t.stack)
     else {
         return false;
     };
@@ -1309,7 +1316,7 @@ pub fn held_under(host: &dyn Host, book: &Book, level: LevelRef, segment: [i32; 
     read_items(host, &data).iter().any(|t| {
         t.locked
             && t.pos as i32 == index
-            && crate::processing::press::pressing_for(host, book, &items::item_id(host, &t.stack))
+            && crate::processing::press::pressing_for(host, book, &t.stack)
                 .is_some()
     })
 }

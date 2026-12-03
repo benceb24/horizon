@@ -123,6 +123,24 @@ fn gap(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) ->
     None
 }
 
+/// Whether `pos` is the gap of a working pair of wheels: where Create puts its
+/// `crushing_wheel_controller` (the port runs the pair from its wheels instead).
+pub fn is_gap(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    for side in [Dir::East, Dir::South, Dir::Up] {
+        let wheel = offset(pos, side.opposite(), 1);
+        if level.block(host, wheel).map(|b| b.id(host)).as_deref() != Some("create:crushing_wheel") {
+            continue;
+        }
+        let Some(axis) = level.block_property(host, wheel, "axis").and_then(|a| Axis::parse(&a)) else {
+            continue;
+        };
+        if gap(host, level, wheel, axis, speed_at(host, level, wheel)) == Some(pos) {
+            return true;
+        }
+    }
+    false
+}
+
 fn read_items(host: &dyn Host, c: &Compound) -> Vec<Option<ItemStack>> {
     let mut out = vec![None; SLOTS];
     if let Some(Tag::List(list)) = c.get(&ITEMS.into()) {

@@ -38,14 +38,21 @@ fn write(host: &dyn Host, nbt: &mut Compound, stacks: &[ItemStack]) {
     nbt.insert(ITEMS.into(), Tag::List(list));
 }
 
-/// The cutting recipes for `stack` (`getRecipes`), in the book's order, those whose result the
+/// The cutting and stonecutting recipes for `stack` (`getRecipes`), in the book's order, those whose result the
 /// saw's filter lets through (`outputMatchesFilter`).
 fn recipes(host: &dyn Host, book: &Book, nbt: &Compound, stack: &ItemStack) -> Vec<Recipe> {
     let id = items::item_id(host, stack);
     let tags = HostTags(host);
     let filter = crate::logistics::filter::of_nbt(nbt);
-    book.of(host, "create:cutting")
+    if let Some(step) = crate::processing::assembly::step_for(host, stack, "create:cutting") {
+        return vec![step];
+    }
+    // `allowStonecuttingOnSaw` (on by default): vanilla's stonecutting recipes too.
+    let cutting = book.of(host, "create:cutting");
+    let stonecutting = book.of(host, "minecraft:stonecutting");
+    cutting
         .iter()
+        .chain(stonecutting.iter())
         .filter(|r| !r.manual_only() && r.ingredients.first().is_some_and(|i| i.test(&id, &tags)))
         .filter(|r| {
             filter.as_ref().is_none_or(|f| {

@@ -205,8 +205,12 @@ pub fn tick(
 pub fn pressing_for(
     host: &dyn mod_api::Host,
     book: &Book,
-    item: &str,
+    stack: &mod_api::ItemStack,
 ) -> Option<super::recipes::Recipe> {
+    if let Some(step) = super::assembly::step_for(host, stack, "create:pressing") {
+        return Some(step);
+    }
+    let item = &items::item_id(host, stack);
     let tags = HostTags(host);
     book.of(host, "create:pressing")
         .iter()
@@ -221,7 +225,7 @@ fn depot_work(host: &dyn mod_api::Host, book: &Book, level: LevelRef, at: [i32; 
     let Some(held) = &slots[depot::HELD] else {
         return false;
     };
-    pressing_for(host, book, &items::item_id(host, held)).is_some()
+    pressing_for(host, book, held).is_some()
 }
 
 /// Press one item of the depot's held stack.
@@ -238,7 +242,7 @@ fn press_depot(
     let Some(held) = slots[depot::HELD].clone() else {
         return;
     };
-    let Some(recipe) = pressing_for(&*host, book, &items::item_id(&*host, &held)) else {
+    let Some(recipe) = pressing_for(&*host, book, &held) else {
         return;
     };
     let results: Vec<_> = items::roll(&recipe.results, rng)
@@ -305,7 +309,7 @@ fn world_work(
         let Some(stack) = item.stack(&*host) else {
             continue;
         };
-        let Some(recipe) = pressing_for(&*host, book, &items::item_id(&*host, &stack)) else {
+        let Some(recipe) = pressing_for(&*host, book, &stack) else {
             continue;
         };
         if !apply {

@@ -70,6 +70,31 @@ pub fn on_use(
         })
         .collect();
     let mut changed = false;
+    // `MechanicalCrafterBlock.onWrenched`: on its front the arrow turns (`cycle(POINTING)`).
+    if name == "create:mechanical_crafter"
+        && pairs.iter().any(|(k, v)| k == "facing" && Dir::parse(v) == Some(face))
+    {
+        for (k, v) in pairs.iter_mut() {
+            if k == "pointing" {
+                *v = crate::processing::crafter::next_pointing(v).to_owned();
+                changed = true;
+            }
+        }
+        if changed {
+            let text = format!(
+                "{name}[{}]",
+                pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(",")
+            );
+            let new = host.block_state_id(&text)?;
+            let _ = level.set_block(
+                host,
+                click.pos,
+                new,
+                mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+            );
+            return Some(InteractionResult::Success);
+        }
+    }
     // `FunnelBlock.onWrenched`: a funnel switches between extracting and collecting.
     let funnel = name.ends_with("_funnel");
     for (k, v) in pairs.iter_mut() {
@@ -162,6 +187,7 @@ pub fn sneak_use(
     host: &mut dyn ServerHost,
     pos: [i32; 3],
     player_entity_id: i32,
+    wrench: &mod_api::ItemStack,
 ) -> Option<InteractionResult> {
     if !sneaking(&*host, player_entity_id) {
         return None;
@@ -176,10 +202,26 @@ pub fn sneak_use(
     if !wrench_pickup(&*host, &name, state.block()) {
         return None;
     }
-    if player.destroy_block(host, pos, true) {
-        Some(InteractionResult::Success)
-    } else {
-        Some(InteractionResult::Pass)
+    // `IWrenchable.onSneakWrenched`: `Block.getDrops` with the wrench as the tool (no
+    // correct-tool check: blocks that need a pickaxe drop too) into the inventory, none in
+    // creative, then `destroyBlock(pos, false)`.
+    if !player.is_creative(&*host).unwrap_or(false) {
+        let drops = level
+            .block_drops(host, pos, Some(wrench), Some(player.entity()))
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        for d in drops {
+            let _ = player.give_stack(host, d);
+        }
+    }
+    match level.destroy_block(host, pos, false, None, false) {
+        Ok(_) => {
+            let c = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+            level.play_sound(host, "create:wrench_remove", c, mod_api::SoundSource::Players, 1.0, 0.75);
+            Some(InteractionResult::Success)
+        }
+        Err(_) => Some(InteractionResult::Pass),
     }
 }
 
@@ -196,7 +238,7 @@ impl mod_api::ItemPart for WrenchItem {
         let mod_api::HostSide::Server(host) = host else {
             return None;
         };
-        sneak_use(host, event.pos, event.player_entity_id)
+        sneak_use(host, event.pos, event.player_entity_id, event.stack)
     }
 }
 

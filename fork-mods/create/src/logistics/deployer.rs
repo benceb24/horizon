@@ -177,6 +177,15 @@ pub fn recipe_for(
 ) -> Option<Recipe> {
     let tags = items::HostTags(host);
     let (item, hand) = (items::item_id(host, stack), items::item_id(host, held));
+    // Sand paper polishes first (`SandPaperItem` held).
+    if crate::processing::sandpaper::is_sand_paper(&hand)
+        && let Some(r) = crate::processing::sandpaper::recipe_for(host, book, &item)
+    {
+        return Some(r);
+    }
+    if let Some(r) = crate::processing::assembly::deploying_step(host, stack, held) {
+        return Some(r);
+    }
     ["create:deploying", "create:item_application"]
         .into_iter()
         .flat_map(|k| book.of(host, k).iter().cloned().collect::<Vec<_>>())
@@ -614,18 +623,9 @@ fn apply_below(
     );
     if !recipe.keep_held {
         let mut h = hand;
-        let max_damage = h
-            .to_nbt(&*host)
-            .and_then(|c| match c.get(&"components".into()) {
-                Some(Tag::Compound(cs)) => match cs.get(&"minecraft:max_damage".into()) {
-                    Some(Tag::Int(m)) => Some(*m),
-                    _ => None,
-                },
-                _ => None,
-            });
-        let next = if max_damage.is_some() {
-            // `hurtAndBreak(1)`: wear, through the host when it can.
-            Some(h)
+        let next = if crate::processing::application::damageable(&*host, &h) {
+            // `hurtAndBreak(1)`: worn, gone once it breaks.
+            crate::processing::application::hurt(&*host, &h, 1)
         } else if h.count() > 1 {
             let _ = h.set_count(h.count() - 1);
             Some(h)

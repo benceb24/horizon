@@ -51,6 +51,9 @@ pub enum Rule {
     Motor,
     /// `MechanicalPressBlock`: along the shaft beside it, or from the player.
     HorizontalKinetic,
+    /// `MechanicalCrafterBlock`: placed against a crafter it takes that crafter's facing, its
+    /// arrow pointing at the crafter clicked (`pointingFromFacing`).
+    Crafter,
     /// `CogWheelBlock.getAxisForPlacement`: the clicked face's axis when sneaking, the axis of a
     /// small cog it is placed against, the shaft line it touches, else the clicked face's axis.
     Cog,
@@ -115,6 +118,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "andesite_funnel" | "brass_funnel" => Rule::Funnel,
         "andesite_tunnel" | "brass_tunnel" => Rule::Tunnel,
         "mechanical_press" => Rule::HorizontalKinetic,
+        "mechanical_crafter" => Rule::Crafter,
         "item_vault" => Rule::Vault,
         "mechanical_arm" => Rule::Arm,
         "encased_chain_drive" | "adjustable_chain_gearshift" => Rule::ChainDrive,
@@ -195,11 +199,14 @@ fn is_chute(level: &dyn LevelHost, pos: [i32; 3]) -> bool {
         .is_some_and(|n| n == "create:chute" || n == "create:smart_chute")
 }
 
-fn horizontal_looking(yaw: f32) -> Dir {
+pub fn horizontal_looking(yaw: f32) -> Dir {
     // `getHorizontalDirection`: from the yaw alone.
     let i = (((yaw / 90.0) + 0.5).floor() as i32).rem_euclid(4);
     [Dir::South, Dir::West, Dir::North, Dir::East][i as usize]
 }
+
+/// The empty blaze burner's item, set at registration.
+pub static EMPTY_BURNER: std::sync::OnceLock<mod_api::ItemKey> = std::sync::OnceLock::new();
 
 /// The state to place (`Some(None)` refuses the placement), or None to keep the game's.
 pub fn place(
@@ -408,7 +415,9 @@ pub fn place(
         }
         Rule::Arm => set.push(("ceiling", if face == Dir::Down { "true" } else { "false" })),
         Rule::BlazeBurner => {
-            set.push(("blaze", "smouldering"));
+            // `BlazeBurnerBlockItem`: the empty burner places one without a blaze.
+            let empty = ctx.item.is_some() && ctx.item == EMPTY_BURNER.get().copied();
+            set.push(("blaze", if empty { "none" } else { "smouldering" }));
             set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()));
         }
         Rule::Crank => {
@@ -442,6 +451,26 @@ pub fn place(
                 None => Axis::X,
             };
             set.push(("axis", axis.name()));
+        }
+        Rule::Crafter => {
+            let against = add(pos, face.opposite().normal());
+            let other = level
+                .block_state(against)
+                .filter(|s| level.state_block(*s) == Some("create:mechanical_crafter"))
+                .and_then(|s| level.state_property(s, "facing").and_then(Dir::parse));
+            let (facing, pointing) = match other {
+                Some(f) if !sneaking => (f, crate::processing::crafter::pointing_from_facing(face, f)),
+                _ => {
+                    let f = match preferred_facing(level, pos, true) {
+                        Some(p) if !sneaking => p,
+                        _ => horizontal_looking(ctx.yaw).opposite(),
+                    };
+                    let p = if f != face { crate::processing::crafter::pointing_from_facing(face, f) } else { "up" };
+                    (f, p)
+                }
+            };
+            set.push(("facing", facing.name()));
+            set.push(("pointing", pointing));
         }
         Rule::HorizontalKinetic => {
             let facing = match preferred_facing(level, pos, true) {
