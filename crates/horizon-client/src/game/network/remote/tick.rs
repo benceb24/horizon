@@ -66,6 +66,11 @@ impl Game<'_> {
             r.session.send_far_terrain();
         }
         self.tick_chat_session();
+        // A code mod that stopped mid-game (its group faulted or ran past its time budget) says
+        // so in chat: its blocks and machines stop working until the game restarts.
+        for id in crate::entry::take_stopped_code() {
+            self.system_message(Text::tr("horizon.mods.stopped", &[&id]));
+        }
         // Minecraft.tick sends this even when the player cannot tick yet,
         // including while waiting for chunks. Keep it outside early returns.
         if self.remote.as_ref().is_some_and(Remote::has_level) {

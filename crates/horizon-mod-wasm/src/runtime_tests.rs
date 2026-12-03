@@ -370,6 +370,45 @@ fn calls_do_not_leave_an_active_module_ownership_cycle() {
 }
 
 #[test]
+fn a_hook_waiting_off_the_cpu_past_its_budget_keeps_running() {
+    crate::test_stack::on_guest_stack(|| {
+        let id = crate::boundary::import_id("StructureRandom", "next_long").unwrap();
+        let module = module(&format!(
+            "i32.const {id} i32.const 0 i32.const 0 i32.const 2048 i32.const 8 call $host drop (block (loop i32.const 2048 i64.load i64.eqz br_if 1 i32.const 2048 i32.const 2048 i64.load i64.const 1 i64.sub i64.store br 0)) i64.const 8796093022216"
+        ));
+        // The host call waits 300 ms without using the CPU, as a game thread does on a machine
+        // with every core busy; the guest then loops so the deadline is checked.
+        let mut random = Random(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            1000
+        });
+        let mut frame = Frame::default();
+        frame.set_structure_random_mut(&mut random);
+        let _ = module.call(CallClass::Hook, frame, 0, None, |_| {}, |r| r.take::<i64>());
+        assert!(!module.is_stopped());
+    })
+}
+
+#[test]
+fn the_deadline_waits_for_cpu_time_and_stops_only_past_the_hard_budget() {
+    use crate::watchdog::{Verdict, Watch};
+    let mut watch = Watch::ordinary(100);
+    assert_eq!(watch.first_deadline(), 100);
+    // 400 ms waiting for a core, 20 ms of work: the next check is when the soft budget could end.
+    assert_eq!(watch.decide(20, 400), Verdict::Continue(80));
+    assert!(!watch.overran);
+    // Past the soft budget the call goes on, marked slow.
+    assert_eq!(watch.decide(150, 600), Verdict::Continue(850));
+    assert!(watch.overran);
+    assert_eq!(watch.decide(1000, 1200), Verdict::Stop);
+    // Waiting alone (a machine asleep mid-call) never stops it.
+    assert_eq!(
+        Watch::ordinary(100).decide(5, 3_600_000),
+        Verdict::Continue(95)
+    );
+}
+
+#[test]
 fn trap_and_deadline_stop_the_group() {
     crate::test_stack::on_guest_stack(|| {
         let module = module("unreachable");
@@ -1022,6 +1061,11 @@ fn nested_load_calls_do_not_extend_the_outer_deadline() {
         let entered = Cell::new(false);
         let mut random = Random(|| {
             entered.set(true);
+            // Past the outer hook's hard budget of CPU time.
+            let watch = crate::watchdog::Watch::ordinary(0);
+            while watch.elapsed().0 < 1050 && watch.elapsed().1 < 10_000 {
+                std::hint::spin_loop();
+            }
             for _ in 0..1000 {
                 epoch.increment_epoch();
             }
@@ -2027,18 +2071,20 @@ fn subscription_stack_refusal_is_not_cached() {
 
 #[test]
 fn a_guest_call_that_answers_nothing_names_why() {
+    let mut watch = crate::watchdog::Watch::ordinary(100);
+    watch.decide(1000, 1200);
     assert_eq!(
         fault_reason(
             &wasmtime::Error::new(wasmtime::Trap::Interrupt),
-            100,
+            &watch,
             &mut Limits::new("a+b".into(), 64)
         ),
-        "epoch deadline: the call ran past its budget of 100 ticks (about 100 ms)"
+        "deadline: the call ran 1000 ms on the CPU (1200 ms in all), past its limit of 1000 ms"
     );
     assert_eq!(
         fault_reason(
             &wasmtime::Error::new(wasmtime::Trap::StackOverflow),
-            100,
+            &watch,
             &mut Limits::new("a+b".into(), 64)
         ),
         "wasm trap: call stack exhausted"
@@ -2051,7 +2097,7 @@ fn a_guest_call_that_answers_nothing_names_why() {
     assert_eq!(
         fault_reason(
             &wasmtime::Error::new(wasmtime::Trap::UnreachableCodeReached),
-            100,
+            &watch,
             &mut limits
         ),
         "wasm trap: wasm `unreachable` instruction executed, after memory.grow to 65 MiB was refused at group a+b's limit of 64 MiB"
@@ -2059,7 +2105,7 @@ fn a_guest_call_that_answers_nothing_names_why() {
     assert_eq!(
         fault_reason(
             &wasmtime::Error::new(wasmtime::Trap::UnreachableCodeReached),
-            100,
+            &watch,
             &mut limits
         ),
         "wasm trap: wasm `unreachable` instruction executed"
@@ -2077,7 +2123,7 @@ fn a_guest_call_that_answers_nothing_names_why() {
     assert_eq!(
         fault_reason(
             &wasmtime::Error::new(wasmtime::Trap::UnreachableCodeReached),
-            100,
+            &watch,
             &mut limits
         ),
         "wasm trap: wasm `unreachable` instruction executed, after memory.grow to 48 MiB was refused by the system below group a+b's limit of 64 MiB"

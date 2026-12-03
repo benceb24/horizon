@@ -195,6 +195,12 @@ pub fn main_with(
                 }
             })
             },
+            take_stopped: || {
+                horizon_mod_wasm::stopped::take()
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect()
+            },
             startup_refused: |id| {
                 horizon_mod_wasm::refused()
                     .iter()

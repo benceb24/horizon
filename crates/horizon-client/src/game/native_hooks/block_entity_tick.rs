@@ -1,6 +1,13 @@
 use super::*;
 use mod_api::ModBlockEntity;
 
+/// `HORIZON_WASM_CALL_LOG_MS`: mod block entity ticks at least this long are logged with their
+/// block and position (the wasm runtime logs the call itself, without them).
+fn slow_tick_threshold() -> Option<u64> {
+    static THRESHOLD: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| std::env::var("HORIZON_WASM_CALL_LOG_MS").ok()?.trim().parse().ok())
+}
+
 impl Game<'_> {
     /// Tick the existing individual block entity moment. Unchosen replies use full write-back.
     pub(in crate::game) fn native_block_entity_tick(
@@ -49,7 +56,25 @@ impl Game<'_> {
                 }),
             self.block_entity_tick_items.take(),
         );
+        let started = slow_tick_threshold().map(|limit| (limit, std::time::Instant::now()));
         let changed = self.api_block_entity_tick([pos.0, pos.1, pos.2], &mut taken, slots);
+        if let Some((limit, started)) = started
+            && started.elapsed().as_millis() >= u128::from(limit)
+        {
+            let block = self
+                .pack
+                .assets
+                .registry
+                .state(horizon_world::registry::BlockStateId(state))
+                .map_or_else(String::new, |block| block.name.to_string());
+            log::warn!(
+                "slow mod block entity tick: {block} at {} {} {} took {} ms",
+                pos.0,
+                pos.1,
+                pos.2,
+                started.elapsed().as_millis()
+            );
+        }
         self.finish_tick_item_writeback(pos, taken, &items, parent, changed);
     }
 

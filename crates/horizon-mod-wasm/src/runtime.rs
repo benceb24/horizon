@@ -126,7 +126,10 @@ pub(crate) struct State {
     depth: usize,
     path: Vec<(Arc<str>, u32)>,
     refusals: std::collections::HashSet<String>,
-    epoch_budget: u64,
+    /// The current top-level call's clocks and budgets.
+    watch: crate::watchdog::Watch,
+    /// Exports already logged for running past their soft budget.
+    slow: std::collections::HashSet<u32>,
     group: usize,
     lending: Arc<AtomicUsize>,
 }
@@ -148,7 +151,8 @@ impl State {
             depth: 0,
             path: Vec::with_capacity(64),
             refusals: Default::default(),
-            epoch_budget: 0,
+            watch: crate::watchdog::Watch::load(),
+            slow: Default::default(),
             group: 0,
             lending: Arc::default(),
         }
@@ -322,8 +326,9 @@ thread_local! {
         ).into()
     };
 }
-/// A test's budget for non-load calls in this process, in epoch ticks (about 1 ms each); 0 keeps
-/// a hook's 100. Process-wide: the calls it covers run on the game's own threads.
+/// A test's soft budget for non-load calls in this process, in milliseconds of CPU time; 0 keeps
+/// the hook budget (`watchdog::hook_budget`). Process-wide: the calls it covers run on the game's
+/// own threads.
 pub(crate) static CALL_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn note(reason: String) {
     LAST_REFUSAL.with(|last| *last.borrow_mut() = Some(reason));
@@ -335,11 +340,22 @@ pub(crate) fn take_refusal() -> String {
         .with(|last| last.borrow_mut().take())
         .unwrap_or_else(|| "refused".into())
 }
-fn fault_reason(error: &wasmtime::Error, budget: u64, limits: &mut Limits) -> String {
+fn export_name(id: u32) -> &'static str {
+    EXPORT_NAMES
+        .get(&id)
+        .map_or("<unknown export>", |name| &**name)
+}
+fn fault_reason(
+    error: &wasmtime::Error,
+    watch: &crate::watchdog::Watch,
+    limits: &mut Limits,
+) -> String {
     let reason = match error.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::Interrupt) => {
+            let (cpu, wall) = watch.seen;
             format!(
-                "epoch deadline: the call ran past its budget of {budget} ticks (about {budget} ms)"
+                "deadline: the call ran {cpu} ms on the CPU ({wall} ms in all), past its limit of {} ms",
+                watch.hard
             )
         }
         Some(trap) => format!("{trap}"),
@@ -958,6 +974,14 @@ impl WasmMod {
         let limits = Limits::new(group.join("+").into(), memory_mib);
         let mut store = Store::new(engine, State::new(limits));
         store.limiter(|state| &mut state.limits);
+        store.epoch_deadline_callback(|mut state| {
+            Ok(match state.data_mut().watch.check() {
+                crate::watchdog::Verdict::Continue(ticks) => {
+                    wasmtime::UpdateDeadline::Continue(ticks)
+                }
+                crate::watchdog::Verdict::Stop => wasmtime::UpdateDeadline::Interrupt,
+            })
+        });
         store.set_epoch_deadline(horizon_mod_runtime::MAX_GUEST_CALL_BUDGET_MILLIS);
         let mut armed = false;
         // Each API call is its own import, linked by name: what the group imports, and the
@@ -967,6 +991,7 @@ impl WasmMod {
         let mut group = Group::link_cached_with(store, members, cache, |store, module, name| {
             // Compilation is not guest execution and must not consume its load deadline.
             if !armed {
+                store.data_mut().watch = crate::watchdog::Watch::load();
                 store.set_epoch_deadline(horizon_mod_runtime::MAX_GUEST_CALL_BUDGET_MILLIS);
                 armed = true;
             }
@@ -1202,16 +1227,16 @@ impl WasmMod {
             Some(resumed) => resumed.context(),
             None => {
                 let store = &mut locked.as_mut().expect("group locked without a loan").store;
-                let budget = if class == CallClass::Load {
-                    horizon_mod_runtime::MAX_GUEST_CALL_BUDGET_MILLIS
+                let watch = if class == CallClass::Load {
+                    crate::watchdog::Watch::load()
                 } else {
-                    match CALL_BUDGET.load(Ordering::Relaxed) {
-                        0 => 100,
+                    crate::watchdog::Watch::ordinary(match CALL_BUDGET.load(Ordering::Relaxed) {
+                        0 => crate::watchdog::hook_budget(),
                         budget => budget,
-                    }
+                    })
                 };
-                store.set_epoch_deadline(budget);
-                store.data_mut().epoch_budget = budget;
+                store.set_epoch_deadline(watch.first_deadline());
+                store.data_mut().watch = watch;
                 store.as_context_mut()
             }
         };
@@ -1222,7 +1247,6 @@ impl WasmMod {
             note("its group has stopped after an earlier fault".into());
             return Ok(None);
         }
-        let budget = store.data().epoch_budget;
         let depth = store.data().depth + 1;
         if depth > 64 {
             let path = format!("{:?} -> ({}, {id}), limit 64", store.data().path, self.id);
@@ -1315,7 +1339,10 @@ impl WasmMod {
             result
         };
         let fault = match &result {
-            Err(CallError::Fault(e)) => Some(fault_reason(e, budget, &mut store.data_mut().limits)),
+            Err(CallError::Fault(e)) => {
+                let watch = store.data().watch;
+                Some(fault_reason(e, &watch, &mut store.data_mut().limits))
+            }
             // A top-level call that ended without a fault handled any refused growth itself: a
             // later, unrelated fault must not be blamed on it.
             _ if depth == 1 => {
@@ -1336,6 +1363,9 @@ impl WasmMod {
         }
         if result.is_err() {
             horizon_mod_runtime::dispatch_failures::record_dispatch_failure();
+        }
+        if top {
+            self.note_duration(store.data_mut(), id);
         }
         let first_failure = matches!(result, Err(CallError::Fault(_)))
             && !self.running.poisoned.swap(true, Ordering::Relaxed);
@@ -1362,13 +1392,41 @@ impl WasmMod {
                 let reason = fault.unwrap_or_default();
                 if first_failure {
                     log::error!(
-                        "wasm mod {} stopped its group: {class:?}, depth {depth}, active epoch budget {budget}: {reason}: {e:#}",
-                        self.id
+                        "wasm mod {} stopped its group: {class:?}, depth {depth}, export {}: {reason}: {e:#}",
+                        self.id,
+                        export_name(id)
                     );
+                    crate::stopped::record(&self.id, &reason);
                 }
                 note(reason);
                 Ok(None)
             }
+        }
+    }
+    /// Logs a finished top-level call that ran past its soft budget (once per export), or past
+    /// `HORIZON_WASM_CALL_LOG_MS` when that is set (every time).
+    fn note_duration(&self, state: &mut State, id: u32) {
+        let watch = state.watch;
+        let threshold = crate::watchdog::log_threshold();
+        if !watch.overran && threshold.is_none() {
+            return;
+        }
+        let (cpu, wall) = watch.elapsed();
+        if threshold.is_some_and(|threshold| wall >= threshold) {
+            log::warn!(
+                "wasm call time: mod {} export {} took {wall} ms ({cpu} ms on the CPU)",
+                self.id,
+                export_name(id)
+            );
+        }
+        if watch.overran && state.slow.insert(id) {
+            log::warn!(
+                "wasm mod {} export {} ran {cpu} ms on the CPU ({wall} ms in all), past its budget of {} ms; it is stopped past {} ms",
+                self.id,
+                export_name(id),
+                watch.soft,
+                watch.hard
+            );
         }
     }
     fn finish_prepared_release(&self, slot: u32) {
