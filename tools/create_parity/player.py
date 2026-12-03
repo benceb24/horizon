@@ -3,7 +3,7 @@
 Create 6.0.10, single player) and in Horizon with the Create port (single player), the worlds compared step by
 step. Real Create decides what is right.
 
-    python3 tools/create_parity/player.py up [--side java|horizon]     # start the clients (own Xvfb displays)
+    python3 tools/create_parity/player.py up [--side java|horizon]     # start the clients (own displays: Java on a GPU Weston/Xwayland when possible, else Xvfb)
     python3 tools/create_parity/player.py run [NAME|FEATURE ...] [--side java|horizon]
     python3 tools/create_parity/player.py compare [NAME ...]           # verdicts + PLAYER_REPORT.md from saved runs
     python3 tools/create_parity/player.py down [--side java|horizon]
@@ -823,14 +823,40 @@ def kill(name):
     except ProcessLookupError:
         pass
     f.unlink(missing_ok=True)
+    if not name.endswith('-weston'):
+        kill(f'{name}-weston')  # the compositor under a GPU display, after its Xwayland
+
+
+def gpu_display():
+    """Whether the Java client can have a GPU-backed X display: a headless Weston rendering on the GPU with a
+    rootful Xwayland on it (screenshots grab its root window). CREATE_PLAYER_GPU=0 keeps Xvfb (software GL)."""
+    return (os.environ.get('CREATE_PLAYER_GPU', '1') != '0' and shutil.which('weston') and shutil.which('Xwayland')
+            and os.access('/dev/dri/renderD128', os.R_OK | os.W_OK))
 
 
 def xvfb(name, display):
     kill(name)
     if Path(f'/tmp/.X11-unix/X{display[1:]}').exists():
         sys.exit(f'display {display} is taken: set CREATE_PLAYER_{name.split("-")[0].upper()}_DISPLAY')
-    spawn(name, ['Xvfb', display, '-screen', '0', f'{WIDTH}x{HEIGHT}x24', '-nolisten', 'tcp'], dict(os.environ),
-          WORK, (WORK / f'{name}.log').open('w'))
+    log = (WORK / f'{name}.log').open('w')
+    # Only the Java client draws with GL; Horizon renders through Vulkan on the GPU by itself.
+    if name.startswith('java') and gpu_display():
+        run = WORK / f'{name}-run'
+        shutil.rmtree(run, ignore_errors=True)
+        run.mkdir(mode=0o700, parents=True)
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(run))
+        env.pop('WAYLAND_DISPLAY', None)
+        spawn(f'{name}-weston', ['weston', '--backend=headless', '--renderer=gl', '--socket=wl', f'--width={WIDTH}',
+                                 f'--height={HEIGHT}'], env, WORK, log)
+        for _ in range(100):
+            if (run / 'wl').exists():
+                break
+            time.sleep(0.1)
+        env['WAYLAND_DISPLAY'] = 'wl'
+        spawn(name, ['Xwayland', display, '-geometry', f'{WIDTH}x{HEIGHT}', '-nolisten', 'tcp'], env, WORK, log)
+    else:
+        spawn(name, ['Xvfb', display, '-screen', '0', f'{WIDTH}x{HEIGHT}x24', '-nolisten', 'tcp'], dict(os.environ),
+              WORK, log)
     for _ in range(50):
         if Path(f'/tmp/.X11-unix/X{display[1:]}').exists():
             return
