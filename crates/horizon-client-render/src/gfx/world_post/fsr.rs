@@ -48,6 +48,8 @@
 //!   history over instead of rescaling it;
 //! - RCAS sharpens the tone-mapped history, so it keeps its limits above paper white, and
 //!   runs a pixel a thread.
+//! - the Upscaling Sharpness reaches RCAS in even steps (`super::sharpening_strength`), 0
+//!   being no RCAS, 1 AMD's strongest, not through AMD's remap to stops.
 
 use std::cell::Cell;
 
@@ -149,13 +151,6 @@ pub(super) fn next_sequence_length(current: u32, phases: u32, reset: bool) -> u3
             std::cmp::Ordering::Equal => current,
         }
     }
-}
-
-/// FSR's sharpness (0..=1) as `FsrRcasCon`'s `con.x`, after the SDK's remap to stops
-/// (`-2 * sharpness + 2`).
-pub(super) fn rcas_strength(sharpness: f32) -> f32 {
-    let stops = -2.0 * sharpness.clamp(0.0, 1.0) + 2.0;
-    (-stops).exp2()
 }
 
 /// `setupDeviceDepthToViewSpaceDepthParams` for inverted, finite depth, in blocks
@@ -448,7 +443,7 @@ impl super::UpscalerBackend for Fsr {
             } else {
                 frame.frames as f32
             },
-            rcas_sharpness: frame.sharpness.map_or(0.0, rcas_strength),
+            rcas_sharpness: frame.sharpness.map_or(0.0, super::sharpening_strength),
             gamma: GAMMA,
             reset: u32::from(frame.reset),
             has_reactive: u32::from(has_reactive),
@@ -687,15 +682,6 @@ mod tests {
             seen.push(length);
         }
         assert_eq!(seen, [31, 30, 30]);
-    }
-
-    /// AMD's sharpness 0..1 is 2..0 stops: 0.25 at 0, 1 at full.
-    #[test]
-    fn sharpness_maps_to_rcas_stops() {
-        assert_eq!(rcas_strength(0.0), 0.25);
-        assert_eq!(rcas_strength(0.5), 0.5);
-        assert_eq!(rcas_strength(1.0), 1.0);
-        assert_eq!(rcas_strength(7.0), 1.0);
     }
 
     /// The view depth FSR works out of inverted depth is the distance along the view: the

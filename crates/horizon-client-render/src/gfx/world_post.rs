@@ -226,6 +226,23 @@ pub struct Post {
     fsr_motion: Option<ObjectMotion>,
     /// `track_entities` ran this frame.
     fsr_motion_tracked: bool,
+    /// Where a `shaders/` pack's picture goes to be sharpened (`pack_sharpen_target`), and
+    /// the window size there was no video memory for it at.
+    pack_sharpen: Option<PackSharpen>,
+    pack_sharpen_failed: Option<[u32; 2]>,
+}
+
+/// The Upscaling Sharpness under a `shaders/` pack: TAA and FSR never run there, and the pack
+/// stretches its smaller world back to the window itself, so its finished picture is
+/// sharpened with TAA's `fs_sharpen` (at `sharpening_strength`), from a copy of the
+/// window's size.
+struct PackSharpen {
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+    sharpness: f32,
+    view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+    pipeline: wgpu::RenderPipeline,
 }
 
 /// What FSR carries from one frame to the next, kept by `Post::jitter`.
@@ -451,6 +468,8 @@ impl Post {
             },
             fsr_motion: None,
             fsr_motion_tracked: false,
+            pack_sharpen: None,
+            pack_sharpen_failed: None,
         }
     }
 
@@ -892,6 +911,102 @@ impl Post {
         }
     }
 
+    /// Whether a `shaders/` pack's picture is sharpened this frame: the Upscaling setting
+    /// renders its world smaller (TAA or FSR chosen, `upscale` above 1) and the Upscaling
+    /// Sharpness is above 0.
+    fn pack_sharpens(&self) -> bool {
+        self.taa && self.upscale > 1.0 && self.sharpness > 0.0
+    }
+
+    /// What a `shaders/` pack draws its picture onto, at the window's `size` in the format
+    /// of the frame it lands on, for `sharpen_pack` to draw onto that frame; `None` where it
+    /// isn't sharpened (`pack_sharpens`) or there is no video memory for the copy.
+    pub(super) fn pack_sharpen_target(
+        &mut self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+        format: wgpu::TextureFormat,
+    ) -> Option<wgpu::TextureView> {
+        if !self.pack_sharpens() || self.pack_sharpen_failed == Some(size) {
+            self.pack_sharpen = None;
+            return None;
+        }
+        let sharpness = self.sharpness;
+        if let Some(s) = &mut self.pack_sharpen
+            && s.size == size
+            && s.format == format
+        {
+            if s.sharpness != sharpness {
+                s.pipeline = sharpen_pipeline(
+                    device,
+                    &self.shader,
+                    &self.pipeline_layout,
+                    format,
+                    sharpening_strength(sharpness),
+                );
+                s.sharpness = sharpness;
+            }
+            return Some(s.view.clone());
+        }
+        self.pack_sharpen = None;
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("Shader pack picture to sharpen"),
+                size: wgpu::Extent3d {
+                    width: size[0].max(1),
+                    height: size[1].max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        let error = pollster::block_on(memory.pop()).or(pollster::block_on(validation.pop()));
+        if let Some(error) = error {
+            log::warn!(
+                "Horizon renderer: no video memory to sharpen the shader pack's picture at {size:?}; drawing it unsharpened ({error})"
+            );
+            self.pack_sharpen_failed = Some(size);
+            return None;
+        }
+        let group = self.bind(device, &view);
+        let pipeline = sharpen_pipeline(
+            device,
+            &self.shader,
+            &self.pipeline_layout,
+            format,
+            sharpening_strength(sharpness),
+        );
+        self.pack_sharpen = Some(PackSharpen {
+            size,
+            format,
+            sharpness,
+            view: view.clone(),
+            group,
+            pipeline,
+        });
+        Some(view)
+    }
+
+    /// Draws the pack's picture `pack_sharpen_target` gave, sharpened, onto `screen`.
+    pub(super) fn sharpen_pack(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        screen: &wgpu::TextureView,
+        timing: Option<&mut super::pack_timing::PassTiming>,
+    ) {
+        if let Some(s) = &self.pack_sharpen {
+            self.draw_onto(encoder, screen, &s.group, &s.pipeline, timing);
+        }
+    }
+
     /// A target in the world's format for `finish` or the sharpening to draw onto, where
     /// something after it reads the world resolved (a native pack without a post chain,
     /// #16126), at `resolved_size`. Made on first use, and dropped with the world's target.
@@ -1176,6 +1291,18 @@ impl Post {
     }
 }
 
+/// The strength FSR's RCAS and a `shaders/` pack's `fs_sharpen` run at for the Upscaling
+/// Sharpness `sharpness` (0..=1): 0 is off, 1 the pass's strongest. A lobe `l` scales a
+/// pixel's difference from its four neighbours by `-4l / (1 + 4l)`, steeply more as `l` nears
+/// its limit, so at the slider's own value half of it sharpened RCAS a fifth as much as all of
+/// it, and the first half looked like off. `2s / (1 + s)` evens the steps out: half the slider
+/// gives about half the sharpening (42% under RCAS, 56% under `fs_sharpen`, measured as the
+/// mean Laplacian of a wall of block textures). TAA's own sharpening keeps the slider's value.
+fn sharpening_strength(sharpness: f32) -> f32 {
+    let s = sharpness.clamp(0.0, 1.0);
+    2.0 * s / (1.0 + s)
+}
+
 /// `fs_sharpen` at `sharpness` (its override), drawing onto `format`.
 fn sharpen_pipeline(
     device: &wgpu::Device,
@@ -1414,6 +1541,110 @@ mod tests {
         let history = resolve(&mut post, 1.0);
         assert_eq!(post.size(), Some(scaled));
         assert_eq!(history, (scaled, HISTORY_FORMAT));
+    }
+
+    /// Under a `shaders/` pack, where TAA and FSR never run, the Upscaling Sharpness sharpens
+    /// the pack's finished picture while Upscaling renders its world smaller: a soft edge gets
+    /// steeper, more at 100% than at 50%, and half the slider already does a good share of it.
+    /// At 0%, or at Native, the pack draws straight onto its frame.
+    #[test]
+    fn an_upscaled_shaders_pack_picture_is_sharpened_by_the_slider() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        let Some((device, queue)) = test_device() else {
+            eprintln!("shaders/ pack sharpening GPU skipped: no test device");
+            return;
+        };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut post = Post::new(&device, format);
+        let size = [8, 8];
+        let texture = |usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        // The pack's picture: a soft vertical edge, 0.2 to 0.8 over two pixels.
+        let picture = texture(wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        let row: Vec<u8> = [51u8, 51, 51, 77, 179, 204, 204, 204]
+            .iter()
+            .flat_map(|&v| [v, v, v, 255])
+            .collect();
+        queue.write_texture(
+            picture.as_image_copy(),
+            &row.repeat(size[1] as usize),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size[0] * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        let picture = post.bind(&device, &picture.create_view(&Default::default()));
+        let frame = texture(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        // The edge's step between its two middle pixels on the frame, `None` without a copy.
+        let edge = |post: &mut Post, sharpness: f32, upscale: f32| {
+            post.taa = true;
+            post.upscale = upscale;
+            post.set_sharpness(&device, sharpness);
+            let onto = post.pack_sharpen_target(&device, size, format)?;
+            let mut encoder = device.create_command_encoder(&Default::default());
+            post.draw_onto(&mut encoder, &onto, &picture, &post.copy, None);
+            post.sharpen_pack(&mut encoder, &frame.create_view(&Default::default()), None);
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 256 * u64::from(size[1]),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                frame.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: None,
+                    },
+                },
+                frame.size(),
+            );
+            queue.submit([encoder.finish()]);
+            buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let texels = buffer.slice(..).get_mapped_range().unwrap();
+            // A middle row's red at x 3 and 4.
+            let at = |x: usize| f32::from(texels[4 * 256 + 4 * x]);
+            Some(at(4) - at(3))
+        };
+        assert_eq!(
+            edge(&mut post, 0.0, 1.5),
+            None,
+            "0% draws the pack straight on"
+        );
+        assert_eq!(
+            edge(&mut post, 1.0, 1.0),
+            None,
+            "Native draws the pack straight on"
+        );
+        let soft = 179.0 - 77.0;
+        let half = edge(&mut post, 0.5, 1.5).expect("sharpened at 50%");
+        let full = edge(&mut post, 1.0, 1.5).expect("sharpened at 100%");
+        assert!(half > soft && full > half, "{soft} {half} {full}");
+        assert!(half - soft > 0.4 * (full - soft), "{soft} {half} {full}");
     }
 
     /// A native pack that resolves its own world and asks for the offset (`[frame] jitter`)
