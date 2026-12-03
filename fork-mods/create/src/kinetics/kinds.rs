@@ -66,6 +66,8 @@ pub enum Look {
     Press,
     /// The millstone: its inner stone turns.
     Millstone,
+    /// The mixer: its cog turns, its whisk dips into the basin and spins.
+    Mixer,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -270,7 +272,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         "mechanical_mixer" => Desc {
             cog: Cog::Small,
             impact: 4.0,
-            look: Look::None,
+            look: Look::Mixer,
             ..Desc::new(Axis::Y, 0)
         },
         "millstone" => Desc {

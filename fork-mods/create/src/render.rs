@@ -26,7 +26,7 @@ pub struct Models {
 }
 
 /// The parts, each with the direction it points to in its own file.
-const PARTS: [(&str, &str, Dir); 4] = [
+const PARTS: [(&str, &str, Dir); 7] = [
     ("shaft_half", "create:block/shaft_half", Dir::South),
     ("crank_handle", "create:block/hand_crank/handle", Dir::North),
     (
@@ -37,6 +37,21 @@ const PARTS: [(&str, &str, Dir); 4] = [
     (
         "millstone_inner",
         "create:block/millstone/inner",
+        Dir::South,
+    ),
+    (
+        "mixer_pole",
+        "create:block/mechanical_mixer/pole",
+        Dir::South,
+    ),
+    (
+        "mixer_head",
+        "create:block/mechanical_mixer/head",
+        Dir::South,
+    ),
+    (
+        "cog_shaftless",
+        "create:block/cogwheel_shaftless",
         Dir::South,
     ),
 ];
@@ -253,7 +268,79 @@ pub fn draw(
                 draw.still();
             }
         }
+        Look::Mixer => {
+            if let Some(cog) = models.get("cog_shaftless", Dir::South) {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                let _ = draw.terrain_model(cog, TerrainModelOptions::default());
+                draw.still();
+            }
+            use crate::processing::mixer;
+            let running = crate::kinetics::world::get_bool(nbt, mixer::RUNNING);
+            let long = |k: &str| match nbt.get(&k.into()) {
+                Some(mod_api::Tag::Long(v)) => *v,
+                _ => 0,
+            };
+            let ticks = if running {
+                let resume = long(mixer::RESUME);
+                if resume == 0 {
+                    ((draw.game_time() - long(mixer::START)) as f32 + draw.partial()).min(20.0)
+                } else {
+                    (21.0 + (draw.game_time() - resume) as f32 + draw.partial()).min(40.0)
+                }
+            } else {
+                0.0
+            };
+            let offset = mixer::head_offset(running, ticks);
+            // The whisk turns twice as fast at the bottom (`getRenderedHeadRotationSpeed`).
+            let head_speed = if !running {
+                speed / 2.0
+            } else if (15.0..=20.0).contains(&ticks) {
+                speed * 2.0
+            } else {
+                speed
+            };
+            draw.push();
+            draw.translate([0.0, -offset, 0.0]);
+            if let Some(pole) = models.get("mixer_pole", Dir::South) {
+                let _ = draw.terrain_model(pole, TerrainModelOptions::default());
+            }
+            if let Some(head) = models.get("mixer_head", Dir::South) {
+                draw.spin(
+                    axis.unit(),
+                    [0.5, 0.5 - offset, 0.5],
+                    degrees_per_tick(head_speed),
+                    0.0,
+                );
+                let _ = draw.terrain_model(head, TerrainModelOptions::default());
+                draw.still();
+            }
+            draw.pop();
+            if running {
+                return;
+            }
+        }
         Look::None => {}
+    }
+    draw.keep();
+}
+
+/// The basin's items lying inside it (`BasinRenderer`).
+pub fn draw_basin(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let stacks = crate::processing::items::read_display(host, nbt);
+    for (n, stack) in stacks.iter().flatten().enumerate() {
+        let a = n as f32 * 2.4;
+        let r = if n == 0 { 0.0 } else { 0.25 };
+        draw.push();
+        draw.translate([0.5 + r * a.cos(), 0.25 + 0.04 * n as f32, 0.5 + r * a.sin()]);
+        draw.rotate_about([0.0, 1.0, 0.0], n as f32 * 47.0, [0.0, 0.0, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0, 0.0, 0.0]);
+        draw.scale([0.5, 0.5, 0.5]);
+        draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, n as i32);
+        draw.pop();
     }
     draw.keep();
 }

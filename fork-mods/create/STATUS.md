@@ -72,3 +72,17 @@ sneak flag); networks over 4096 blocks are solved in part; goggles' overlay is n
   outputs; its inner stone spins.
 - Checked in the game: iron ingots on a depot become iron sheets under a motor-driven press; wheat
   in a millstone becomes wheat flour; press head and depot items drawn.
+- Basin: 9 input + 9 output slots (hoppers work), items thrown in are taken every 10 ticks, a
+  click puts the hand's stack in / takes the outputs, items drawn inside.
+- Mechanical mixer two blocks above a basin: Create's 40-tick cycle with
+  `max(log2(512/rpm)*ceil(t/100*15)+1, 1)` mixing ticks; whisk, pole and cog drawn (whisk dips and
+  spins faster at the bottom). Press over a basin runs `create:compacting`.
+- Blaze burner: fed by hand (coal, charcoal, logs, planks, blaze rods...: kindled, up to 10000
+  ticks, topped up below 500; a blaze cake: seething); `heat_requirement` reads it.
+- Checked in the game: andesite + iron nuggets -> andesite alloy; copper + zinc -> 2 brass with a
+  fed burner, and nothing without one.
+
+Gaps of slice 3: fluids in basins (recipes with fluid ingredients or results don't run; no
+spouts, item drains, tanks or pipes), mixers don't run shapeless crafting recipes, crushing wheels
+and the encased fan's bulk processing are not ported, the blaze in the burner isn't drawn, outputs
+aren't pushed out of a basin's side (only taken by hand or hopper).

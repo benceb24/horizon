@@ -235,6 +235,9 @@ PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "a
                       "casing": "false", "slope": "horizontal", "attachment": "floor", "face": "floor",
                       "bottom": "true", "top": "true"}
 
+# Defaults Create gives particular blocks.
+DEFAULT_OVERRIDES = {"basin": {"facing": "down"}}
+
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {
     "facing": ["down", "up", "north", "south", "west", "east"],
@@ -370,7 +373,7 @@ def block_declaration(name, bs_props, tprops, info):
         if k in own:
             continue
         declared[k] = {"type": "boolean"} if values == ["false", "true"] else {"type": "enum", "values": values}
-        want = PREFERRED_DEFAULTS.get(k)
+        want = DEFAULT_OVERRIDES.get(name, {}).get(k) or PREFERRED_DEFAULTS.get(k)
         if want in values:
             defaults[k] = want
         elif values == ["false", "true"]:

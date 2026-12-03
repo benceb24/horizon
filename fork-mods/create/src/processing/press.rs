@@ -112,6 +112,17 @@ pub fn tick(
         nbt.insert(SCAN.into(), Tag::Int(10));
         let mode = if is_block(&*host, level, below(pos, 2), "create:depot") {
             depot_work(&*host, book, level, below(pos, 2)).then_some(Mode::Belt)
+        } else if is_block(&*host, level, below(pos, 2), "create:basin") {
+            super::basin::process(
+                host,
+                book,
+                level,
+                below(pos, 2),
+                "create:compacting",
+                false,
+                0,
+            )
+            .then_some(Mode::Basin)
         } else if world_work(host, book, level, below(pos, 1), false, &mut Rng::new(0)).is_some() {
             Some(Mode::World)
         } else {
@@ -158,7 +169,17 @@ pub fn tick(
             Mode::World => {
                 world_work(host, book, level, below(pos, 1), true, &mut rng);
             }
-            Mode::Basin => {}
+            Mode::Basin => {
+                super::basin::process(
+                    host,
+                    book,
+                    level,
+                    below(pos, 2),
+                    "create:compacting",
+                    true,
+                    seed,
+                );
+            }
         }
     }
     if next > CYCLE {

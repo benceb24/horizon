@@ -72,6 +72,8 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "creative_motor" => Rule::Motor,
         "water_wheel" | "large_water_wheel" | "encased_fan" => Rule::Directional,
         "mechanical_press" => Rule::HorizontalKinetic,
+        // The basin's facing is its output side: down unless a funnel or chute sets it.
+        "basin" => return None,
         _ => Rule::Generic(declared?),
     })
 }
