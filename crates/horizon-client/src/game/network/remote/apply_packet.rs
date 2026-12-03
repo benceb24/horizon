@@ -53,6 +53,10 @@ impl Game<'_> {
             C::CustomPayload(p) if p.channel == horizon_protocol::passage_sync::CHANNEL => {
                 self.remote_passage_sync(&p.data);
             }
+            // The moving structures near the window's player.
+            C::CustomPayload(p) if p.channel == horizon_protocol::structure_sync::CHANNEL => {
+                self.remote_structure_sync(&p.data);
+            }
             // PingDebugMonitor.onPongReceived.
             C::PongResponse(p) => {
                 let delay = self.debug_millis() - p.time;

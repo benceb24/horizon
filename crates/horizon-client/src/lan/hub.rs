@@ -369,6 +369,9 @@ pub struct Hub {
     /// The chunks players started and stopped watching, for the mods
     /// (`chunk_watch`): recorded only while a mod listens.
     pub chunk_watches: ChunkWatchLog,
+    /// The level boxes of the moving structures mods assembled, by level id, set by the game
+    /// each tick: a player on one stands on ground and does not float.
+    pub moving_structure_support: Vec<(String, [f64; 6])>,
     /// Kicks waiting for the game thread to notify native mods.
     pending_kicks: Vec<HostEvent>,
     pending_logouts: crate::fast_hash::FxHashMap<u128, Weak<()>>,
@@ -891,6 +894,7 @@ impl Hub {
             selector_tokens: Vec::new(),
             native_menu_events: Vec::new(),
             chunk_watches: ChunkWatchLog::default(),
+            moving_structure_support: Vec::new(),
             terrain: None,
             packet_drain: None,
             deferred_payloads: Default::default(),
@@ -4847,7 +4851,11 @@ impl Hub {
                 return;
             }
         };
-        let (wrongly, refused, stands) = self.collide(i, to, ctx);
+        let (wrongly, refused, mut stands) = self.collide(i, to, ctx);
+        // A moving structure under the feet is ground too (its blocks are no level blocks).
+        if !stands && self.on_moving_structure(i, to, 0.0625, 0.0625) {
+            stands = true;
+        }
         if wrongly {
             let line = format!("{} moved wrongly!", self.guests[i].name);
             events.push(HostEvent::Warn(line));
@@ -4920,6 +4928,9 @@ impl Hub {
     /// move after joining, before the spawn chunks are generated) is not
     /// known to be air, so it never makes the player float.
     fn no_blocks_around(&self, i: usize, at: [f64; 3], world: &World) -> bool {
+        if self.on_moving_structure(i, at, 0.55 + 0.0625, 0.0625) {
+            return false;
+        }
         let d = self.guests[i].dimensions();
         let half = f64::from(d.width) / 2.0 + 0.0625;
         let lo = [at[0] - half, at[1] - 0.0625 - 0.55, at[2] - half];
@@ -4929,6 +4940,28 @@ impl Hub {
             at[2] + half,
         ];
         no_blocks_in(world, lo, hi, &self.encoder)
+    }
+
+    /// Whether guest `i`'s box at `at`, grown by `grow` and stretched `below` down, meets a
+    /// moving structure's block in its level.
+    fn on_moving_structure(&self, i: usize, at: [f64; 3], below: f64, grow: f64) -> bool {
+        if self.moving_structure_support.is_empty() {
+            return false;
+        }
+        let g = &self.guests[i];
+        let d = g.dimensions();
+        let half = f64::from(d.width) / 2.0 + grow;
+        let lo = [at[0] - half, at[1] - below, at[2] - half];
+        let hi = [at[0] + half, at[1] + f64::from(d.height) + grow, at[2] + half];
+        self.moving_structure_support.iter().any(|(level, b)| {
+            *level == g.dimension
+                && lo[0] < b[3]
+                && hi[0] > b[0]
+                && lo[1] < b[4]
+                && hi[1] > b[1]
+                && lo[2] < b[5]
+                && hi[2] > b[2]
+        })
     }
 
     /// `ServerGamePacketListenerImpl.forceSendPlayerSupportBlocks`: the blocks just under the

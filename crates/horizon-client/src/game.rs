@@ -1843,6 +1843,8 @@ struct Game<'a> {
     spawn_policies: HashMap<mod_api::DimensionKey, natural_spawning::SpawnPolicy>,
     /// The passages mods registered in each level, and a client's copy (`native_passages.rs`).
     passages: native_passages::Passages,
+    /// Moving block structures mods assembled, and a client's copy (`native_moving_structures.rs`).
+    moving_structures: native_moving_structures::MovingStructures,
     /// PauseScreen.showPauseMenu (false after F3+Escape).
     pause_menu: bool,
     pause_focus: Option<u8>,
@@ -4605,6 +4607,9 @@ impl Game<'_> {
         }
         self.begin_ordered_ticks();
         if running {
+            // Moving structures move before the entities, which then collide with them where
+            // they are now; what stood on them is carried along.
+            span("moving_structures", || self.advance_moving_structures());
             horizon_client::spans::time("tick_paintings", || self.tick_paintings());
             horizon_client::spans::time("tick_item_frames", || self.tick_item_frames());
             self.tick_explicit_knots();
@@ -6040,6 +6045,9 @@ impl Game<'_> {
             }
         }
         self.mark_motion(out.len(), 0);
+        // Moving structures' blocks (`native_moving_structure_draw`).
+        self.mark_entity(out.len(), "minecraft:block_display");
+        self.moving_structure_geometry(camera, alpha, &mut out);
         self.mark_entity(out.len(), "");
         self.moving_piston_geometry(camera, alpha, &mut out);
         // LevelRenderer.submitTransientBlocks.
@@ -11613,6 +11621,7 @@ impl<'a> Game<'a> {
             spawn_counts: HashMap::new(),
             spawn_policies: HashMap::new(),
             passages: Default::default(),
+            moving_structures: Default::default(),
             pause_menu: true,
             pause_focus: None,
             death_focus: None,

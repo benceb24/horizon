@@ -641,7 +641,7 @@ impl GameLevel<'_> {
     /// the block (`native_machine_destroy_block`), the loot is rolled with its
     /// `drop_tool` (`dropResources(.., entity, tool)`) and, given `drop_into`,
     /// kept there instead of popped.
-    pub(super) fn drop_resources_now(&mut self, pos: BlockPos, state: BlockStateId) {
+    pub(in crate::game) fn drop_resources_now(&mut self, pos: BlockPos, state: BlockStateId) {
         let key = (pos.x, pos.y, pos.z);
         let at = [pos.x, pos.y, pos.z];
         self.unpack_loot(super::container_loot::LootTarget::Block(key), None);

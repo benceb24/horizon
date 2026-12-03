@@ -2952,6 +2952,7 @@ impl Game<'_> {
         }
         self.run_chunk_watches();
         self.flush_passages();
+        self.flush_moving_structures();
         if let Some(host) = self.lan.as_mut() {
             host.hub.collect_tracking();
         }

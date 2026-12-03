@@ -485,6 +485,7 @@ impl Game<'_> {
         }
         self.save_entities(false)?;
         self.save_raids();
+        self.save_moving_structures();
         if durable {
             self.save.flush()?;
         }

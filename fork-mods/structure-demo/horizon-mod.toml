@@ -1,0 +1,13 @@
+id = "structdemo"
+name = "Moving Structure Demo"
+version = "0.1.0"
+description = "Builds a small platform, takes it out of the world as a moving structure, turns or slides it, and puts it back: a test of the engine's moving structure API (/structdemo)."
+authors = ["Horizon fork"]
+license = "MIT"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "5365e05978dc17a7a3ef9893c015676ff1d63ecf766bb8fddb845a84f6a90d98c3d01e472d34842bebd72576ce3623de1d11f6c2a91ed96df87b139e04e17d1e"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

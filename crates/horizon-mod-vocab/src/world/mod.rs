@@ -32,6 +32,7 @@ pub(crate) mod inside_write;
 pub(crate) mod landing_write;
 pub(crate) mod level_write_error;
 pub(crate) mod map_decoration_types;
+pub(crate) mod moving_structure;
 // hidden: a module of game-side types; mods use their re-exports
 #[doc(hidden)]
 pub mod mod_chunk_tickets;

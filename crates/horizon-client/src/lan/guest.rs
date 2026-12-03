@@ -1018,6 +1018,20 @@ impl Guest {
             Err(e) => log::debug!("Horizon: passage sync not sent: {e}"),
         }
     }
+    /// Moving structures to hold, move or forget, if the guest is on a Horizon client, the only
+    /// one that reads them, and placed or held; a message that cannot be written is not sent.
+    pub fn send_structure_sync(&self, message: &horizon_protocol::structure_sync::Message) {
+        if !(self.placed || self.held) || self.brand != "horizon" {
+            return;
+        }
+        match horizon_protocol::structure_sync::encode(message) {
+            Ok(data) => self.send(&play::Clientbound::CustomPayload(CustomPayload {
+                channel: horizon_protocol::structure_sync::CHANNEL.into(),
+                data,
+            })),
+            Err(e) => log::debug!("Horizon: structure sync not sent: {e}"),
+        }
+    }
     /// [`Self::send`] of a `ChunksBiomes` whose body is `packet.encode()`, the same
     /// bytes for each guest with those columns. `note_change` ignores that packet.
     pub fn send_chunks_biomes_body(&self, body: Vec<u8>) {
