@@ -46,4 +46,14 @@ Mods). The game beside it needs `horizon-wasm-std.wasm` (`cargo-horizon-mod hori
    tag entries for content the port doesn't have yet;
 5. lays `content/` (the port's own files) over the result.
 
-Status and what works: [STATUS.md](STATUS.md).
+## Playing
+
+What works today: Create's blocks and items with their recipes (crafting, and the machines'
+pressing, milling, mixing, compacting, washing, smoking, blasting, haunting), zinc ore in new
+worlds, the kinetic network with stress (shafts, cogwheels, gearboxes, clutches, gearshifts, hand
+crank, water wheels, creative motor), the depot, mechanical press (on depots, belts, basins and
+dropped items), millstone, basin with mechanical mixer and blaze burner heat, encased fan
+processing, horizontal belts and the wrench. Details and gaps: [STATUS.md](STATUS.md).
+
+For the Windows install, `tools/windows_bundle.py --mods <folder with create.hmod>` puts the mod
+beside the launcher, which copies `mods/*.hmod` into the selected instance's `horizon-mods/`.

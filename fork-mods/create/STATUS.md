@@ -2,6 +2,14 @@
 
 Branch `t3/create-wasm-port`. Each slice ends built, loaded in the game and committed.
 
+No engine or mod API change was needed: everything is built on the existing API (block entity
+parts and ticks, update tags, kept spinning geometry, standalone model forms, containers, mod-read
+recipe types, biome modifiers). Checked in the game with the release build of the same commit
+(`--offscreen` under Xvfb, driven through the control socket).
+
+Not started: slice 5 (contraptions: bearings, pistons, gantries). Moving block structures needs
+engine support (a moving-structure entity that carries and draws blocks); it is the next big piece.
+
 ## Slice 1: content (done)
 
 - 641 of Create's 643 blocks declared (`chocolate` and `honey` are fluids: later), 92 items, two
