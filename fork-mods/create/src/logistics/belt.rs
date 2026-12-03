@@ -593,6 +593,31 @@ fn insert_next(
     }
 }
 
+/// Whether the block at `pos` takes items handed to it (`DirectBeltInputBehaviour`): a depot,
+/// a belt or an item drain.
+pub fn accepts(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    matches!(
+        id_at(host, level, pos).as_deref(),
+        Some("create:depot" | "create:belt" | "create:item_drain")
+    )
+}
+
+/// Hands `stack`, moving along `movement`, to the depot, belt or drain at `pos`: what is left.
+pub fn insert_into(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    pos: [i32; 3],
+    movement: [i32; 3],
+    stack: ItemStack,
+) -> Option<ItemStack> {
+    let moving = Dir::ALL
+        .into_iter()
+        .find(|d| d.normal() == movement)
+        .unwrap_or(Dir::North);
+    insert_next(host, book, level, pos, moving, true, stack)
+}
+
 /// `BeltInventory.eject`: off the end at the belt's speed (at least 1/8 a tick) and 1/8 up.
 fn eject(
     host: &mut dyn ServerHost,

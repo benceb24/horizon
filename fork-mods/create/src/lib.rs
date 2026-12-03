@@ -680,6 +680,7 @@ impl BlockEntityPart for KineticEntity {
                 | "belt"
                 | "crushing_wheel"
                 | "mechanical_pump"
+                | "mechanical_saw"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -787,6 +788,12 @@ impl BlockEntityPart for KineticEntity {
                 return;
             }
             _ => {}
+        }
+        if path_of(&*host, state) == Some("mechanical_saw") {
+            if !processing::saw::tick(host, &self.book, level, pos, &mut event.entity.nbt) {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
         }
         if path_of(&*host, state) == Some("crushing_wheel") {
             let changed = processing::crusher::tick(

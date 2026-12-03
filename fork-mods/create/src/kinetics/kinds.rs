@@ -163,6 +163,7 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "stressometer",
     "belt",
     "mechanical_pump",
+    "mechanical_saw",
     "copper_valve_handle",
     "white_valve_handle",
     "orange_valve_handle",
@@ -292,6 +293,40 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 },
                 capacity: if large { 128.0 } else { 32.0 },
                 look: Look::Wheel,
+                ..Desc::new(a, both(a))
+            }
+        }
+        // `SawBlock` (`DirectionalAxisKineticBlock`): the axis off its facing that
+        // `axis_along_first` picks, a shaft both ways, 4 su per rpm.
+        "mechanical_saw" => {
+            let f = facing()?;
+            let first = flag("axis_along_first");
+            let a = match f.axis() {
+                Axis::X => {
+                    if first {
+                        Axis::Y
+                    } else {
+                        Axis::Z
+                    }
+                }
+                Axis::Y => {
+                    if first {
+                        Axis::X
+                    } else {
+                        Axis::Z
+                    }
+                }
+                Axis::Z => {
+                    if first {
+                        Axis::X
+                    } else {
+                        Axis::Y
+                    }
+                }
+            };
+            Desc {
+                impact: 4.0,
+                look: Look::None,
                 ..Desc::new(a, both(a))
             }
         }

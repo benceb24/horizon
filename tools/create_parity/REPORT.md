@@ -5,11 +5,15 @@ last changed in `94fa52d998`) on Horizon's dedicated server (26.3), built from b
 How it runs: [README.md](README.md). Raw results: `.local/create-parity/results/<scenario>.json` (both sides'
 commands, raw command output and normalized values).
 
-**Current state (re-run on `t3/create-mod-fluids-logistics`): 105 of 106 compared scenarios match;
+**Current state (re-run on `t3/create-mod-fluids-logistics`): 115 of 116 compared scenarios match;
 `mixing_timing` differs by at most one 4-tick sample (the first batch can start up to 3 ticks apart; each
 batch then takes Create's 47 ticks at 64 rpm). Every finding listed below was fixed except where noted;
 the visual pass matches for water wheels, gearboxes, burners, the gallery, mixer, press and belts, with
 connected casing textures, items lying on belts and particles still missing.**
+
+**Saw**: one log stripped, a stack of stripped logs cut one at a time (12 planks and one log left
+after 150 ticks on both), match. Create makes its wood cutting recipes at start
+(`RuntimeDataGenerator`); the port generates the same ones at prepare time.
 
 **Belts** now keep their items in their own inventory, as Create: the harness reads both sides'
 `Inventory.Items[].Pos`. Every belt scenario matches, the roll-off distance at the end (finding 16)
@@ -171,7 +175,7 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 
 | feature | scenarios | match | mismatch | info only | error | probes matching |
 |---|---:|---:|---:|---:|---:|---:|
-| processing | 38 | 36 | 1 | 1 | 0 | 179/181 |
+| processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
 | fluids | 10 | 10 | 0 | 0 | 0 | 29/29 |
 | belts | 7 | 7 | 0 | 0 | 0 | 22/22 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
@@ -459,7 +463,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x10, wheat x1, wheat_seeds x3 | wheat_flour x9, wheat x1 | **✗** |
+| 1200 | millstone | wheat_flour x10, wheat x1 | wheat_flour x9, wheat x1, wheat_seeds x3 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -668,6 +672,36 @@ An ingot on a block right under the press (one block below): out of reach in Cre
 |---:|---|---|---|---|
 | 100 | items on stone @100 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 200 | items on stone @200 | iron_sheet x1 | iron_sheet x1 | ✓ |
+
+#### `saw_cuts_log`: MATCH (3/3)
+
+A saw facing up (16 rpm) strips an oak log dropped on it (`create:cutting`) and throws the result out the way its blade turns.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | saw @20 | oak_log x1 | oak_log x1 | ✓ |
+| 120 | items around @120 | stripped_oak_log x1 | stripped_oak_log x1 | ✓ |
+| 120 | saw @120 | empty | empty | ✓ |
+
+#### `saw_cuts_planks_stack`: MATCH (1/1)
+
+Four stripped oak logs on the saw: each becomes six planks, all thrown out together.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 150 | items around @150 | oak_planks x12, stripped_oak_log x1 | oak_planks x12, stripped_oak_log x1 | ✓ |
+
+#### `saw_onto_depot`: MATCH (2/2)
+
+The saw hands its result to a depot on the side its blade turns to.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | depot north | empty | empty | ✓ |
+| 120 | items around | oak_log x1 | oak_log x1 | ✓ |
 
 
 ### fluids
