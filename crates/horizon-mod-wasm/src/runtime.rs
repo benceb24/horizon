@@ -326,8 +326,9 @@ thread_local! {
         ).into()
     };
 }
-/// A test's budget for non-load calls in this process, in epoch ticks (about 1 ms each); 0 keeps
-/// a hook's 100. Process-wide: the calls it covers run on the game's own threads.
+/// A test's soft budget for non-load calls in this process, in milliseconds of CPU time; 0 keeps
+/// the hook budget (`watchdog::hook_budget`). Process-wide: the calls it covers run on the game's
+/// own threads.
 pub(crate) static CALL_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn note(reason: String) {
     LAST_REFUSAL.with(|last| *last.borrow_mut() = Some(reason));
@@ -340,7 +341,9 @@ pub(crate) fn take_refusal() -> String {
         .unwrap_or_else(|| "refused".into())
 }
 fn export_name(id: u32) -> &'static str {
-    EXPORT_NAMES.get(&id).map_or("<unknown export>", |name| &**name)
+    EXPORT_NAMES
+        .get(&id)
+        .map_or("<unknown export>", |name| &**name)
 }
 fn fault_reason(
     error: &wasmtime::Error,
@@ -351,8 +354,8 @@ fn fault_reason(
         Some(wasmtime::Trap::Interrupt) => {
             let (cpu, wall) = watch.seen;
             format!(
-                "deadline: the call ran {cpu} ms on the CPU and {wall} ms in all, past its limit of {} ms CPU or {} ms in all",
-                watch.hard, watch.wall_cap
+                "deadline: the call ran {cpu} ms on the CPU ({wall} ms in all), past its limit of {} ms",
+                watch.hard
             )
         }
         Some(trap) => format!("{trap}"),
@@ -973,7 +976,9 @@ impl WasmMod {
         store.limiter(|state| &mut state.limits);
         store.epoch_deadline_callback(|mut state| {
             Ok(match state.data_mut().watch.check() {
-                crate::watchdog::Verdict::Continue(ticks) => wasmtime::UpdateDeadline::Continue(ticks),
+                crate::watchdog::Verdict::Continue(ticks) => {
+                    wasmtime::UpdateDeadline::Continue(ticks)
+                }
                 crate::watchdog::Verdict::Stop => wasmtime::UpdateDeadline::Interrupt,
             })
         });
@@ -1226,7 +1231,7 @@ impl WasmMod {
                     crate::watchdog::Watch::load()
                 } else {
                     crate::watchdog::Watch::ordinary(match CALL_BUDGET.load(Ordering::Relaxed) {
-                        0 => crate::watchdog::HOOK_BUDGET_MILLIS,
+                        0 => crate::watchdog::hook_budget(),
                         budget => budget,
                     })
                 };

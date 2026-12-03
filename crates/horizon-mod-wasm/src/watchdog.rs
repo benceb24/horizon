@@ -9,8 +9,9 @@
 //! An ordinary call has a soft budget (100 ms of CPU time): past it the call goes on and the
 //! runtime logs it once per export, since stopping a call midway leaves the guest's state broken
 //! and the only safe answer is stopping the whole group. A call is stopped only past the hard
-//! budget, [`HARD_FACTOR`] times the soft one, which only a stuck or runaway mod reaches, or past
-//! [`MAX_GUEST_CALL_BUDGET_MILLIS`] of wall time whatever its CPU time.
+//! budget, [`HARD_FACTOR`] times the soft one, which only a stuck or runaway mod reaches. Wall time
+//! alone never stops a call: a machine that sleeps, or a debugger that pauses the game, mid-call
+//! must not stop the mod. Where the CPU clock can't be read, wall time stands in for it.
 
 use std::time::{Duration, Instant};
 
@@ -26,7 +27,7 @@ pub(crate) const HARD_FACTOR: u64 = 10;
 pub(crate) enum Verdict {
     /// Check again after this many epoch ticks (about a millisecond each).
     Continue(u64),
-    /// The call has run past its hard budget or wall-clock cap.
+    /// The call has run past its hard budget.
     Stop,
 }
 
@@ -41,8 +42,6 @@ pub(crate) struct Watch {
     pub(crate) soft: u64,
     /// Milliseconds of CPU time before the call is stopped.
     pub(crate) hard: u64,
-    /// Milliseconds of wall time before the call is stopped.
-    pub(crate) wall_cap: u64,
     /// The call went past its soft budget.
     pub(crate) overran: bool,
     /// The CPU and wall milliseconds at the last check.
@@ -56,26 +55,20 @@ impl Watch {
             soft,
             soft.saturating_mul(HARD_FACTOR)
                 .min(MAX_GUEST_CALL_BUDGET_MILLIS),
-            MAX_GUEST_CALL_BUDGET_MILLIS,
         )
     }
 
     /// The budget of a load call (instantiation, registration): one generous limit.
     pub(crate) fn load() -> Self {
-        Self::new(
-            MAX_GUEST_CALL_BUDGET_MILLIS,
-            MAX_GUEST_CALL_BUDGET_MILLIS,
-            MAX_GUEST_CALL_BUDGET_MILLIS,
-        )
+        Self::new(MAX_GUEST_CALL_BUDGET_MILLIS, MAX_GUEST_CALL_BUDGET_MILLIS)
     }
 
-    fn new(soft: u64, hard: u64, wall_cap: u64) -> Self {
+    fn new(soft: u64, hard: u64) -> Self {
         Self {
             wall_start: Instant::now(),
             cpu_start: thread_cpu(),
             soft,
             hard,
-            wall_cap,
             overran: false,
             seen: (0, 0),
         }
@@ -83,7 +76,7 @@ impl Watch {
 
     /// The epoch ticks to the first check: no call can use more CPU time than wall time.
     pub(crate) fn first_deadline(&self) -> u64 {
-        self.soft.min(self.hard).min(self.wall_cap).max(1)
+        self.soft.min(self.hard).max(1)
     }
 
     /// The CPU and wall milliseconds this call has used so far.
@@ -105,13 +98,13 @@ impl Watch {
     /// The policy, on the call's CPU and wall milliseconds so far.
     pub(crate) fn decide(&mut self, cpu: u64, wall: u64) -> Verdict {
         self.seen = (cpu, wall);
-        if cpu >= self.hard || wall >= self.wall_cap {
+        if cpu >= self.hard {
             return Verdict::Stop;
         }
         if cpu >= self.soft {
             self.overran = true;
         }
-        let mut next = (self.hard - cpu).min(self.wall_cap - wall);
+        let mut next = self.hard - cpu;
         if !self.overran {
             next = next.min(self.soft - cpu);
         }
@@ -177,13 +170,28 @@ fn read_thread_cpu() -> Option<Duration> {
     let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
     // FILETIME counts 100 ns intervals.
     Some(Duration::from_nanos(
-        ticks(kernel).saturating_add(ticks(user)).saturating_mul(100),
+        ticks(kernel)
+            .saturating_add(ticks(user))
+            .saturating_mul(100),
     ))
 }
 
 #[cfg(not(any(unix, windows)))]
 fn read_thread_cpu() -> Option<Duration> {
     None
+}
+
+/// An ordinary call's soft budget: `HORIZON_WASM_CALL_BUDGET_MS` (1 to 30 000) when set, for a
+/// very slow machine or to try the stop path, else [`HOOK_BUDGET_MILLIS`].
+pub(crate) fn hook_budget() -> u64 {
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        std::env::var("HORIZON_WASM_CALL_BUDGET_MS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|ms| (1..=MAX_GUEST_CALL_BUDGET_MILLIS).contains(ms))
+            .unwrap_or(HOOK_BUDGET_MILLIS)
+    })
 }
 
 /// The threshold of `HORIZON_WASM_CALL_LOG_MS`: top-level calls at least this many wall

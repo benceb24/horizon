@@ -401,8 +401,11 @@ fn the_deadline_waits_for_cpu_time_and_stops_only_past_the_hard_budget() {
     assert_eq!(watch.decide(150, 600), Verdict::Continue(850));
     assert!(watch.overran);
     assert_eq!(watch.decide(1000, 1200), Verdict::Stop);
-    // A call that waits forever is still stopped by wall time.
-    assert_eq!(Watch::ordinary(100).decide(5, 30_000), Verdict::Stop);
+    // Waiting alone (a machine asleep mid-call) never stops it.
+    assert_eq!(
+        Watch::ordinary(100).decide(5, 3_600_000),
+        Verdict::Continue(95)
+    );
 }
 
 #[test]
@@ -2076,7 +2079,7 @@ fn a_guest_call_that_answers_nothing_names_why() {
             &watch,
             &mut Limits::new("a+b".into(), 64)
         ),
-        "deadline: the call ran 1000 ms on the CPU and 1200 ms in all, past its limit of 1000 ms CPU or 30000 ms in all"
+        "deadline: the call ran 1000 ms on the CPU (1200 ms in all), past its limit of 1000 ms"
     );
     assert_eq!(
         fault_reason(
