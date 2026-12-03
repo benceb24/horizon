@@ -261,6 +261,7 @@ impl Launcher {
                     .child(group("Network", "globe"))
                     .child(self.proxy_row(n + 4, cx))
                     .child(group("Game", "gamepad"))
+                    .child(self.player_name_row(n + 5, cx))
                     .child(self.game_architecture_row(n + 5, cx))
                     .child(self.game_args_row(n + 6, cx))
                     .child(group("AI", "terminal"))
@@ -590,6 +591,91 @@ impl Launcher {
         )
     }
 
+    /// The Player name field: the name the game plays under offline.
+    pub(crate) fn player_name_row(&self, n: usize, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let focused = self.name_focused;
+        let glass = glass_ui::flat();
+        let placeholder = tr("The game's own name");
+        let field = div()
+            .id("player-name")
+            .track_focus(&self.name_focus)
+            .flex()
+            .items_center()
+            .w(px(300.))
+            .h(px(30.))
+            .px(px(12.))
+            .overflow_hidden()
+            .border_2()
+            .border_color(if focused { t.accent } else { t.outline })
+            .bg(t.well)
+            .font_family(theme::MONO)
+            .text_size(px(12.))
+            .cursor_text()
+            .child(if glass {
+                line_edit::content_in_width(&self.name_input, &t, focused, placeholder)
+            } else {
+                line_edit::content_with(
+                    &self.name_input,
+                    &t,
+                    focused,
+                    false,
+                    false,
+                    placeholder.into(),
+                )
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                window.focus(&this.name_focus, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                match line_edit::handle(&mut this.name_input, ev, cx) {
+                    line_edit::Key::Pass => return,
+                    line_edit::Key::Escape => window.blur(cx),
+                    line_edit::Key::Edited => this.save_player_name(),
+                    _ => {}
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        let field = line_edit::mouse(field, cx, |this| &mut this.name_input);
+        let text = self.name_input.text().trim();
+        let detail = if !focused && !text.is_empty() && !backend::valid_player_name(text) {
+            div()
+                .text_color(t.danger)
+                .child(tr("1 to 16 letters, digits or symbols, no spaces."))
+                .into_any_element()
+        } else {
+            div()
+                .child(tr(
+                    "The name you play under. Your player data on a server follows the name, \
+                     and a whitelisted server needs it on the whitelist. Empty means the game's own.",
+                ))
+                .into_any_element()
+        };
+        if glass {
+            return glass_ui::setting_row_stacked(
+                tr("Player name"),
+                Some(detail),
+                glass_ui::wide_field(field, focused).into_any_element(),
+            );
+        }
+        index_row(
+            n,
+            tr("Player name"),
+            Some(detail),
+            Some(field.into_any_element()),
+            &t,
+        )
+    }
+
+    /// Keeps the Player name field in `settings.json`; the next game started gets it.
+    pub(crate) fn save_player_name(&mut self) {
+        let value = self.name_input.text().trim().to_owned();
+        self.settings.player_name = (!value.is_empty()).then_some(value);
+        self.save_settings();
+    }
+
     /// Keeps the Proxy field in `settings.json`, and tells the parts that build their own agents
     /// (`horizon-port-pack`) which proxy to use.
     pub(crate) fn save_proxy(&mut self) {
@@ -607,7 +693,7 @@ impl Launcher {
             let row = index_row(
                 1,
                 tr("Account"),
-                Some(div().child(tr("No Microsoft account needed: Horizon plays offline, under the name the game keeps (HORIZON_PLAYER_NAME sets another). Online-mode servers need a signed-in account, so they won't let you join.").to_string()).into_any_element()),
+                Some(div().child(tr("No Microsoft account needed: Horizon plays offline, under the name the game keeps, or the one set under Game, Player name. Online-mode servers need a signed-in account, so they won't let you join.").to_string()).into_any_element()),
                 None,
                 &t,
             );

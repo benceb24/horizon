@@ -197,6 +197,13 @@ impl Launcher {
             ),
             proxy_focused: false,
             proxy_focus: cx.focus_handle(),
+            name_input: line_edit::LineEdit::new(
+                settings.player_name.clone().unwrap_or_default(),
+                16,
+                20,
+            ),
+            name_focused: false,
+            name_focus: cx.focus_handle(),
             settings,
             settings_save_error: migration_error,
             links: backend::Links::default(),
