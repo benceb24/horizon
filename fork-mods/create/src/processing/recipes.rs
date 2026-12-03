@@ -3,7 +3,8 @@
 //!
 //! The files are Create's 1.21.1 shape carried to 26.3: item ingredients `{"item": id}` or
 //! `{"tag": name}` (or a list of them, any of which matches), fluid ingredients
-//! `{"type": "neoforge:single", "fluid": id, "amount": mb}`, results
+//! `{"type": "neoforge:single", "fluid": id, "amount": mb}` (or `neoforge:components` with `fluids` and a
+//! potion's `minecraft:potion_contents`), results
 //! `{"id": item, "count": n, "chance": p}` or fluid results `{"id": fluid, "amount": mb}`,
 //! `processing_time` in ticks and `heat_requirement`.
 
@@ -24,6 +25,9 @@ pub struct FluidIngredient {
     /// A fluid id or `#tag`.
     pub fluid: String,
     pub amount: u32,
+    /// The potion a `neoforge:components` ingredient asks for (its `minecraft:potion_contents`):
+    /// Create's potion fluid upgrades (`filling/glowstone`...).
+    pub potion: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,7 +85,11 @@ fn ingredient(v: &Value) -> Option<Ingredient> {
 
 fn fluid(o: &serde_json::Map<String, Value>) -> Option<FluidIngredient> {
     let amount = o.get("amount").and_then(Value::as_u64)? as u32;
-    let fluid = if let Some(f) = o.get("fluid").and_then(Value::as_str) {
+    let fluid = if let Some(f) = o
+        .get("fluid")
+        .or_else(|| o.get("fluids"))
+        .and_then(Value::as_str)
+    {
         f.to_owned()
     } else if let Some(t) = o
         .get("tag")
@@ -92,7 +100,17 @@ fn fluid(o: &serde_json::Map<String, Value>) -> Option<FluidIngredient> {
     } else {
         o.get("id").and_then(Value::as_str)?.to_owned()
     };
-    Some(FluidIngredient { fluid, amount })
+    let potion = o
+        .get("components")
+        .and_then(|c| c.get("minecraft:potion_contents"))
+        .and_then(|c| c.get("potion"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Some(FluidIngredient {
+        fluid,
+        amount,
+        potion,
+    })
 }
 
 use mod_api::serde_json;
@@ -358,10 +376,32 @@ mod tests {
             r.fluids,
             vec![FluidIngredient {
                 fluid: "minecraft:lava".into(),
-                amount: 100
+                amount: 100,
+                potion: None,
             }]
         );
         assert!(r.ingredients[0].test("minecraft:iron_ingot", &NoTags));
         assert_eq!(r.heat, Heat::Heated);
+    }
+
+    #[test]
+    fn a_potion_fluid_ingredient_names_its_potion() {
+        // Create's `filling/glowstone.json`.
+        let json: Value = serde_json::from_str(
+            r#"{"type":"create:filling","ingredients":[{"item":"create:cinder_flour"},
+            {"type":"neoforge:components","amount":25,"components":{"create:potion_fluid_bottle_type":"regular",
+            "minecraft:potion_contents":{"potion":"minecraft:night_vision"}},"fluids":"create:potion"}],
+            "results":[{"id":"minecraft:glowstone_dust"}]}"#,
+        )
+        .unwrap();
+        let r = parse("create:filling/glowstone", &json).unwrap();
+        assert_eq!(
+            r.fluids,
+            vec![FluidIngredient {
+                fluid: "create:potion".into(),
+                amount: 25,
+                potion: Some("minecraft:night_vision".into()),
+            }]
+        );
     }
 }
