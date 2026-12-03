@@ -1382,6 +1382,76 @@
       0
      ]
     }
+   ],
+   "informational": "Create turns a crank only from a player's click; the oracle stays still by design"
+  },
+  {
+   "name": "overstress_recovers",
+   "what": "Overstressed water wheel network (5 presses) recovers when one press is removed.",
+   "setup": [
+    "setblock @(0,1,0) create:water_wheel[facing=east]",
+    "fill @(1,1,0) @(5,1,0) create:mechanical_press[facing=east]",
+    "setblock @(0,2,-1) minecraft:water"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "press, overstressed",
+     "kinetic": [
+      4,
+      1,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(5,1,0) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "press after removing one",
+     "kinetic": [
+      4,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "stress_mixed_ratio",
+   "what": "Stress counts each block at its own speed: a press behind a large->small step-up (32 rpm) on a 16 rpm motor.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:large_cogwheel[axis=x]",
+    "setblock @(2,1,1) create:cogwheel[axis=x]",
+    "setblock @(3,1,1) create:mechanical_press[facing=east]",
+    "setblock @(3,0,0) create:mechanical_press[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "press on 32 rpm side",
+     "kinetic": [
+      3,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "press on 16 rpm side",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
    ]
   }
  ]

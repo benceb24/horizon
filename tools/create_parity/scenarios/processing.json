@@ -105,6 +105,149 @@
    ]
   },
   {
+   "name": "press_depot_timing",
+   "what": "Press over a depot at 16 rpm, sampled every 4 ticks around the press stroke: the tick the sheet appears.",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]"
+   ],
+   "oracle": [
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+   ],
+   "horizon": [
+    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 1"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "depot @40",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @44",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @48",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @52",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @56",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @64",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @68",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @72",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "depot @76",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "press head (Create: Running, port: Running)",
+     "nbt": [
+      2,
+      2,
+      0
+     ],
+     "key": {
+      "oracle": "Running",
+      "horizon": "Running"
+     }
+    }
+   ]
+  },
+  {
    "name": "press_depot_three_ingots",
    "what": "Press over a depot with a stack of three ingots: one per cycle or all at once.",
    "setup": [
@@ -735,6 +878,303 @@
    ]
   },
   {
+   "name": "mixing_timing",
+   "what": "Mixer at 64 rpm over andesite + iron nugget, sampled every 4 ticks: when each alloy appears.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:andesite\",count:2}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:iron_nugget\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 48
+    },
+    {
+     "probe": "basin @48",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @52",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @56",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @64",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @68",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @72",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @76",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @80",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @84",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @88",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @92",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @96",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @100",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @104",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @108",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @112",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @116",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @120",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @124",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @128",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @132",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @136",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @140",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    },
+    {
+     "probe": "basin @144",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 4
+    }
+   ],
+   "oracle": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+   ]
+  },
+  {
    "name": "mixing_brass_unheated",
    "what": "Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).",
    "setup": [
@@ -1088,6 +1528,355 @@
    ]
   },
   {
+   "name": "millstone_timing",
+   "what": "Millstone at 128 rpm with 2 cobblestone, sampled every 2 ticks: when each gravel appears.",
+   "setup": [
+    "setblock @(2,1,0) create:millstone",
+    "summon item @(2.5,2.1,0.5) {Item:{id:\"minecraft:cobblestone\",count:2}}"
+   ],
+   "oracle": [
+    "setblock @(2,0,0) create:creative_motor[facing=up]{ScrollValue:128}"
+   ],
+   "horizon": [
+    "setblock @(2,0,0) create:creative_motor[facing=up]{MotorSpeed:128}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "millstone @20",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @22",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @24",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @26",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @28",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @30",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @32",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @34",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @36",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @38",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @40",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @42",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @44",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @46",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @48",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @50",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @52",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @54",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @56",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @58",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @60",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @62",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @64",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @66",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @68",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @70",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @72",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @74",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @76",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    },
+    {
+     "probe": "millstone @78",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 2
+    }
+   ]
+  },
+  {
    "name": "millstone_wheat_chance",
    "what": "Millstone: wheat -> flour with chance outputs (counts may differ by RNG).",
    "setup": [
@@ -1107,7 +1896,8 @@
       0
      ]
     }
-   ]
+   ],
+   "informational": "chance outputs: both sides draw from their own random source"
   },
   {
    "name": "millstone_unpowered",
@@ -1261,112 +2051,130 @@
   },
   {
    "name": "fan_washing_wool",
-   "what": "Fan through water: red wool -> white wool (create:splashing).",
+   "what": "Fan at 128 rpm (reach about 11.5) through a water source; items 9.5 blocks out, past the water's spread: fan at 128 rpm through a water source, a stone wall 9 blocks out keeps the items (pushed by the air and the water) inside the stream.",
    "setup": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]",
     "setblock @(1,0,0) create:encased_fan[facing=east]",
     "setblock @(2,0,0) minecraft:water",
-    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:red_wool\",count:4}}"
+    "summon item @(7.5,0.1,0.5) {Item:{id:\"minecraft:red_wool\",count:2}}",
+    "setblock @(10,0,0) minecraft:stone"
    ],
    "steps": [
     {
      "tick": 60
     },
     {
-     "probe": "items near the stream @60",
+     "probe": "items @60",
      "items": [
-      5,
+      8,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
-     "tick": 100
+     "tick": 120
     },
     {
-     "probe": "items near the stream @160",
+     "probe": "items @180",
      "items": [
-      5,
+      8,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
      "tick": 160
     },
     {
-     "probe": "items near the stream @320",
+     "probe": "items @340",
      "items": [
-      5,
+      8,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
      "probe": "where",
      "positions": [
-      5,
+      8,
       0,
       0
      ],
-     "r": 8,
+     "r": 5,
      "tol": 0.6
     }
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:128}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:128}"
    ]
   },
   {
    "name": "fan_washing_magma",
-   "what": "Fan through water: magma block -> obsidian.",
+   "what": "Fan at 128 rpm (reach about 11.5) through a water source; items 9.5 blocks out, past the water's spread: fan at 128 rpm through a water source, a stone wall 9 blocks out keeps the items (pushed by the air and the water) inside the stream.",
    "setup": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]",
     "setblock @(1,0,0) create:encased_fan[facing=east]",
     "setblock @(2,0,0) minecraft:water",
-    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:magma_block\",count:2}}"
+    "summon item @(7.5,0.1,0.5) {Item:{id:\"minecraft:magma_block\",count:2}}",
+    "setblock @(10,0,0) minecraft:stone"
    ],
    "steps": [
     {
      "tick": 60
     },
     {
-     "probe": "items near the stream @60",
+     "probe": "items @60",
      "items": [
-      5,
+      8,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
-     "tick": 100
+     "tick": 120
     },
     {
-     "probe": "items near the stream @160",
+     "probe": "items @180",
      "items": [
-      5,
+      8,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
      "tick": 160
     },
     {
-     "probe": "items near the stream @320",
+     "probe": "items @340",
      "items": [
-      5,
+      8,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
      "probe": "where",
      "positions": [
-      5,
+      8,
       0,
       0
      ],
-     "r": 8,
+     "r": 5,
      "tol": 0.6
     }
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:128}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:128}"
    ]
   },
   {
@@ -1486,61 +2294,54 @@
   },
   {
    "name": "fan_blasting_lava_beef",
-   "what": "Fan through lava (in a stone trough): raw beef with blasting (food).",
+   "what": "Fan at 64 rpm through a lava source; raw beef 5.5 blocks out, past the lava's spread, held in the stream by a stone wall: blasting on food.",
    "setup": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]",
     "setblock @(1,0,0) create:encased_fan[facing=east]",
-    "setblock @(2,0,1) minecraft:stone",
-    "setblock @(2,0,-1) minecraft:stone",
-    "setblock @(3,-1,0) minecraft:stone",
-    "setblock @(3,0,0) minecraft:air",
     "setblock @(2,0,0) minecraft:lava",
-    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:beef\",count:2}}"
+    "summon item @(6.5,0.1,0.5) {Item:{id:\"minecraft:beef\",count:2}}",
+    "setblock @(8,0,0) minecraft:stone"
    ],
    "steps": [
     {
      "tick": 60
     },
     {
-     "probe": "items near the stream @60",
+     "probe": "items @60",
      "items": [
-      5,
+      6,
       0,
       0
-     ]
+     ],
+     "r": 4
     },
     {
-     "tick": 100
+     "tick": 200
     },
     {
-     "probe": "items near the stream @160",
+     "probe": "items @260",
      "items": [
-      5,
+      6,
       0,
       0
-     ]
-    },
-    {
-     "tick": 160
-    },
-    {
-     "probe": "items near the stream @320",
-     "items": [
-      5,
-      0,
-      0
-     ]
+     ],
+     "r": 4
     },
     {
      "probe": "where",
      "positions": [
-      5,
+      6,
       0,
       0
      ],
-     "r": 8,
+     "r": 5,
      "tol": 0.6
     }
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:64}"
    ]
   },
   {

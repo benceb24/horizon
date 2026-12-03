@@ -77,10 +77,14 @@ class Side:
         a, b = at(AREA[0]), at(AREA[1])
         lo = ORIGIN[0] + AREA[0][0] - 16, ORIGIN[2] + AREA[0][2] - 16
         hi = ORIGIN[0] + AREA[1][0] + 16, ORIGIN[2] + AREA[1][2] + 16
-        log = [self.cmd(f'forceload add {lo[0]} {lo[1]} {hi[0]} {hi[1]}'),
-               self.cmd('gamerule doDaylightCycle false'), self.cmd('gamerule doWeatherCycle false'),
-               self.cmd('gamerule doMobSpawning false'), self.cmd('gamerule randomTickSpeed 0'),
-               self.cmd('tick freeze')]
+        # 26.3 renamed the game rules (snake_case).
+        rules = (('doDaylightCycle', 'false'), ('doWeatherCycle', 'false'), ('doMobSpawning', 'false'),
+                 ('randomTickSpeed', '0')) if self.name == 'oracle' else \
+            (('advance_time', 'false'), ('advance_weather', 'false'), ('spawn_mobs', 'false'),
+             ('random_tick_speed', '0'))
+        log = [self.cmd(f'forceload add {lo[0]} {lo[1]} {hi[0]} {hi[1]}')]
+        log += [self.cmd(f'gamerule {k} {v}') for k, v in rules]
+        log.append(self.cmd('tick freeze'))
         self.frozen = 'frozen' in log[-1].lower()
         return log
 
@@ -233,7 +237,8 @@ def belt_items(side, st):
     for e in ents:
         item = e.get('Item', {})
         pos = (float(e['Pos'][k]) - edge) * sign
-        if -0.5 <= pos <= length + 0.5:
+        # On the belt: above the ground (the belt's top is 13/16 up), within its length.
+        if -0.5 <= pos <= length + 0.5 and float(e['Pos'][1]) - at(start)[1] >= 0.4:
             items.append([item.get('id'), int(item.get('count', 1)), round(pos, 2)])
     return sorted(items, key=lambda i: i[2]), raw
 
@@ -259,6 +264,7 @@ def cmd_run(args):
     for sc in scenarios:
         began = time.monotonic()
         result = {'name': sc['name'], 'feature': sc['feature'], 'what': sc.get('what', ''),
+                  'informational': sc.get('informational'),
                   'oracle': {}, 'horizon': {}}
         errors = {}
 
@@ -298,6 +304,8 @@ def verdict(result):
                 setup_diff.append({'side': side, 'cmd': rec['cmd'], 'out': rec['out'][:300]})
     if result.get('errors') or len(o) != len(h):
         summary = 'ERROR'
+    elif result.get('informational'):
+        summary = 'INFO'
     elif all(r['match'] for r in rows):
         summary = 'MATCH'
     else:

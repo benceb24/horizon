@@ -19,10 +19,11 @@ def write(files, show):
     for r in results:
         by_feature[r['feature']].append(r)
     lines = [START, '', '## Results by scenario', '',
-             '| feature | scenarios | match | mismatch | error | probes matching |', '|---|---:|---:|---:|---:|---:|']
+             '| feature | scenarios | match | mismatch | info only | error | probes matching |',
+             '|---|---:|---:|---:|---:|---:|---:|']
     for feature, rs in by_feature.items():
         count = lambda s: sum(r['verdict']['summary'] == s for r in rs)  # noqa: E731
-        lines.append(f"| {feature} | {len(rs)} | {count('MATCH')} | {count('MISMATCH')} | {count('ERROR')} | "
+        lines.append(f"| {feature} | {len(rs)} | {count('MATCH')} | {count('MISMATCH')} | {count('INFO')} | {count('ERROR')} | "
                      f"{sum(r['verdict']['matched'] for r in rs)}/{sum(r['verdict']['probes'] for r in rs)} |")
     for feature, rs in by_feature.items():
         lines += ['', f'### {feature}', '']
@@ -31,6 +32,8 @@ def write(files, show):
             lines += [f"#### `{r['name']}`: {v['summary']} ({v['matched']}/{v['probes']})", '']
             if r.get('what'):
                 lines += [r['what'], '']
+            if r.get('informational'):
+                lines += [f"Not a parity check: {r['informational']}.", '']
             for side, err in r.get('errors', {}).items():
                 lines.append(f'- **{side} failed:** `{cell(err)}`')
             for e in v['command_errors']:

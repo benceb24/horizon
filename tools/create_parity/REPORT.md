@@ -1,0 +1,1138 @@
+# Create parity report
+
+<!-- generated: run.py report -->
+
+## Results by scenario
+
+| feature | scenarios | match | mismatch | info only | error | probes matching |
+|---|---:|---:|---:|---:|---:|---:|
+| processing | 36 | 20 | 15 | 1 | 0 | 140/179 |
+| belts | 7 | 4 | 3 | 0 | 0 | 17/22 |
+| breaking | 19 | 17 | 2 | 0 | 0 | 17/19 |
+| kinetics | 37 | 31 | 5 | 1 | 0 | 82/95 |
+
+### processing
+
+#### `basin_accepts_thrown_items`: MATCH (2/2)
+
+Items thrown into a basin go in.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 30 | basin | andesite x5 | andesite x5 | ✓ |
+| 30 | item entities | empty | empty | ✓ |
+
+#### `basin_break_drops_contents`: MATCH (1/1)
+
+Breaking a basin drops the basin and its items.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 35 | drops | basin x1, andesite x5 | basin x1, andesite x5 | ✓ |
+
+#### `blaze_burner_states`: MISMATCH (1/2)
+
+Blaze burner block states Create uses (blaze=none/smouldering/kindled/seething/fading) and whether a fueled burner ticks down.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | heat state | `create:blaze_burner[blaze=kindled]` | `create:blaze_burner` | **✗** |
+| 20 | burn time left | `9979` | `9980` | ✓ |
+
+#### `compacting_not_enough`: MATCH (1/1)
+
+Eight snow blocks: not enough for the recipe.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | basin | snow_block x8 | snow_block x8 | ✓ |
+
+#### `compacting_snow_to_ice`: MATCH (6/6)
+
+Press over a basin compacts nine snow blocks into ice.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | basin @20 | snow_block x9 | snow_block x9 | ✓ |
+| 60 | basin @60 | snow_block x9 | snow_block x9 | ✓ |
+| 100 | basin @100 | ice x1 | ice x1 | ✓ |
+| 140 | basin @140 | ice x1 | ice x1 | ✓ |
+| 200 | basin @200 | ice x1 | ice x1 | ✓ |
+| 300 | basin @300 | ice x1 | ice x1 | ✓ |
+
+#### `depot_accepts_dropped_item`: MISMATCH (0/2)
+
+An item dropped onto an empty depot goes into it (Create: DepotBlock.updateEntityAfterFallOn).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | depot | iron_ingot x3 | empty | **✗** |
+| 20 | item entities | empty | iron_ingot x3 | **✗** |
+
+#### `depot_break_drops_contents`: MATCH (1/1)
+
+Breaking a depot drops the depot and what it holds.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 25 | drops | depot x1, iron_ingot x5 | depot x1, iron_ingot x5 | ✓ |
+
+#### `fan_blasting_lava_beef`: MISMATCH (1/3)
+
+Fan at 64 rpm through a lava source; raw beef 5.5 blocks out, past the lava's spread, held in the stream by a stone wall: blasting on food.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | items @60 | beef x2 | beef x2 | ✓ |
+| 260 | items @260 | empty | cooked_beef x2 | **✗** |
+| 260 | where | empty | cooked_beef x2 @6.5,0.0,0.5 | **✗** |
+
+#### `fan_blasting_raw_iron`: MISMATCH (3/4)
+
+Fan through a kindled blaze burner: raw iron -> iron ingot.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | items near the stream @60 | raw_iron x2 | raw_iron x2 | ✓ |
+| 160 | items near the stream @160 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 320 | items near the stream @320 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 320 | where | iron_ingot x2 @6.2,0.0,0.5 | iron_ingot x2 @4.5,0.0,0.5 | **✗** |
+
+#### `fan_haunting_potato`: MISMATCH (3/4)
+
+Fan through soul fire: potato -> poisonous potato.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | items near the stream @60 | potato x2 | potato x2 | ✓ |
+| 160 | items near the stream @160 | poisonous_potato x2 | poisonous_potato x2 | ✓ |
+| 320 | items near the stream @320 | poisonous_potato x2 | poisonous_potato x2 | ✓ |
+| 320 | where | poisonous_potato x2 @6.2,0.0,0.5 | poisonous_potato x2 @4.5,0.0,0.5 | **✗** |
+
+#### `fan_no_catalyst_push`: MATCH (3/3)
+
+Fan with nothing in front: items are only pushed (Create pushes entities in the air current).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | items near the stream @20 | stone x1 | stone x1 | ✓ |
+| 40 | items near the stream @40 | stone x1 | stone x1 | ✓ |
+| 40 | where | stone x1 @4.9,0.0,0.5 | stone x1 @4.5,0.0,0.5 | ✓ |
+
+#### `fan_out_of_reach`: MATCH (1/1)
+
+Campfire catalyst, beef 8 blocks out (16 rpm reach is about 4): not processed.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | items far out | beef x1 | beef x1 | ✓ |
+
+#### `fan_reversed_pull`: MISMATCH (1/2)
+
+Fan at -16 rpm pulls air: items in front of the campfire still smoked?
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | items | beef x1 | beef x1 | ✓ |
+| 300 | where | beef x1 @3.1,0.0,0.5 | beef x1 @4.5,0.0,0.5 | **✗** |
+
+#### `fan_smoking_beef`: MISMATCH (3/4)
+
+Fan through a lit campfire: raw beef -> cooked beef.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | items near the stream @60 | beef x3 | beef x3 | ✓ |
+| 160 | items near the stream @160 | cooked_beef x3 | cooked_beef x3 | ✓ |
+| 320 | items near the stream @320 | cooked_beef x3 | cooked_beef x3 | ✓ |
+| 320 | where | cooked_beef x3 @6.2,0.0,0.5 | cooked_beef x3 @4.5,0.0,0.5 | **✗** |
+
+#### `fan_vertical_up`: MATCH (1/1)
+
+Fan facing up blows items upward through a campfire? (catalyst below the items).
+
+- command refused on **oracle**: `setblock 0 -57 0 minecraft:air` → `Could not set the block`
+- command refused on **horizon**: `setblock 0 -57 0 minecraft:air` → `Could not set the block`
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | items around | white_wool x1 | white_wool x1 | ✓ |
+
+#### `fan_washing_magma`: MATCH (4/4)
+
+Fan at 128 rpm (reach about 11.5) through a water source; items 9.5 blocks out, past the water's spread: fan at 128 rpm through a water source, a stone wall 9 blocks out keeps the items (pushed by the air and the water) inside the stream.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | items @60 | magma_block x2 | magma_block x2 | ✓ |
+| 180 | items @180 | obsidian x2 | obsidian x2 | ✓ |
+| 340 | items @340 | obsidian x2 | obsidian x2 | ✓ |
+| 340 | where | obsidian x2 @9.9,0.0,0.5 | obsidian x2 @9.9,0.0,0.5 | ✓ |
+
+#### `fan_washing_wool`: MATCH (4/4)
+
+Fan at 128 rpm (reach about 11.5) through a water source; items 9.5 blocks out, past the water's spread: fan at 128 rpm through a water source, a stone wall 9 blocks out keeps the items (pushed by the air and the water) inside the stream.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | items @60 | red_wool x2 | red_wool x2 | ✓ |
+| 180 | items @180 | white_wool x2 | white_wool x2 | ✓ |
+| 340 | items @340 | white_wool x2 | white_wool x2 | ✓ |
+| 340 | where | white_wool x2 @9.9,0.0,0.5 | white_wool x2 @9.9,0.0,0.5 | ✓ |
+
+#### `millstone_128rpm`: MATCH (6/6)
+
+Millstone at 128 rpm: faster milling.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | millstone @20 | cobblestone x4 | cobblestone x4 | ✓ |
+| 40 | millstone @40 | cobblestone x3, gravel x1 | cobblestone x3, gravel x1 | ✓ |
+| 60 | millstone @60 | cobblestone x3, gravel x1 | cobblestone x3, gravel x1 | ✓ |
+| 80 | millstone @80 | cobblestone x2, gravel x2 | cobblestone x2, gravel x2 | ✓ |
+| 120 | millstone @120 | cobblestone x1, gravel x3 | cobblestone x1, gravel x3 | ✓ |
+| 160 | millstone @160 | gravel x4 | gravel x4 | ✓ |
+
+#### `millstone_cobblestone`: MATCH (8/8)
+
+Millstone at 16 rpm: cobblestone -> gravel (processing_time 250).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | millstone @20 | cobblestone x2 | cobblestone x2 | ✓ |
+| 100 | millstone @100 | cobblestone x2 | cobblestone x2 | ✓ |
+| 200 | millstone @200 | cobblestone x2 | cobblestone x2 | ✓ |
+| 260 | millstone @260 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 300 | millstone @300 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 400 | millstone @400 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 520 | millstone @520 | gravel x2 | gravel x2 | ✓ |
+| 600 | millstone @600 | gravel x2 | gravel x2 | ✓ |
+
+#### `millstone_timing`: MISMATCH (21/30)
+
+Millstone at 128 rpm with 2 cobblestone, sampled every 2 ticks: when each gravel appears.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | millstone @20 | cobblestone x2 | cobblestone x2 | ✓ |
+| 22 | millstone @22 | cobblestone x2 | cobblestone x2 | ✓ |
+| 24 | millstone @24 | cobblestone x2 | cobblestone x2 | ✓ |
+| 26 | millstone @26 | cobblestone x2 | cobblestone x2 | ✓ |
+| 28 | millstone @28 | cobblestone x2 | cobblestone x2 | ✓ |
+| 30 | millstone @30 | cobblestone x1, gravel x1 | cobblestone x2 | **✗** |
+| 32 | millstone @32 | cobblestone x1, gravel x1 | cobblestone x2 | **✗** |
+| 34 | millstone @34 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 36 | millstone @36 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 38 | millstone @38 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 40 | millstone @40 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 42 | millstone @42 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 44 | millstone @44 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 46 | millstone @46 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 48 | millstone @48 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 50 | millstone @50 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 52 | millstone @52 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 54 | millstone @54 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 56 | millstone @56 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 58 | millstone @58 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 60 | millstone @60 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 62 | millstone @62 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 64 | millstone @64 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
+| 66 | millstone @66 | gravel x2 | gravel x2 | ✓ |
+| 68 | millstone @68 | gravel x2 | gravel x2 | ✓ |
+| 70 | millstone @70 | gravel x2 | gravel x2 | ✓ |
+| 72 | millstone @72 | gravel x2 | gravel x2 | ✓ |
+| 74 | millstone @74 | gravel x2 | gravel x2 | ✓ |
+| 76 | millstone @76 | gravel x2 | gravel x2 | ✓ |
+| 78 | millstone @78 | gravel x2 | gravel x2 | ✓ |
+
+#### `millstone_unpowered`: MISMATCH (0/2)
+
+Millstone with no rotation picks items up but doesn't mill.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | millstone | cobblestone x1 | empty | **✗** |
+| 300 | left on top | empty | cobblestone x1 | **✗** |
+
+#### `millstone_wheat_chance`: INFO (0/1)
+
+Millstone: wheat -> flour with chance outputs (counts may differ by RNG).
+
+Not a parity check: chance outputs: both sides draw from their own random source.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 1200 | millstone | wheat_flour x11, wheat x1, wheat_seeds x1 | wheat_flour x8, wheat x1, wheat_seeds x1 | **✗** |
+
+#### `mixing_andesite_alloy`: MISMATCH (8/9)
+
+Mixer over a basin: andesite + iron nugget -> andesite alloy. The mixer is a cogwheel in Create (no shaft): a y cogwheel beside it drives it. Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | basin @20 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 40 | basin @40 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 60 | basin @60 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 80 | basin @80 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 100 | basin @100 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 140 | basin @140 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 200 | basin @200 | andesite_alloy x2 | andesite_alloy x2 | ✓ |
+| 300 | basin @300 | andesite_alloy x2 | andesite_alloy x2 | ✓ |
+| 300 | mixer | speed 64 (theor. 64), stress 256/1.04858e+06 | speed 64 (theor. 64), stress 256/1.04858e+06 | ✓ |
+
+#### `mixing_below_medium_speed`: MISMATCH (1/2)
+
+Mixer at 16 rpm: below Create's minimum (medium, 30 rpm) for the mixer, so nothing mixes.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | basin | andesite x2, iron_nugget x2 | andesite_alloy x2 | **✗** |
+| 300 | mixer | speed 16 (theor. 16), stress 64/262144 | speed 16 (theor. 16), stress 64/262144 | ✓ |
+
+#### `mixing_brass_heated`: MATCH (5/5)
+
+Copper + zinc over a kindled blaze burner -> 2 brass. Burner lit through NBT (Create: blaze=kindled + burnTimeRemaining; port: BurnTime). Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | basin @40 | zinc_ingot x2, copper_ingot x2 | zinc_ingot x2, copper_ingot x2 | ✓ |
+| 100 | basin @100 | brass_ingot x2, zinc_ingot x1, copper_ingot x1 | brass_ingot x2, zinc_ingot x1, copper_ingot x1 | ✓ |
+| 200 | basin @200 | brass_ingot x4 | brass_ingot x4 | ✓ |
+| 300 | basin @300 | brass_ingot x4 | brass_ingot x4 | ✓ |
+| 300 | burner | `9696` | `9700` | ✓ |
+
+#### `mixing_brass_unheated`: MATCH (1/1)
+
+Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | basin | zinc_ingot x1, copper_ingot x1 | zinc_ingot x1, copper_ingot x1 | ✓ |
+
+#### `mixing_timing`: MISMATCH (12/25)
+
+Mixer at 64 rpm over andesite + iron nugget, sampled every 4 ticks: when each alloy appears.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 48 | basin @48 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 52 | basin @52 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 56 | basin @56 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 60 | basin @60 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 64 | basin @64 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 68 | basin @68 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite x2, iron_nugget x2 | **✗** |
+| 72 | basin @72 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite x2, iron_nugget x2 | **✗** |
+| 76 | basin @76 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite x2, iron_nugget x2 | **✗** |
+| 80 | basin @80 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 84 | basin @84 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 88 | basin @88 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 92 | basin @92 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 96 | basin @96 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 100 | basin @100 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 104 | basin @104 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 108 | basin @108 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 112 | basin @112 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 116 | basin @116 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 120 | basin @120 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 124 | basin @124 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 128 | basin @128 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 132 | basin @132 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 136 | basin @136 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 140 | basin @140 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 144 | basin @144 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+
+#### `mixing_unpowered`: MATCH (1/1)
+
+Mixer with no rotation: nothing mixes.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | basin | andesite x1, iron_nugget x1 | andesite x1, iron_nugget x1 | ✓ |
+
+#### `press_depot_64rpm`: MATCH (6/6)
+
+Press at 64 rpm: a shorter cycle.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | depot @10 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 20 | depot @20 | iron_sheet x1, iron_ingot x1 | iron_sheet x1, iron_ingot x1 | ✓ |
+| 30 | depot @30 | iron_sheet x1, iron_ingot x1 | iron_sheet x1, iron_ingot x1 | ✓ |
+| 40 | depot @40 | iron_sheet x1, iron_ingot x1 | iron_sheet x1, iron_ingot x1 | ✓ |
+| 60 | depot @60 | iron_sheet x2 | iron_sheet x2 | ✓ |
+| 80 | depot @80 | iron_sheet x2 | iron_sheet x2 | ✓ |
+
+#### `press_depot_no_recipe`: MATCH (2/2)
+
+Dirt on a pressed depot: no recipe, the press stays idle.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | depot | dirt_path x1 | dirt_path x1 | ✓ |
+| 200 | press running | `0` | `0` | ✓ |
+
+#### `press_depot_one_ingot`: MISMATCH (7/8)
+
+Press over a depot (16 rpm) with one iron ingot: when the sheet appears. Oracle: ingot dropped on the depot; port: put into the depot slot (`item replace`), see depot_accepts_dropped_item.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | depot @20 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 40 | depot @40 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 60 | depot @60 | iron_sheet x1 | iron_ingot x1 | **✗** |
+| 80 | depot @80 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 100 | depot @100 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 120 | depot @120 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 160 | depot @160 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 160 | press | speed 16 (theor. 16), stress 128/262144 | speed 16 (theor. 16), stress 128/262144 | ✓ |
+
+#### `press_depot_sugar_cane`: MATCH (3/3)
+
+Pressing sugar cane into paper (a vanilla item recipe).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | depot @100 | paper x1, sugar_cane x1 | paper x1, sugar_cane x1 | ✓ |
+| 200 | depot @200 | paper x2 | paper x2 | ✓ |
+| 300 | depot @300 | paper x2 | paper x2 | ✓ |
+
+#### `press_depot_three_ingots`: MISMATCH (6/7)
+
+Press over a depot with a stack of three ingots: one per cycle or all at once.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | depot @60 | iron_ingot x3 | iron_ingot x3 | ✓ |
+| 100 | depot @100 | iron_sheet x1, iron_ingot x2 | iron_sheet x1, iron_ingot x2 | ✓ |
+| 140 | depot @140 | iron_sheet x1, iron_ingot x2 | iron_sheet x1, iron_ingot x2 | ✓ |
+| 200 | depot @200 | iron_sheet x2, iron_ingot x1 | iron_sheet x2, iron_ingot x1 | ✓ |
+| 260 | depot @260 | iron_sheet x2, iron_ingot x1 | iron_sheet x2, iron_ingot x1 | ✓ |
+| 320 | depot @320 | iron_sheet x3 | iron_sheet x2, iron_ingot x1 | **✗** |
+| 400 | depot @400 | iron_sheet x3 | iron_sheet x3 | ✓ |
+
+#### `press_depot_timing`: MISMATCH (10/11)
+
+Press over a depot at 16 rpm, sampled every 4 ticks around the press stroke: the tick the sheet appears.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | depot @40 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 44 | depot @44 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 48 | depot @48 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 52 | depot @52 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 56 | depot @56 | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 60 | depot @60 | iron_sheet x1 | iron_ingot x1 | **✗** |
+| 64 | depot @64 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 68 | depot @68 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 72 | depot @72 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 76 | depot @76 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 80 | press head (Create: Running, port: Running) | `1` | `1` | ✓ |
+
+#### `press_world_item`: MATCH (5/5)
+
+Press over an iron ingot lying on the ground two blocks below.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | ground items @40 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 80 | ground items @80 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 120 | ground items @120 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 200 | ground items @200 | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 300 | ground items @300 | iron_ingot x2 | iron_ingot x2 | ✓ |
+
+#### `press_world_item_one_below`: MATCH (2/2)
+
+An ingot on a block right under the press (one block below): out of reach in Create?
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | items on stone @100 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 200 | items on stone @200 | iron_sheet x1 | iron_sheet x1 | ✓ |
+
+
+### belts
+
+#### `belt_break_middle`: MISMATCH (1/4)
+
+Breaking one middle belt block: Create removes the whole belt and drops the belt and shafts at its ends.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | start block | `create:shaft` | `create:belt` | **✗** |
+| 10 | end block | `create:shaft` | `create:belt` | **✗** |
+| 10 | block next to break | `minecraft:air` | `create:belt` | **✗** |
+| 10 | drops | belt_connector x1 | belt_connector x1 | ✓ |
+
+#### `belt_carries_item`: MATCH (6/6)
+
+5-block belt (16 rpm) carries an iron ingot from its start onto a depot past its end.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 23 | belt items +20 | iron_ingot x1 @1.14 | iron_ingot x1 @1.13 | ✓ |
+| 63 | belt items +40 | iron_ingot x1 @2.5 | iron_ingot x1 @2.47 | ✓ |
+| 123 | belt items +60 | iron_ingot x1 @4.54 | iron_ingot x1 @4.47 | ✓ |
+| 223 | depot after | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 223 | belt speed | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 223 | loose item entities | empty | empty | ✓ |
+
+#### `belt_kinetics`: MATCH (3/3)
+
+The belt joins the network: speed at both pulleys and the middle, stress.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | start | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | middle | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | end | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `belt_no_depot_rolls_off`: MISMATCH (1/2)
+
+Belt with nothing past its end: the item leaves the belt.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 253 | on belt | empty | empty | ✓ |
+| 253 | item entities near the belt (on the ground) | iron_ingot x1 @8.3,0.0,0.5 | iron_ingot x1 @7.3,0.0,0.5 | **✗** |
+
+#### `belt_press`: MATCH (4/4)
+
+Press over the middle of a belt presses each ingot passing under it; results ride on to a depot.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 103 | belt +100 | iron_ingot x2 @2.5 | iron_ingot x2 @2.47 | ✓ |
+| 303 | depot +300 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 603 | depot +600 | iron_sheet x1 | iron_sheet x1 | ✓ |
+| 603 | belt +600 | iron_sheet x1 @4.75 | iron_sheet x1 @4.83 | ✓ |
+
+#### `belt_reversed`: MATCH (2/2)
+
+Motor on the other side reverses the belt: an item put near the end moves back to the start and off it.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 33 | belt items +30 | iron_ingot x1 @2.53 | iron_ingot x1 @2.53 | ✓ |
+| 33 | belt speed | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `belt_speed_64`: MISMATCH (0/1)
+
+Belt at 64 rpm: item travel per tick.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 23 | belt items +20 | iron_ingot x1 @3.24 | iron_ingot x1 @3.03 | **✗** |
+
+
+### breaking
+
+#### `break_andesite_encased_cogwheel`: MATCH (1/1)
+
+`setblock ... destroy` of create:andesite_encased_cogwheel[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | cogwheel x1 | cogwheel x1 | ✓ |
+
+#### `break_andesite_encased_shaft`: MATCH (1/1)
+
+`setblock ... destroy` of create:andesite_encased_shaft[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | shaft x1 | shaft x1 | ✓ |
+
+#### `break_basin`: MATCH (1/1)
+
+`setblock ... destroy` of create:basin: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | basin x1 | basin x1 | ✓ |
+
+#### `break_blaze_burner`: MISMATCH (0/1)
+
+`setblock ... destroy` of create:blaze_burner: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | empty_blaze_burner x1 | empty | **✗** |
+
+#### `break_blaze_burner_lit`: MISMATCH (0/1)
+
+Breaking a kindled blaze burner.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | blaze_burner x1 | empty | **✗** |
+
+#### `break_clutch`: MATCH (1/1)
+
+`setblock ... destroy` of create:clutch[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | clutch x1 | clutch x1 | ✓ |
+
+#### `break_cogwheel`: MATCH (1/1)
+
+`setblock ... destroy` of create:cogwheel[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | cogwheel x1 | cogwheel x1 | ✓ |
+
+#### `break_creative_motor`: MATCH (1/1)
+
+`setblock ... destroy` of create:creative_motor[facing=up]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | creative_motor x1 | creative_motor x1 | ✓ |
+
+#### `break_depot`: MATCH (1/1)
+
+`setblock ... destroy` of create:depot: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | depot x1 | depot x1 | ✓ |
+
+#### `break_encased_fan`: MATCH (1/1)
+
+`setblock ... destroy` of create:encased_fan[facing=up]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | encased_fan x1 | encased_fan x1 | ✓ |
+
+#### `break_gearbox`: MATCH (1/1)
+
+`setblock ... destroy` of create:gearbox[axis=y]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | gearbox x1 | gearbox x1 | ✓ |
+
+#### `break_gearshift`: MATCH (1/1)
+
+`setblock ... destroy` of create:gearshift[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | gearshift x1 | gearshift x1 | ✓ |
+
+#### `break_hand_crank`: MATCH (1/1)
+
+`setblock ... destroy` of create:hand_crank[facing=up]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | hand_crank x1 | hand_crank x1 | ✓ |
+
+#### `break_large_cogwheel`: MATCH (1/1)
+
+`setblock ... destroy` of create:large_cogwheel[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | large_cogwheel x1 | large_cogwheel x1 | ✓ |
+
+#### `break_mechanical_mixer`: MATCH (1/1)
+
+`setblock ... destroy` of create:mechanical_mixer: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | mechanical_mixer x1 | mechanical_mixer x1 | ✓ |
+
+#### `break_mechanical_press`: MATCH (1/1)
+
+`setblock ... destroy` of create:mechanical_press[facing=east]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | mechanical_press x1 | mechanical_press x1 | ✓ |
+
+#### `break_millstone`: MATCH (1/1)
+
+`setblock ... destroy` of create:millstone: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | millstone x1 | millstone x1 | ✓ |
+
+#### `break_shaft`: MATCH (1/1)
+
+`setblock ... destroy` of create:shaft[axis=x]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | shaft x1 | shaft x1 | ✓ |
+
+#### `break_water_wheel`: MATCH (1/1)
+
+`setblock ... destroy` of create:water_wheel[facing=up]: what it drops.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | drops | water_wheel x1 | water_wheel x1 | ✓ |
+
+
+### kinetics
+
+#### `clutch`: MISMATCH (3/5)
+
+Clutch passes rotation unpowered and cuts it when powered (redstone block), then reconnects.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | after, unpowered | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 10 | clutch state powered | `create:clutch[powered=true]` | `create:clutch[powered=false]` | **✗** |
+| 10 | after, powered | speed 0 (theor. 0), stress 0/0 | speed 16 (theor. 16), stress 0/262144 | **✗** |
+| 10 | before, powered | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 15 | after, unpowered again | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `cogwheel_mesh`: MATCH (5/5)
+
+Small cogwheels meshing side by side turn the other way; a shaft through a cog keeps its speed.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | driven cog | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | cog above | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | cog beside that | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | shaft off 3rd cog | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | shaft through 1st cog | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `cogwheel_vertical`: MATCH (3/3)
+
+Cogwheels on a vertical axis.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | cog 1 | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | cog 2 | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | cog 3 | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `encased_cogwheel`: MATCH (3/3)
+
+Encased cogwheel with a shaft side, meshing with an encased cog next to it.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | encased cog | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | encased cog above | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | open cog beside | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+
+#### `encased_shaft`: MATCH (2/2)
+
+Andesite encased shaft passes rotation like a shaft.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | encased | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | shaft after | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `gear_loop_conflict`: MATCH (4/4)
+
+Four cogs in a square: an odd loop can't turn consistently.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | cog a | `create:cogwheel` | `create:cogwheel` | ✓ |
+| 10 | cog b | `create:cogwheel` | `create:cogwheel` | ✓ |
+| 10 | cog c | `create:cogwheel` | `create:cogwheel` | ✓ |
+| 10 | large d | `create:large_cogwheel` | `create:large_cogwheel` | ✓ |
+
+#### `gearbox_axis_y`: MATCH (5/5)
+
+Gearbox (axis y) fed along x: straight through reverses, the corners turn.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | gearbox | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | out east | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | out south | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | out north | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | shaft on gearbox axis | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+#### `gearbox_axis_z`: MATCH (2/2)
+
+Gearbox (axis z) fed along x: outputs east, up and down.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | out east | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | out up | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `gearshift`: MISMATCH (2/4)
+
+Gearshift passes rotation unpowered and reverses it when powered.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | after, unpowered | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 10 | gearshift state | `create:gearshift[powered=true]` | `create:gearshift[powered=false]` | **✗** |
+| 10 | after, powered | speed -16 (theor. -16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | **✗** |
+| 15 | after, unpowered again | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `hand_crank_by_nbt`: INFO (0/1)
+
+A crank set turning through NBT (InUse). Create only starts a crank from a player's click, so the oracle stays still; shows what the port does with the same data.
+
+Not a parity check: Create turns a crank only from a player's click; the oracle stays still by design.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 2 | crank | speed 0 (theor. 0), stress 0/0 | speed 32 (theor. 32), stress 0/256 | **✗** |
+
+#### `large_to_large`: MATCH (2/2)
+
+Two large cogs at right angles (x and z axes), on both diagonals.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | z large cog | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | shaft off it | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `large_to_large_other_diagonal`: MATCH (1/1)
+
+Large cogs at right angles, the other diagonal (sign check).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | z large cog | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+
+#### `large_to_small`: MATCH (2/2)
+
+Large cog driving a small cog diagonally (double speed).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | small cog | speed -32 (theor. -32), stress 0/262144 | speed -32 (theor. -32), stress 0/262144 | ✓ |
+| 5 | shaft off small | speed -32 (theor. -32), stress 0/262144 | speed -32 (theor. -32), stress 0/262144 | ✓ |
+
+#### `large_water_wheel_place`: MISMATCH (0/3)
+
+setblock of a large water wheel: Create adds its 3x3 structure blocks.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | block above | `create:water_wheel_structure` | `minecraft:air` | **✗** |
+| 5 | block below | `create:water_wheel_structure` | `minecraft:air` | **✗** |
+| 5 | block diagonal | `create:water_wheel_structure` | `minecraft:air` | **✗** |
+
+#### `motor_down`: MATCH (1/1)
+
+Motor facing down.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | shaft bottom | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+
+#### `motor_line_east`: MATCH (4/4)
+
+Creative motor facing east drives four x shafts.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | motor | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | shaft 1 | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 5 | shaft 4 | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 45 | shaft 4 later | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `motor_line_west`: MATCH (2/2)
+
+Motor facing west: the speed's sign follows the facing's axis direction.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | motor | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+| 5 | shaft 1 | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+
+#### `motor_north`: MATCH (1/1)
+
+Motor facing north drives z shafts.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | shaft 1 | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
+
+#### `motor_south`: MATCH (1/1)
+
+Motor facing south drives z shafts.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | shaft 3 | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `motor_speed_64`: MATCH (2/2)
+
+Motor set to 64 rpm through its block entity (Create: ScrollValue; port: MotorSpeed).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | motor | speed 64 (theor. 64), stress 0/1.04858e+06 | speed 64 (theor. 64), stress 0/1.04858e+06 | ✓ |
+| 5 | shaft 3 | speed 64 (theor. 64), stress 0/1.04858e+06 | speed 64 (theor. 64), stress 0/1.04858e+06 | ✓ |
+
+#### `motor_speed_negative`: MATCH (1/1)
+
+Motor set to -128 rpm.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | shaft 3 | speed -128 (theor. -128), stress 0/2.09715e+06 | speed -128 (theor. -128), stress 0/2.09715e+06 | ✓ |
+
+#### `motor_up`: MATCH (1/1)
+
+Motor facing up drives a vertical shaft column.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | shaft top | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `opposed_motors_break`: MISMATCH (4/6)
+
+Two motors facing each other on one shaft line (+16 against -16).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | shaft 1 | `create:shaft` | `create:shaft` | ✓ |
+| 10 | shaft 2 | `create:shaft` | `create:shaft` | ✓ |
+| 10 | shaft 3 | `create:shaft` | `create:shaft` | ✓ |
+| 10 | motor east | `create:creative_motor` | `create:creative_motor` | ✓ |
+| 10 | motor west | `create:creative_motor` | `minecraft:air` | **✗** |
+| 10 | drops | empty | creative_motor x1 | **✗** |
+
+#### `overspeed_breaks`: MISMATCH (0/3)
+
+A 256 rpm motor through large->small cogs (512 rpm): Create breaks the fast block.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | small cog | `create:cogwheel` | `minecraft:air` | **✗** |
+| 10 | large cog | `minecraft:air` | `create:large_cogwheel` | **✗** |
+| 10 | drops | large_cogwheel x1 | cogwheel x1 | **✗** |
+
+#### `overstress_recovers`: MATCH (2/2)
+
+Overstressed water wheel network (5 presses) recovers when one press is removed.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | press, overstressed | speed 0 (theor. -8), stress 320/256 **overstressed** | speed 0 (theor. -8), stress 320/256 **overstressed** | ✓ |
+| 90 | press after removing one | speed -8 (theor. -8), stress 256/256 | speed -8 (theor. -8), stress 256/256 | ✓ |
+
+#### `remove_and_replace_shaft`: MATCH (4/4)
+
+Removing a middle shaft stops what's behind it; putting it back restarts it.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | end, connected | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 10 | end, cut | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+| 10 | front, cut | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+| 15 | end, reconnected | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
+
+#### `remove_motor`: MATCH (1/1)
+
+Removing the source stops the network.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | shaft 3 | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+#### `shaft_wrong_axis`: MATCH (2/2)
+
+A z shaft next to an east motor isn't connected.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | z shaft | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+| 5 | x shaft beyond | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+#### `small_to_large`: MATCH (2/2)
+
+Small cog driving a large cog diagonally (half speed).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | large cog | speed -8 (theor. -8), stress 0/262144 | speed -8 (theor. -8), stress 0/262144 | ✓ |
+| 5 | shaft off large | speed -8 (theor. -8), stress 0/262144 | speed -8 (theor. -8), stress 0/262144 | ✓ |
+
+#### `stress_machines`: MATCH (5/5)
+
+Stress of a millstone, mixers and a fan, each on its own motor; the mixer is driven only as a cogwheel in Create.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | millstone | speed 16 (theor. 16), stress 64/262144 | speed 16 (theor. 16), stress 64/262144 | ✓ |
+| 5 | mixer under a motor (no shaft in Create) | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+| 5 | mixer meshed with a y cog | speed 16 (theor. 16), stress 64/262144 | speed 16 (theor. 16), stress 64/262144 | ✓ |
+| 5 | fan | speed 16 (theor. 16), stress 32/262144 | speed 16 (theor. 16), stress 32/262144 | ✓ |
+| 5 | press | speed 16 (theor. 16), stress 128/262144 | speed 16 (theor. 16), stress 128/262144 | ✓ |
+
+#### `stress_mixed_ratio`: MATCH (2/2)
+
+Stress counts each block at its own speed: a press behind a large->small step-up (32 rpm) on a 16 rpm motor.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | press on 32 rpm side | speed -32 (theor. -32), stress 384/262144 | speed -32 (theor. -32), stress 384/262144 | ✓ |
+| 5 | press on 16 rpm side | speed 16 (theor. 16), stress 384/262144 | speed 16 (theor. 16), stress 384/262144 | ✓ |
+
+#### `stress_presses`: MATCH (2/2)
+
+Stress of three presses on a 16 rpm motor (Create: 8 su/rpm each).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 5 | motor | speed 16 (theor. 16), stress 384/262144 | speed 16 (theor. 16), stress 384/262144 | ✓ |
+| 5 | last press | speed 16 (theor. 16), stress 384/262144 | speed 16 (theor. 16), stress 384/262144 | ✓ |
+
+#### `water_wheel_at_capacity`: MATCH (2/2)
+
+Water wheel against four presses (256 su of 256): runs.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | wheel | speed -8 (theor. -8), stress 256/256 | speed -8 (theor. -8), stress 256/256 | ✓ |
+| 80 | last press | speed -8 (theor. -8), stress 256/256 | speed -8 (theor. -8), stress 256/256 | ✓ |
+
+#### `water_wheel_falling_water`: MATCH (3/3)
+
+Water wheel (axis x) with water falling past its north side.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | wheel | speed -8 (theor. -8), stress 0/256 | speed -8 (theor. -8), stress 0/256 | ✓ |
+| 80 | shaft | speed -8 (theor. -8), stress 0/256 | speed -8 (theor. -8), stress 0/256 | ✓ |
+| 160 | wheel later | speed -8 (theor. -8), stress 0/256 | speed -8 (theor. -8), stress 0/256 | ✓ |
+
+#### `water_wheel_other_side`: MATCH (2/2)
+
+Same wheel with the water on the south side (direction check).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | wheel | speed 8 (theor. 8), stress 0/256 | speed 8 (theor. 8), stress 0/256 | ✓ |
+| 160 | wheel later | speed 8 (theor. 8), stress 0/256 | speed 8 (theor. 8), stress 0/256 | ✓ |
+
+#### `water_wheel_overstress`: MATCH (3/3)
+
+Water wheel against five presses (5 x 8 su/rpm x 8 rpm = 320 su > 256 su): overstressed.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | wheel | speed 0 (theor. -8), stress 320/256 **overstressed** | speed 0 (theor. -8), stress 320/256 **overstressed** | ✓ |
+| 80 | last press | speed 0 (theor. -8), stress 320/256 **overstressed** | speed 0 (theor. -8), stress 320/256 **overstressed** | ✓ |
+| 160 | last press later | speed 0 (theor. -8), stress 320/256 **overstressed** | speed 0 (theor. -8), stress 320/256 **overstressed** | ✓ |
+
+#### `water_wheel_still_water`: MATCH (1/1)
+
+A water source block beside the wheel (no flow) turns nothing.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | wheel | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+<!-- /generated -->
