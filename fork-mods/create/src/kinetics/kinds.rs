@@ -109,6 +109,18 @@ pub struct Desc {
     pub look: Look,
     /// A belt part's step to the next part (`nextSegmentPosition`): its parts turn together.
     pub belt: Option<[i32; 3]>,
+    /// A chain drive's chain (`ChainDriveBlock`).
+    pub chain: Option<Chain>,
+}
+
+/// The chain of an encased chain drive or adjustable chain gearshift.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chain {
+    pub state: super::chain_drive::ChainState,
+    /// `ChainDriveBlock.getRotationSpeedModifier`'s factor for this block: 1, or an adjustable
+    /// gearshift's by its signal (set from its block entity by the network).
+    pub modifier: f32,
+    pub adjustable: bool,
 }
 
 impl Desc {
@@ -123,6 +135,7 @@ impl Desc {
             capacity: 0.0,
             look: Look::ShaftHalves,
             belt: None,
+            chain: None,
         }
     }
 
@@ -160,6 +173,8 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "andesite_encased_large_cogwheel",
     "brass_encased_large_cogwheel",
     "gearbox",
+    "encased_chain_drive",
+    "adjustable_chain_gearshift",
     "clutch",
     "gearshift",
     "hand_crank",
@@ -255,6 +270,22 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 ..Desc::new(a, shafts)
             }
         }
+        "encased_chain_drive" | "adjustable_chain_gearshift" => {
+            let a = axis()?;
+            let adjustable = block == "adjustable_chain_gearshift";
+            Desc {
+                chain: Some(Chain {
+                    state: super::chain_drive::ChainState {
+                        axis: a,
+                        along_first: flag("axis_along_first"),
+                        part: super::chain_drive::Part::parse(&prop("part")?)?,
+                    },
+                    modifier: if adjustable && flag("powered") { 2.0 } else { 1.0 },
+                    adjustable,
+                }),
+                ..Desc::new(a, both(a))
+            }
+        }
         "gearbox" => {
             let a = axis()?;
             let shafts = Dir::ALL
@@ -319,12 +350,13 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         // `SawBlock` (`DirectionalAxisKineticBlock`): the axis off its facing that
         // `axis_along_first` picks, a shaft both ways, 4 su per rpm.
         // `SawBlock.getRotationAxis`: a sideways saw turns about its facing.
+        // `SawBlock.hasShaftTowards`: its shaft only behind it.
         "mechanical_saw" if facing()?.axis() != Axis::Y => {
-            let a = facing()?.axis();
+            let f = facing()?;
             Desc {
                 impact: 4.0,
                 look: Look::None,
-                ..Desc::new(a, both(a))
+                ..Desc::new(f.axis(), f.opposite().bit())
             }
         }
         "mechanical_saw" | "deployer" => {
