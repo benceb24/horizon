@@ -501,7 +501,9 @@ fn activate(
             _ => 0.0,
         };
         let progress = before + step;
+        let crack = crate::processing::tree_saw::breaker_id(pos);
         if progress >= 1.0 {
+            let _ = level.set_break_progress(host, crack, clicked, -1);
             nbt.remove(&BREAKING.into());
             nbt.remove(&PROGRESS.into());
             if let Ok(r) = player.perform_action_scoped(
@@ -515,6 +517,8 @@ fn activate(
         }
         nbt.insert(BREAKING.into(), Tag::IntArray(clicked.to_vec().into()));
         nbt.insert(PROGRESS.into(), f32_tag(progress));
+        // `DeployerHandler.activate`: `destroyBlockProgress(id, pos, (int) (progress * 10) - 1)`.
+        let _ = level.set_break_progress(host, crack, clicked, (progress * 10.0) as i32 - 1);
         return;
     }
     let hit = BlockHit::new(point, face, false);

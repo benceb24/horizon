@@ -17,7 +17,7 @@ pub const DURATION: &str = "RecipeDuration";
 pub const APPLIED: &str = "AppliedRecipe";
 pub const INDEX: &str = "RecipeIndex";
 
-fn read(host: &dyn Host, nbt: &Compound) -> Vec<ItemStack> {
+pub fn read(host: &dyn Host, nbt: &Compound) -> Vec<ItemStack> {
     match nbt.get(&ITEMS.into()) {
         Some(Tag::List(l)) => l
             .iter()
@@ -38,13 +38,23 @@ fn write(host: &dyn Host, nbt: &mut Compound, stacks: &[ItemStack]) {
     nbt.insert(ITEMS.into(), Tag::List(list));
 }
 
-/// The cutting recipes for `stack` (`getRecipes`), in the book's order.
-fn recipes(host: &dyn Host, book: &Book, stack: &ItemStack) -> Vec<Recipe> {
+/// The cutting recipes for `stack` (`getRecipes`), in the book's order, those whose result the
+/// saw's filter lets through (`outputMatchesFilter`).
+fn recipes(host: &dyn Host, book: &Book, nbt: &Compound, stack: &ItemStack) -> Vec<Recipe> {
     let id = items::item_id(host, stack);
     let tags = HostTags(host);
+    let filter = crate::logistics::filter::of_nbt(nbt);
     book.of(host, "create:cutting")
         .iter()
         .filter(|r| !r.manual_only() && r.ingredients.first().is_some_and(|i| i.test(&id, &tags)))
+        .filter(|r| {
+            filter.as_ref().is_none_or(|f| {
+                r.results
+                    .first()
+                    .and_then(|o| items::stack_of(host, &o.item, o.count))
+                    .is_some_and(|out| crate::logistics::filter::test(host, f, &out))
+            })
+        })
         .cloned()
         .collect()
 }
@@ -146,7 +156,7 @@ pub fn tick(
 
 /// `start`: the time the stack takes, or 10 ticks for one no recipe cuts.
 fn start(host: &dyn Host, book: &Book, nbt: &mut Compound, inserted: &ItemStack) {
-    let found = recipes(host, book, inserted);
+    let found = recipes(host, book, nbt, inserted);
     let mut time = 50.0;
     if found.is_empty() {
         nbt.insert(REMAINING.into(), f32_tag(10.0));
@@ -173,7 +183,7 @@ fn apply(host: &dyn Host, book: &Book, nbt: &Compound, stacks: &mut Vec<ItemStac
     let Some(input) = stacks.first().cloned() else {
         return;
     };
-    let found = recipes(host, book, &input);
+    let found = recipes(host, book, nbt, &input);
     if found.is_empty() {
         return;
     }

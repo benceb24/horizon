@@ -38,7 +38,7 @@ fn id_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Option<Str
     level.block(host, pos).map(|b| b.id(host))
 }
 
-fn is_chute(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
+pub fn is_chute(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
     matches!(
         id_at(host, level, pos).as_deref(),
         Some("create:chute" | "create:smart_chute")

@@ -125,6 +125,9 @@ pub fn tick(
         && sawable(&*host, level, at, &id);
     let mut progress = get_i32(nbt, PROGRESS);
     if !breakable {
+        if progress != 0 {
+            let _ = level.set_break_progress(host, breaker_id(pos), at, -1);
+        }
         progress = 0;
         nbt.insert(PROGRESS.into(), Tag::Int(progress));
         return true;
@@ -137,6 +140,7 @@ pub fn tick(
     };
     progress += step;
     if progress >= 10 {
+        let _ = level.set_break_progress(host, breaker_id(pos), at, -1);
         let tree = find_tree(&*host, level, at, &id);
         let _ = level.destroy_block(host, at, true, None, false);
         for p in tree {
@@ -147,6 +151,8 @@ pub fn tick(
         return true;
     }
     nbt.insert(PROGRESS.into(), Tag::Int(progress));
+    // `destroyBlockProgress(breakerId, breakingPos, destroyProgress)`: the crack clients draw.
+    let _ = level.set_break_progress(host, breaker_id(pos), at, progress);
     let wait = if break_speed == 0.0 { 0 } else { (hardness / break_speed) as i32 };
     nbt.insert(NEXT.into(), Tag::Int(wait));
     true
@@ -288,3 +294,12 @@ pub fn find_tree(host: &dyn Host, level: LevelRef, pos: [i32; 3], broken: &str) 
     logs
 }
 
+
+/// `BlockBreakingKineticBlockEntity.breakerId`: a negative id of the machine's own, here from
+/// its position so it stays the same across saves.
+pub fn breaker_id(pos: [i32; 3]) -> i32 {
+    let h = (pos[0] as i64).wrapping_mul(73_856_093)
+        ^ (pos[1] as i64).wrapping_mul(19_349_663)
+        ^ (pos[2] as i64).wrapping_mul(83_492_791);
+    -1 - (h & 0x3fff_ffff) as i32
+}
