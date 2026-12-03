@@ -233,6 +233,7 @@ pub fn tick(
     let stalled = running && {
         let drive = super::actors::Drive {
             bearing: Some((facing, get_f32(nbt, HOUR_RATE))),
+            mounted: false,
         };
         super::actors::tick(host, level, nbt, drive)
     };

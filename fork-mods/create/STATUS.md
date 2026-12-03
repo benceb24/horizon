@@ -2,7 +2,28 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click`, `t3/fix-create-cart-movement` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click`, `t3/fix-create-cart-movement`, `t3/cart-drill-motion` (this file's current state). Each slice ends built, checked and committed.
+
+## Cart drill fix (`t3/cart-drill-motion`)
+
+From a player's report (single player): a cart contraption's drill rolled into a block without
+breaking it. Reproduced in a real game with the earlier build (`ingame.py cart_drill`): a freshly
+assembled cart pushed into stone drilled it, but once the cart had been picked up with a wrench and
+put back (rolled down a slope or off a powered rail) or the world reloaded, it ran to the end of
+its line with the drill through the stone. The cart's actor contexts (`MovementContext`) lived only
+in the mod's in-memory controller map: `pick_up` stopped them and the placed cart started without
+any, and a reload or a game restart dropped the map. A cart contraption now takes its actors up
+again whenever its controller has none (Create saves them with the entity), and the motion a stall
+holds goes with the structure's data (`CachedMotion`), so a cart stalled at a save goes on after
+the reload. Also from Create: breakers on a cart contraption never break slower than speed 1
+(`getBlockBreakingSpeed`'s `MountedContraption` lower limit; it was 1/128, about 4 s a stone for a
+slowly pushed cart), and the cart's end of tick no longer writes stale structure data over the
+actors' `Stalled`/`Anim` of the same tick (the drill head's spin). `cart_drill` checks a drill
+leading the cart into stone pushed by walking, put back on a slope, put back on a powered rail,
+and pushed after a reload: the stone breaks, the cart waits at it (drill no deeper than Create's
+active area plus a tick) and goes on; screenshots show the crack. Not changed: clients draw the
+cart up to ~0.4 of a block ahead of its structure for a moment when a fast cart stalls (the
+drawn cart's lerp, rendering).
 
 ## Cart movement fix (`t3/fix-create-cart-movement`)
 
