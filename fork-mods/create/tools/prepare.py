@@ -209,7 +209,7 @@ CUTOUT = {
     "large_water_wheel", "crushing_wheel", "andesite_funnel", "brass_funnel", "andesite_tunnel", "brass_tunnel",
     "weighted_ejector", "mechanical_crafter", "schematicannon", "gantry_carriage", "gantry_shaft",
     "rotation_speed_controller", "stockpile_switch", "content_observer", "nozzle", "mechanical_pump",
-    "fluid_pipe", "smart_fluid_pipe", "fluid_valve", "steam_engine", "steam_whistle", "clutch", "gearshift",
+    "fluid_pipe", "glass_fluid_pipe", "smart_fluid_pipe", "fluid_valve", "steam_engine", "steam_whistle", "clutch", "gearshift",
     "gearbox", "encased_chain_drive", "adjustable_chain_gearshift", "andesite_encased_shaft",
     "brass_encased_shaft", "andesite_encased_cogwheel", "brass_encased_cogwheel",
     "andesite_encased_large_cogwheel", "brass_encased_large_cogwheel", "flywheel", "speedometer",
@@ -274,6 +274,10 @@ DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "s
                      "smart_chute": {"facing": "down"},
                      # `PulleyBlock`'s `HORIZONTAL_AXIS` ("axis", x or z): x first.
                      "rope_pulley": {"axis": "x"}, "hose_pulley": {"axis": "x"},
+                     # `FluidPipeBlock` (a `PipeBlock`) registers no default: every side's first value, true.
+                     "fluid_pipe": {d: "true" for d in ("north", "south", "east", "west", "up", "down")},
+                     # `FluidTankBlock` registers `SHAPE` WINDOW.
+                     "fluid_tank": {"shape": "window"}, "creative_fluid_tank": {"shape": "window"},
                      # `BeltFunnelBlock` registers `SHAPE` RETRACTED.
                      "andesite_belt_funnel": {"shape": "retracted"}, "brass_belt_funnel": {"shape": "retracted"},
                      # `ChainDriveBlock` registers `PART` NONE.
