@@ -323,6 +323,20 @@ impl BlockEntityPart for PsiEntity {
             .flatten()
             .and_then(kinetics::geometry::Dir::parse)
             .unwrap_or(kinetics::geometry::Dir::Up);
+        // A moving interface is drawn as its movement renderer draws it.
+        if let Some(id) = contraptions::carried_by(&event.entity.nbt) {
+            render_logistics::front_light(host, event.pos, facing, &mut *event.draw);
+            render::draw_carried_actor(
+                host,
+                &self.models,
+                event.pos,
+                id,
+                contraptions::actors::Kind::Psi,
+                facing,
+                &mut *event.draw,
+            );
+            return;
+        }
         let nbt = &event.entity.nbt;
         let lit = contraptions::psi::connected(kw::get_i32(nbt, contraptions::psi::TIMER));
         let progress = contraptions::psi::extension(nbt);
@@ -1665,14 +1679,50 @@ impl BlockEntityPart for KineticEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        render::draw(
-            host,
-            &self.models,
-            event.pos,
-            event.state,
-            &event.entity.nbt,
-            &mut *event.draw,
-        );
+        // On a moving structure (`ClientContraption.setupRenderLevelAndRenderedBlockEntities`):
+        // actors are drawn by their movement renderers (`disableBlockEntityRendering`), the
+        // rest stand still in the structure (`postprocessReadBlockEntity` sets speed 0) and no
+        // carried controller draws a structure of its own.
+        let carried;
+        let nbt = if contraptions::carried_by(&event.entity.nbt).is_some() {
+            let states = host.block_states();
+            let name = mod_api::BlockMetadata::name(&states, event.state.block());
+            // Saws keep their own renderer here (their blade stands still, as an inactive
+            // `SawRenderer.renderInContraption` draws it): `draw_actors` has none for them.
+            let actor = |n: &str| {
+                !matches!(
+                    contraptions::actors::Kind::of(n),
+                    None | Some(contraptions::actors::Kind::Saw)
+                )
+            };
+            if let Ok(n) = &name
+                && actor(n)
+            {
+                if let (Some(kind), Some(id)) = (
+                    contraptions::actors::Kind::of(n),
+                    contraptions::carried_by(&event.entity.nbt),
+                ) {
+                    let facing = event
+                        .state
+                        .property(&host.block_states(), "facing")
+                        .ok()
+                        .flatten()
+                        .and_then(kinetics::geometry::Dir::parse)
+                        .unwrap_or(kinetics::geometry::Dir::Down);
+                    render::draw_carried_actor(host, &self.models, event.pos, id, kind, facing, &mut *event.draw);
+                }
+                return;
+            }
+            let mut nbt = event.entity.nbt.clone();
+            for key in [kinetics::world::SPEED, contraptions::STRUCTURE] {
+                nbt.remove(&key.into());
+            }
+            carried = nbt;
+            &carried
+        } else {
+            &event.entity.nbt
+        };
+        render::draw(host, &self.models, event.pos, event.state, nbt, &mut *event.draw);
         render_logistics::draw_filters(host, event);
         render_logistics::draw_saw_items(host, event);
         render_logistics::draw_crafter_items(host, event);
@@ -2254,6 +2304,15 @@ impl Hooks for Mod {
                 *event.cancellation_result = a;
                 return mod_api::Flow::Cancel;
             }
+            // `MinecartContraptionItem.useOn`: a picked-up cart contraption put back on a rail.
+            let answer = match &mut host {
+                HostSide::Client(h) => contraptions::cart::client_place_answer(&**h, event.click),
+                HostSide::Server(h) => contraptions::cart::place_contraption(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
         }
         if let HostSide::Client(h) = &host
             && let Some(answer) = client_use::answer(&**h, event)
@@ -2370,6 +2429,19 @@ impl Hooks for Mod {
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         contraptions::glue_view::draw(host, &mut *event.draw);
+    }
+
+    /// A wrench used on a cart carrying a contraption picks both up
+    /// (`MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`).
+    fn entity_interact(
+        &self,
+        mut host: HostSide,
+        event: &mut mod_api::EntityInteractEvent<'_>,
+    ) -> Option<InteractionResult> {
+        match &mut host {
+            HostSide::Client(h) => contraptions::cart::client_pickup_answer(&**h, event.entity, event.stack),
+            HostSide::Server(h) => contraptions::cart::pick_up(&mut **h, event.dimension, event.entity, event.stack),
+        }
     }
 
     fn right_click_empty(&self, host: &mut dyn ClientHost, _event: &mut mod_api::RightClickEmptyEvent) {

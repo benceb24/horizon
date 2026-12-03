@@ -1525,6 +1525,47 @@ pub fn draw_psi(
     }
 }
 
+/// An actor's moving parts drawn by its own block entity on the structure `id` that carries it,
+/// in its block's frame (the engine moves it with the structure): `renderInContraption` of
+/// `DrillRenderer` (the head turns at the contraption's animation speed, 700 while stalled),
+/// `DeployerRenderer` (pole and hand) and `PortableStorageInterfaceRenderer` (drawn in).
+pub fn draw_carried_actor(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    pos: [i32; 3],
+    id: u64,
+    kind: crate::contraptions::actors::Kind,
+    facing: Dir,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    use crate::contraptions::actors::{Kind, shown};
+    let shown = host
+        .client_structures()
+        .into_iter()
+        .find(|s| s.id.raw() == id)
+        .map(|info| shown(&info.data));
+    let centre = [0.5, 0.5, 0.5];
+    match kind {
+        Kind::Drill => {
+            if let Some(model) = models.get("drill_head", facing) {
+                let speed = match &shown {
+                    Some(s) if s.stalled => 700.0,
+                    Some(s) => s.anim,
+                    None => 0.0,
+                };
+                let angle = (draw.animation_time() as f32 * speed / 20.0) % 360.0;
+                draw.rotate_about(facing.normal().map(|v| v as f32), angle, centre);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+            }
+        }
+        Kind::Deployer => {
+            crate::render_logistics::draw_deployer(host, models, pos, facing, false, &Compound::new(), draw);
+        }
+        Kind::Psi => draw_psi(models, draw, facing, false, 0.0),
+        _ => {}
+    }
+}
+
 /// The actors a running controller's structure carries, drawn where the structure is now
 /// (`DrillRenderer.renderInContraption`, `HarvesterRenderer.renderInContraption`): drill heads
 /// spin at the contraption's animation speed (700 while stalled), harvester blades turn while
@@ -1562,6 +1603,11 @@ pub fn draw_actors(
     };
     let centre = [0.5, 0.5, 0.5];
     for (local, kind, facing) in shown.actors {
+        // Drills, deployers and interfaces have block entities: the engine has them draw
+        // themselves on the structure (`draw_carried_actor`).
+        if !matches!(kind, Kind::Harvester) {
+            continue;
+        }
         let w = info.to_world(local.map(|v| v as f64 + 0.5));
         draw.push();
         if let Some((a, d, pivot)) = back {
