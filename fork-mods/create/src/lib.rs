@@ -2063,6 +2063,19 @@ impl Hooks for Mod {
             .build();
         let attached = registrar.block_entity_part(&chassis, ChassisEntity);
         debug_assert!(attached.is_ok(), "the chassis part attaches once: {attached:?}");
+        let assemblers = registrar
+            .block_entity_type("cart_assembler")
+            .blocks(&["cart_assembler"])
+            .build();
+        let attached = registrar.block_entity_part(&assemblers, contraptions::cart::AssemblerEntity);
+        debug_assert!(attached.is_ok(), "the assembler part attaches once: {attached:?}");
+        let assembler = registrar.block_key(contraptions::cart::BLOCK);
+        registrar.block_part(
+            assembler,
+            contraptions::cart::AssemblerBlock {
+                kinetics: Arc::clone(&self.kinetics),
+            },
+        );
         let vaults = registrar
             .block_entity_type("item_vault")
             .blocks(&["item_vault"])
@@ -2222,6 +2235,15 @@ impl Hooks for Mod {
             if let HostSide::Server(h) = &mut host
                 && let Some(a) = processing::application::apply(&mut **h, &self.book, event.click)
             {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            // `CartAssemblerBlockItem` on a rail, a rail item on an assembler.
+            let answer = match &mut host {
+                HostSide::Client(h) => contraptions::cart::client_answer(&**h, event.click),
+                HostSide::Server(h) => contraptions::cart::place_on_rail(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
                 *event.cancellation_result = a;
                 return mod_api::Flow::Cancel;
             }
@@ -2411,6 +2433,10 @@ impl Hooks for Mod {
         }
         self.kinetics.tick(host, event.level);
         contraptions::gantry::tick_level(host, event.level);
+        {
+            let glue = GLUE.of(&*host, event.level.dimension_id());
+            contraptions::cart::tick_level(host, event.level, &glue);
+        }
         contraptions::interact::tick(host);
         contraptions::glue_view::tick(host, event.level, &GLUE);
         let level = event.level;

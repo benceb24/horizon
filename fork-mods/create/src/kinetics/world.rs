@@ -170,6 +170,7 @@ impl Kinetics {
                         | "create:brass_funnel"
                         | "create:andesite_belt_funnel"
                         | "create:brass_belt_funnel"
+                        | "create:cart_assembler"
                 )
             ) {
                 continue;

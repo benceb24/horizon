@@ -223,8 +223,16 @@ for _m in ["andesite", "brass", "copper"]:
     SHAPES[f"{_m}_table_cloth"] = fixed([[0, 0, 0, 16, 1, 16]])
 SHAPES["toolbox"] = None
 
+# `CART_ASSEMBLER` (`forHorizontalAxis`), by the assembler's two rail shapes.
+_CART = horizontal_axis([[0, 12, 0, 16, 16, 16], [-2, 0, 1, 18, 14, 15]])
+SHAPES["cart_assembler"] = table("shape", {"north_south": _CART["z"], "east_west": _CART["x"]})
+
 # Collision shapes that differ from the outline.
 COLLISION = {
+    # `CartAssemblerBlock.getCollisionShape`: none for minecarts, which run through it as a rail
+    # (Create gives players `CART_ASSEMBLER_PLAYER_COLLISION` and others a full block; the engine
+    # has one collision shape for every entity, and carts must pass).
+    "cart_assembler": table("shape", {"north_south": [], "east_west": []}),
     "basin": fixed([[0, 2, 0, 16, 5, 16], [0, 5, 0, 16, 13, 2], [0, 5, 14, 16, 13, 16], [0, 5, 2, 2, 13, 14],
                     [14, 5, 2, 16, 13, 14], [2, 0, 2, 14, 2, 14]]),
 }

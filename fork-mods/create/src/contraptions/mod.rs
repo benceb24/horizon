@@ -11,6 +11,7 @@
 
 pub mod actors;
 pub mod bearing;
+pub mod cart;
 pub mod chassis;
 pub mod clockwork;
 pub mod gantry;
