@@ -89,3 +89,74 @@ game is frozen even during a step. `gametime` in the results is the measured num
 - Rendering and client animation: rotating parts, press head and mixer whisk motion, belt texture
   scrolling, items drawn on depots and belts, goggles' overlay, particles and sounds.
 - Exact random outcomes: chance outputs (milling wheat) draw from different random sources.
+
+## Player-action parity (`player.py`)
+
+The RCON harness above builds scenes with commands and compares logic. `player.py` instead plays the same
+scripted **player input** in real Create and in Horizon, both single player, and compares the worlds step by
+step: real Create decides what is right. Results: [PLAYER_REPORT.md](PLAYER_REPORT.md).
+
+- **Java:** a NeoForge 21.1.233 client with Create 6.0.10 and `mods/horizon/src/create-player-driver` (a dev-only client mod, built by
+  `neoforge_oracle.build` against the client classpath) on its own Xvfb display. The mod listens on
+  `127.0.0.1:$CREATE_PLAYER_PORT` (default 25741) for JSON lines. Actions press the client's own key mappings
+  (use, attack, sneak, movement, drop, hotbar keys) and turn the camera, so clicks go through
+  `startUseItem`/`startAttack` as a player's do; reads run on the integrated server's thread (one tick).
+  `up` creates a flat world (seed 1) and keeps its `level.dat` (minus NeoForge's mod list) as Horizon's template.
+- **Horizon:** `horizon-ctl launch` of `target/fast/horizon-client` (needs `horizon-wasm-std.wasm` beside it)
+  with the built `create.hmod`, on the same flat world; the same actions through the control socket
+  (`look-at`, `mouse right click`, `key shift down`, `key 1 tap`), reads through `simulation blocks` and
+  commands with the server thread frozen for the read.
+
+```sh
+python3 tools/create_parity/player.py up                     # both clients (Java first: it makes the world)
+python3 tools/create_parity/player.py run                    # every non-draft scenario, both sides, then compare
+python3 tools/create_parity/player.py run bearing_start_stop_break --side horizon   # rerun Horizon only
+python3 tools/create_parity/player.py compare                # verdicts + PLAYER_REPORT.md from saved runs
+python3 tools/create_parity/player.py show NAME --side java  # one side's run: clicks that missed, probe values
+python3 tools/create_parity/player.py down
+```
+
+Each side's run is saved in `.local/create-player/runs/<side>/<name>.json`, so after a port fix only Horizon
+needs rerunning. Ports and displays: `CREATE_PLAYER_PORT`, `CREATE_PLAYER_SOCKET`,
+`CREATE_PLAYER_{JAVA,HORIZON}_DISPLAY` (default :61, :62), `CREATE_PLAYER_WORK`.
+
+### Adding a scenario
+
+Scenarios are YAML in `player_scenarios/<feature>.yaml`. Build things the way a player does: place blocks and
+click; commands only for setup (items, plain terrain such as stone pillars, grown crops).
+
+```yaml
+  - name: my_scenario
+    what: One paragraph: what the player builds and does.
+    setup: ["setblock @(-1,0,2) minecraft:stone"]   # @(dx,dy,dz) relative to the scenario's origin
+    give: [{slot: 0, item: "create:shaft", count: 8}]
+    player: low            # or high / floor / [x, y, z, yaw, pitch]
+    steps:
+      - select: 0                       # hotbar key
+      - place: [-1, 0, 2, east]         # look at that face of that block, right-click
+      - use: [0, 0, 2, north, 0.35, 0.35]   # off the face's middle (value boxes sit there)
+      - use_sneak: [0, 0, 2, up]
+      - break: [0, 0, 2, north]         # left-click (creative breaks at once); mine: {at: [...], ticks: 40}
+      - stand: high                     # step onto the stand two blocks up (clicks above eye level)
+      - walk: {dir: forward, ticks: 30} # hold a movement key; key: {key: drop, click: true, times: 4}
+      - wait: 200                       # game ticks
+      - probe: what this checks
+        blocks: [[-1, 0, 0], [3, 3, 3]] # block states in a box (true: the whole area)
+        be: [{at: [0, 0, 2], fields: [speed, contents]}]   # also kinetic, fluids, kinds, or an NBT path
+        entities: [{type: "minecraft:item", positions: false}]
+        inventory: true
+        window: 40                      # timing tolerance: sample every 5 ticks for 40 ticks
+```
+
+Every scenario gets its own place (origin `(64 * n, -60, 0)`), a cleared box, a stone ledge north of the build
+(`low`: standing on it, eye 2.62 up; `high`: a stand one more block up) and night vision. Write it, run
+`run NAME --side java`, and check `show NAME`: every click must rest on the face it aims at (a line `aim ... ->
+...` means it didn't), and the Java probes must show the effect the scenario is about (sheets made, wheel
+turning). Mark it `draft: true` with the reason until they do. Things that bit:
+
+- Reach is 5 blocks in creative; a face is hit only from its outer side; anything in between takes the click.
+- Create orients most blocks from the look direction (a motor faces away from the player unless placed against
+  a shaft it can drive; chain drives take their axis from the look); look steeply down (`high`) to face up.
+- Value boxes (bearing movement mode, motor speed) sit in the middle of side faces and take a click there.
+- Water falling into a waterloggable wheel doesn't turn it: pour it so it falls past the wheel's side.
+- Drop, hotbar and other press-once keys need `click: true` (a held key does nothing for them).

@@ -1,0 +1,95 @@
+feature: kinetics
+scenarios:
+  - name: water_wheel_small
+    what: >
+      A water wheel placed on the floor (facing north), a bucket of water poured against the north face of a
+      stone ledge east of it, so the water falls past the wheel's east side; then a shaft placed on the
+      wheel's north face.
+    setup: ["fill @(1,0,3) @(1,1,3) minecraft:stone"]
+    give:
+      - {slot: 0, item: "create:water_wheel", count: 4}
+      - {slot: 2, item: "minecraft:water_bucket", count: 1}
+      - {slot: 3, item: "create:shaft", count: 16}
+    steps:
+      - select: 0
+      - place: [0, -1, 2, up]
+      - select: 2
+      - use: [1, 1, 3, north]
+      - wait: 40
+      - probe: turning
+        blocks: [[-1, 0, 0], [2, 2, 4]]
+        be: [{at: [0, 0, 2], fields: [speed]}]
+        window: 20
+      - select: 3
+      - place: [0, 0, 2, north]
+      - wait: 10
+      - probe: shaft on the wheel
+        blocks: [[-1, 0, 0], [2, 2, 4]]
+        be: [{at: [0, 0, 2], fields: [speed]}, {at: [0, 0, 1], fields: [speed]}]
+
+  - name: water_wheel_large
+    what: >
+      A large water wheel placed against the north face of a stone pillar (its middle one up, axis z), water
+      poured against the west face of a pillar east of its rim, so it falls past the rim.
+    setup:
+      - "fill @(2,0,2) @(2,1,2) minecraft:stone"
+      - "fill @(5,0,1) @(5,2,1) minecraft:stone"
+    give:
+      - {slot: 0, item: "create:large_water_wheel", count: 4}
+      - {slot: 2, item: "minecraft:water_bucket", count: 1}
+    steps:
+      - select: 0
+      - place: [2, 1, 2, north]
+      - select: 2
+      - use: [5, 2, 1, west]
+      - wait: 60
+      - probe: turning
+        blocks: [[0, 0, 0], [5, 4, 3]]
+        be: [{at: [2, 1, 1], fields: [speed]}]
+        window: 20
+
+  - name: chain_drive_line
+    what: >
+      Standing on the floor east of the build looking west, three encased chain drives placed in a row east of a
+      creative motor (placed against a stone block), then a shaft on top of the middle drive.
+    setup: ["setblock @(-2,0,2) minecraft:stone"]
+    give:
+      - {slot: 0, item: "create:creative_motor", count: 4}
+      - {slot: 1, item: "create:encased_chain_drive", count: 8}
+      - {slot: 2, item: "create:shaft", count: 8}
+    steps:
+      - stand: [3.5, 0, 2.5, 90, 20]
+      - select: 0
+      - place: [-2, 0, 2, east]
+      - select: 1
+      - place: [-1, 0, 2, east]
+      - place: [0, 0, 2, east]
+      - place: [1, 0, 2, east]
+      - select: 2
+      - place: [1, 0, 2, up]
+      - wait: 10
+      - probe: running
+        blocks: [[-2, 0, 1], [3, 2, 3]]
+        be: [{at: [-1, 0, 2], fields: [speed]}, {at: [0, 0, 2], fields: [speed]}, {at: [1, 0, 2], fields: [speed]},
+             {at: [2, 0, 2], fields: [speed]}, {at: [1, 1, 2], fields: [speed]}]
+
+  - name: speed_controller_large_cog
+    what: >
+      A rotation speed controller placed against a stone block, a creative motor placed on its east side, a
+      large cogwheel placed on top of the controller.
+    setup: ["setblock @(-1,0,2) minecraft:stone"]
+    give:
+      - {slot: 0, item: "create:creative_motor", count: 4}
+      - {slot: 2, item: "create:rotation_speed_controller", count: 2}
+      - {slot: 3, item: "create:large_cogwheel", count: 4}
+    steps:
+      - select: 2
+      - place: [-1, 0, 2, east]
+      - select: 0
+      - place: [0, 0, 2, east]
+      - select: 3
+      - place: [0, 0, 2, up]
+      - wait: 10
+      - probe: running
+        blocks: [[-1, 0, 1], [2, 2, 3]]
+        be: [{at: [0, 0, 2], fields: [speed]}, {at: [1, 0, 2], fields: [speed]}, {at: [0, 1, 2], fields: [speed]}]

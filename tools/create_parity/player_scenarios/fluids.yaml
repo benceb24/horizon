@@ -1,0 +1,34 @@
+feature: fluids
+scenarios:
+  - name: pump_tank
+    draft: true  # out of reach / hidden faces in Java: needs a new layout
+    what: >
+      A water source poured into a stone pocket by the ledge, a fluid pipe, a mechanical pump and a fluid tank
+      placed in a line south of it (looking south), a creative motor on the pump's east side.
+    setup: ["setblock @(-1,0,0) minecraft:stone", "setblock @(1,0,0) minecraft:stone"]
+    give:
+      - {slot: 0, item: "create:fluid_pipe", count: 8}
+      - {slot: 1, item: "create:mechanical_pump", count: 2}
+      - {slot: 2, item: "create:fluid_tank", count: 2}
+      - {slot: 3, item: "create:creative_motor", count: 2}
+      - {slot: 4, item: "minecraft:water_bucket", count: 1}
+    steps:
+      - select: 0
+      - place: [0, -1, 1, up]
+      - select: 1
+      - place: [0, -1, 2, up]
+      - select: 2
+      - place: [0, -1, 3, up]
+      - select: 3
+      - place: [0, 0, 2, east]
+      - probe: built
+        blocks: [[-1, 0, 0], [1, 1, 3]]
+        be: [{at: [0, 0, 2], fields: [speed]}]
+        shot: false
+      - select: 4
+      - use: [0, -1, 0, up]
+      - wait: 200
+      - probe: pumped
+        blocks: [[-1, 0, 0], [1, 1, 3]]
+        be: [{at: [0, 0, 3], fields: [fluids]}]
+        window: 60

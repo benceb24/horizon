@@ -1,0 +1,42 @@
+feature: processing
+scenarios:
+  - name: depot_press_sheets
+    what: >
+      A depot placed on the floor, 16 iron ingots right-clicked onto it, a stone pillar beside it, a press
+      placed against the pillar two above the depot, a creative motor placed against the press. After 10 s
+      the sheets are taken back with an empty hand.
+    give:
+      - {slot: 0, item: "create:depot", count: 4}
+      - {slot: 1, item: "create:mechanical_press", count: 4}
+      - {slot: 2, item: "create:creative_motor", count: 4}
+      - {slot: 3, item: "minecraft:iron_ingot", count: 16}
+      - {slot: 4, item: "minecraft:stone", count: 64}
+    steps:
+      - select: 0
+      - place: [0, -1, 1, up]
+      - select: 3
+      - use: [0, 0, 1, up]
+      - probe: ingots on the depot
+        be: [{at: [0, 0, 1], fields: [contents]}]
+        inventory: true
+      - select: 4
+      - place: [-1, -1, 1, up]
+      - place: [-1, 0, 1, up]
+      - stand: high
+      - place: [-1, 1, 1, up]
+      - select: 1
+      - place: [-1, 2, 1, east]
+      - select: 2
+      - place: [0, 2, 1, east]
+      - probe: built
+        blocks: true
+        be: [{at: [0, 2, 1], fields: [speed]}]
+      - wait: 200
+      - probe: pressed
+        be: [{at: [0, 0, 1], fields: [contents]}, {at: [0, 2, 1], fields: [speed]}]
+        window: 40
+      - select: 8
+      - use: [0, 0, 1, up]
+      - probe: taken back
+        be: [{at: [0, 0, 1], fields: [contents]}]
+        inventory: true
