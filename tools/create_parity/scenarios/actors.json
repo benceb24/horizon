@@ -845,7 +845,7 @@
   },
   {
    "name": "bearing_drill",
-   "what": "A bearing turns a drill (stuck on with slime) through four stones: it stops at each until the drill breaks it.",
+   "what": "A bearing turns a drill (stuck on with slime) through four stones: it stops at each until the drill breaks it. Its motor is taken away at the end so the contraption is put down before the next scene.",
    "setup": [
     "setblock @(0,-1,0) create:creative_motor[facing=up]",
     "setblock @(0,0,0) create:mechanical_bearing[facing=up]",
@@ -1344,6 +1344,14 @@
       "minecraft:stone",
       "minecraft:air"
      ]
+    },
+    {
+     "cmd": "setblock @(0,-1,0) minecraft:stone",
+     "cleanup": true
+    },
+    {
+     "tick": 5,
+     "cleanup": true
     }
    ]
   },

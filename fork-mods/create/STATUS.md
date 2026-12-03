@@ -7,7 +7,7 @@ Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block
 states, block entity data and items; its visual pass puts a Java client and a Horizon client side by
-side. Latest functional run: 153 of 154 compared scenarios match (`mixing_timing` is within one 4-tick
+side. Latest functional run: 164 of 165 compared scenarios match (`mixing_timing` is within one 4-tick
 sample), the sloped belt, belt funnel, tunnel, spout-over-belt, piston, bearing and rope pulley
 scenarios included. Player actions (wrench, crank, placement, sneaking) were checked in an offscreen game through
 `horizon-ctl` (hold `shift` with `key shift down`: `interact --sneak` clicks before the server hears the

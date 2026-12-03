@@ -1939,7 +1939,7 @@
   },
   {
    "name": "piston_never_place",
-   "what": "The same piston set to never place (movement mode): it keeps the blocks moved when it reaches the end.",
+   "what": "The same piston set to never place (movement mode): it keeps the blocks moved when it reaches the end. Its mode is set back and its motor taken away at the end, so no held blocks stay in the air for the next scene (Horizon's structures aren't entities the clear removes).",
    "setup": [
     "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
     "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
@@ -2069,6 +2069,22 @@
       "create:piston_extension_pole",
       "minecraft:air"
      ]
+    },
+    {
+     "cmd": "data merge block @(2,0,0) {ScrollValue:0}",
+     "cleanup": true
+    },
+    {
+     "tick": 2,
+     "cleanup": true
+    },
+    {
+     "cmd": "setblock @(2,0,2) minecraft:air",
+     "cleanup": true
+    },
+    {
+     "tick": 5,
+     "cleanup": true
     }
    ]
   },
@@ -2149,6 +2165,35 @@
       "minecraft:oak_planks",
       "minecraft:air"
      ]
+    },
+    {
+     "cmd": "data merge block @(0,0,0) {ScrollValue:0}",
+     "cleanup": true
+    },
+    {
+     "cmd": "setblock @(0,-1,0) create:creative_motor[facing=up]",
+     "cleanup": true
+    },
+    {
+     "tick": 3,
+     "cleanup": true
+    },
+    {
+     "cmd": "setblock @(0,-1,0) minecraft:stone",
+     "cleanup": true
+    },
+    {
+     "tick": 5,
+     "cleanup": true
+    },
+    {
+     "probe": "put down after cleanup",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Running"
     }
    ]
   }
