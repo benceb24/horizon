@@ -15,6 +15,7 @@ use mod_api::{
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
+pub mod client_use;
 pub mod contraptions;
 pub mod fluids;
 pub mod kinetics;
@@ -180,6 +181,10 @@ impl BlockEntityPart for TankEntity {
 
 /// Belt start parts removed with what lay on the belt: dropped once the level has ticked.
 /// Stacks held by removed arms and deployers, to drop where they stood.
+/// Water wheels whose neighbours changed: `WaterWheelBlock.updateShape` schedules a tick that
+/// rescores their flow (`determineAndApplyFlowScore`) besides the lazy tick every 60.
+static WHEEL_RESCORE: std::sync::Mutex<Vec<(String, [i32; 3])>> = std::sync::Mutex::new(Vec::new());
+
 static REMOVED_STACKS: std::sync::Mutex<Vec<([i32; 3], Compound)>> =
     std::sync::Mutex::new(Vec::new());
 
@@ -513,6 +518,7 @@ impl BlockPart for CreateBlock {
             self.path,
             "clutch"
                 | "gearshift"
+                | "adjustable_chain_gearshift"
                 | "andesite_funnel"
                 | "brass_funnel"
                 | "andesite_belt_funnel"
@@ -582,6 +588,8 @@ impl BlockPart for CreateBlock {
             self.path,
             "clutch"
                 | "gearshift"
+                | "encased_chain_drive"
+                | "adjustable_chain_gearshift"
                 | "andesite_funnel"
                 | "brass_funnel"
                 | "andesite_belt_funnel"
@@ -591,6 +599,12 @@ impl BlockPart for CreateBlock {
                 event.dimension.key().id(),
                 [event.pos.x, event.pos.y, event.pos.z],
             );
+        }
+        if matches!(self.path, "water_wheel" | "large_water_wheel") {
+            WHEEL_RESCORE.lock().unwrap().push((
+                event.dimension.key().id().to_owned(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            ));
         }
         // `ArmBlock`/`DeployerBlock.neighborChanged`: `redstoneUpdate` on the next tick.
         if matches!(self.path, "mechanical_arm" | "deployer") {
@@ -1102,7 +1116,13 @@ impl BlockEntityPart for KineticEntity {
                 // `lazyTick` every 60 ticks, spread over positions.
                 let time = level.game_time(&*host).unwrap_or(0);
                 let spread = (pos[0] * 31 + pos[1] * 17 + pos[2] * 7).rem_euclid(60) as i64;
-                if (time + spread) % 60 != 0 {
+                let forced = {
+                    let mut pending = WHEEL_RESCORE.lock().unwrap();
+                    let before = pending.len();
+                    pending.retain(|(d, p)| !(*p == pos && d == level.dimension_id()));
+                    pending.len() != before
+                };
+                if !forced && (time + spread) % 60 != 0 {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
                 }
@@ -1182,6 +1202,11 @@ impl BlockEntityPart for KineticEntity {
             logistics::deployer::STATE,
             logistics::deployer::TIMER,
             logistics::deployer::MODE,
+            logistics::deployer::REACH,
+            contraptions::bearing::ANGLE,
+            contraptions::bearing::SAILS,
+            contraptions::piston::OFFSET,
+            contraptions::piston::LENGTH,
             logistics::filter::FILTER,
             logistics::filter::AMOUNT,
             logistics::filter::UP_TO,
@@ -1667,6 +1692,21 @@ impl Hooks for Mod {
             }
         };
         logistics::value_settings::right_click(host, event)
+    }
+
+    /// Create's client-side answers to clicks on its blocks (`client_use`).
+    fn use_item_on_block(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::UseItemOnBlockEvent<'_>,
+    ) -> mod_api::Flow {
+        if let HostSide::Client(h) = host
+            && let Some(answer) = client_use::answer(&*h, event)
+        {
+            *event.cancellation_result = answer;
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {
