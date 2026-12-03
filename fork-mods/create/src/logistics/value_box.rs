@@ -14,6 +14,7 @@
 //! | brass tunnel | a filter per open side; the mode on top | `BrassTunnelFilterSlot`, `BrassTunnelModeSlot` |
 //! | mechanical arm | selection mode | `SelectionModeValueBox` |
 //! | creative motor | speed | `MotorValueBox` |
+//! | rotation speed controller | target speed | `ControllerValueBoxTransform` |
 
 use mod_api::{Compound, Host, ItemStack, LevelRef, Tag};
 
@@ -105,7 +106,7 @@ fn bool_prop(host: &dyn Host, level: LevelRef, pos: [i32; 3], key: &str) -> bool
 }
 
 /// A slot: where it sits for the clicked face (None when the face has none).
-type Offset = Option<[f64; 3]>;
+pub type Offset = Option<[f64; 3]>;
 
 fn smart_pipe_slot(
     host: &dyn Host,
@@ -156,7 +157,14 @@ fn funnel_slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: 
 }
 
 /// The slot of behaviour `kind` on `side`, or None where the face has none.
-fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, side: Dir) -> Offset {
+pub fn slot(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    id: &str,
+    which: u8,
+    side: Dir,
+) -> Offset {
     let path = id.strip_prefix("create:")?;
     match (path, which) {
         ("brass_funnel" | "brass_belt_funnel", 0) => funnel_slot(host, level, pos, id, side),
@@ -239,6 +247,12 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, si
         // `CenteredSideValueBoxTransform`: the middle of every face.
         ("linear_chassis" | "secondary_linear_chassis" | "radial_chassis", 0) => {
             Some(sided(voxel(8.0, 8.0, 15.5), side))
+        }
+        // `ControllerValueBoxTransform`: the horizontal sides off its axis.
+        ("rotation_speed_controller", 0) => {
+            let axis = prop(host, level, pos, "axis").and_then(|a| Axis::parse(&a))?;
+            (side.axis() != Axis::Y && side.axis() != axis)
+                .then(|| sided(voxel(8.0, 11.0, 15.5), side))
         }
         ("creative_motor", 0) => {
             let facing = dir_prop(host, level, pos, "facing")?;
@@ -362,7 +376,7 @@ pub fn kinds(id: &str) -> &'static [Kind] {
         | "create:deployer" | "create:mechanical_saw" | "create:smart_fluid_pipe" => &[Kind::Filter],
         "create:brass_tunnel" => &[Kind::SidedFilter, Kind::Option(6)],
         "create:mechanical_arm" => &[Kind::Option(3)],
-        "create:creative_motor" => &[Kind::Speed],
+        "create:creative_motor" | "create:rotation_speed_controller" => &[Kind::Speed],
         "create:mechanical_piston"
         | "create:sticky_mechanical_piston"
         | "create:mechanical_bearing"
@@ -595,7 +609,11 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
             icons: [0.0, 0.0],
         },
         Kind::Speed => Board {
-            title: "create.kinetics.creative_motor.rotation_speed",
+            title: if id == "create:rotation_speed_controller" {
+                "create.kinetics.speed_controller.rotation_speed"
+            } else {
+                "create.kinetics.creative_motor.rotation_speed"
+            },
             rows: vec!["\u{27f3}".into(), "\u{27f2}".into()],
             max: 256,
             milestone: 32,

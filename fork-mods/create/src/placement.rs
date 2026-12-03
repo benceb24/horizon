@@ -85,6 +85,9 @@ pub enum Rule {
     SteamEngine,
     HosePulley,
     SmartPipe,
+    /// `SpeedControllerBlock`: across a horizontal large cogwheel above it, else as a
+    /// `HorizontalAxisKineticBlock`.
+    SpeedController,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -133,6 +136,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         }
         "gantry_carriage" => Rule::DirectionalAxis,
         "rope_pulley" => Rule::HorizontalAxisKinetic,
+        "rotation_speed_controller" => Rule::SpeedController,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         _ => Rule::Generic(declared?),
@@ -445,7 +449,14 @@ pub fn place(
             };
             set.push(("facing", facing.name()));
         }
-        Rule::HorizontalAxisKinetic => {
+        Rule::SpeedController
+            if desc_at(level, add(pos, Dir::Up.normal()))
+                .is_some_and(|d| d.is_large_cog() && d.axis != Axis::Y) =>
+        {
+            let cog = desc_at(level, add(pos, Dir::Up.normal()))?.axis;
+            set.push(("axis", if cog == Axis::X { "z" } else { "x" }));
+        }
+        Rule::HorizontalAxisKinetic | Rule::SpeedController => {
             let axis = match preferred_of(&shaft_sides(level, pos, true)) {
                 Some(side) => side.axis(),
                 // `getHorizontalDirection().getClockWise()`: across the look.

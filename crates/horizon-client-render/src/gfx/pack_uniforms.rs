@@ -454,6 +454,9 @@ pub struct FrameUniforms {
     pub shadow: Shadow,
     /// The pack's smoothing half-lives in ticks (`horizon_shaders::HALF_LIVES`).
     pub half_lives: [Option<f32>; 4],
+    /// This frame's sub-pixel offset in clip space (FSR 3.1 under the pack, `jittered`),
+    /// zero without one.
+    pub jitter: [f32; 2],
 }
 
 impl Default for FrameUniforms {
@@ -473,8 +476,22 @@ impl Default for FrameUniforms {
             center_depth: None,
             shadow: Shadow::default(),
             half_lives: [None; 4],
+            jitter: [0.0; 2],
         }
     }
+}
+
+/// `projection` and its `inverse` offset by `jitter` in clip space (x and y move by `jitter`
+/// times w), as Horizon's own upscaler offsets the world's projection: GL's clip x and y point
+/// the same way on the screen as wgpu's, so the pack's picture and the engine's world agree.
+/// Without a jitter both stay as they are, to the last bit.
+pub(super) fn jittered(projection: Mat4, inverse: Mat4, jitter: [f32; 2]) -> (Mat4, Mat4) {
+    if jitter == [0.0; 2] {
+        return (projection, inverse);
+    }
+    let offset = Mat4::from_translation(Vec3::new(jitter[0], jitter[1], 0.0));
+    let back = Mat4::from_translation(Vec3::new(-jitter[0], -jitter[1], 0.0));
+    (offset * projection, inverse * back)
 }
 
 /// `(0, 100, 0)` on the frame the sky draws a body on: Y -90°, then X by its angle in degrees;
@@ -623,8 +640,11 @@ pub fn shadow_model_view(frame: &Frame, shadow: &Shadow) -> (Mat4, Mat4) {
 /// and JOML's general `invert()` of that, in floats. glam's perspective differs in the last
 /// bits.
 pub fn pack_projection(fov_degrees: f32, aspect: f32, far: f32) -> (Mat4, Mat4) {
-    perspective_projection(fov_degrees, aspect, 0.05, far)
+    perspective_projection(fov_degrees, aspect, PACK_NEAR, far)
 }
+
+/// `gbufferProjection`'s near plane, in blocks.
+pub(super) const PACK_NEAR: f32 = 0.05;
 
 /// Far terrain's near and far planes (`dhNearPlane`, `dhFarPlane`): the frame's far plane, which
 /// already reaches past the far terrain (`crate::camera::depth_far` of the terrain distance),
@@ -835,6 +855,7 @@ impl FrameUniforms {
             atlas: self.atlas,
             shadow: std::mem::take(&mut self.shadow),
             half_lives: self.half_lives,
+            jitter: self.jitter,
             ..Self::default()
         };
     }
@@ -868,8 +889,15 @@ impl FrameUniforms {
             let view = frame.bob * frame.spin * rotation;
             (view, view.inverse())
         };
-        let (projection, projection_inverse) =
-            pack_projection(frame.fov_degrees, aspect, frame.depth_far);
+        // FSR 3.1's sub-pixel offset in the projection the pack draws the world with: its
+        // inverse and next frame's previous projection are the offset ones, as the pack drew.
+        // Far terrain's `dhProjection` keeps none: Complementary Reimagined's far terrain
+        // vanished under an offset one (cause not found yet), so far tiles are upscaled
+        // without the offset's extra detail.
+        let (projection, projection_inverse) = {
+            let (p, i) = pack_projection(frame.fov_degrees, aspect, frame.depth_far);
+            jittered(p, i, self.jitter)
+        };
         let [dh_near, dh_far] = distant_planes(frame);
         let (dh_projection, dh_projection_inverse) =
             perspective_projection(frame.fov_degrees, aspect, dh_near, dh_far);
@@ -1928,6 +1956,46 @@ pub(super) mod initial_history_tests {
             assert_eq!(bits(&u, "shadowModelView"), view, "{sun:x}");
             assert_eq!(bits(&u, "shadowModelViewInverse"), inverse, "{sun:x}");
         }
+    }
+
+    /// FSR 3.1's offset under a pack (`jitter`, clip space) moves what `gbufferProjection`
+    /// draws by that much of the screen, keeps its depth, leaves the inverse undoing it, and is
+    /// the previous projection the next frame reads; `dhProjection` keeps none; without one
+    /// the matrices are as before, to the bit.
+    #[test]
+    fn a_jitter_offsets_the_pack_s_projections_and_their_inverses() {
+        let hud = HudBatch::scratch([800, 450]);
+        let f = frame(&hud);
+        let mut plain = FrameUniforms::default();
+        plain.update(&f, &PackInputs::default(), [800, 450]);
+        let mut u = FrameUniforms::default();
+        u.jitter = [0.25 / 800.0, -0.5 / 450.0];
+        u.update(&f, &PackInputs::default(), [800, 450]);
+        let point = Vec4::new(3.0, -2.0, -40.0, 1.0);
+        assert_eq!(float(&u, "dhProjection"), float(&plain, "dhProjection"));
+        for (name, inverse) in [("gbufferProjection", "gbufferProjectionInverse")] {
+            let p = Mat4::from_cols_array(&float(&u, name));
+            let base = Mat4::from_cols_array(&float(&plain, name));
+            let (a, b) = (p * point, base * point);
+            let moved = [a.x / a.w - b.x / b.w, a.y / a.w - b.y / b.w];
+            assert!((moved[0] - u.jitter[0]).abs() < 1e-6, "{name} {moved:?}");
+            assert!((moved[1] - u.jitter[1]).abs() < 1e-6, "{name} {moved:?}");
+            assert!((a.z / a.w - b.z / b.w).abs() < 1e-6, "{name} depth");
+            let round = Mat4::from_cols_array(&float(&u, inverse)) * p;
+            assert!(round.abs_diff_eq(Mat4::IDENTITY, 1e-4), "{name} {round}");
+        }
+        let jittered = float(&u, "gbufferProjection");
+        u.jitter = [0.0; 2];
+        u.update(&f, &PackInputs::default(), [800, 450]);
+        assert_eq!(float(&u, "gbufferPreviousProjection"), jittered);
+        assert_eq!(
+            float(&u, "gbufferProjection"),
+            float(&plain, "gbufferProjection")
+        );
+        assert_eq!(
+            float(&u, "gbufferProjectionInverse"),
+            float(&plain, "gbufferProjectionInverse")
+        );
     }
 
     /// Far terrain's projection puts `dhNearPlane` and `dhFarPlane` at the clip volume's near

@@ -39,8 +39,16 @@ impl TagCheck for HostTags<'_> {
 pub struct Rng(u64);
 
 impl Rng {
+    /// The seed goes through SplitMix64's finalizer first: the callers' seeds (positions, game
+    /// times, a counter) differ in a few low bits, and xorshift's first draws from such seeds all
+    /// came out near 0.86 (every sequenced assembly rolled a scrap result).
     pub fn new(seed: u64) -> Rng {
-        Rng(seed ^ 0x9E37_79B9_7F4A_7C15)
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        // xorshift never leaves 0.
+        Rng(if z == 0 { 0x9E37_79B9_7F4A_7C15 } else { z })
     }
 
     pub fn next_f32(&mut self) -> f32 {
@@ -149,4 +157,21 @@ pub fn read_display(host: &dyn Host, nbt: &Compound) -> Vec<Option<ItemStack>> {
             stack_of(host, &id.to_string_lossy(), count)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rng;
+
+    #[test]
+    fn first_draws_from_nearby_seeds_spread_over_the_range() {
+        // Seeds as `assembly::step_for` makes them: a counter stepping by 0x9E37.
+        let draws: Vec<f32> = (0..1000u64)
+            .map(|k| Rng::new(1 + k * 0x9E37).next_f32())
+            .collect();
+        let below = draws.iter().filter(|d| **d < 120.0 / 148.0).count();
+        // Create's precision mechanism comes out 120 times in 148: about 811 in 1000.
+        assert!((750..870).contains(&below), "{below} of 1000 under 120/148");
+        assert!(draws.iter().all(|d| (0.0..1.0).contains(d)));
+    }
 }

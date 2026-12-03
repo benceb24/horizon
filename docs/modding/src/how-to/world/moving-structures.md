@@ -118,11 +118,16 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
 - `set_structure_data(id, data)` replaces the mod's data; clients get it with the structure.
 - `set_structure_block_entity(id, pos, nbt)` replaces the block entity data of the carried block at
   local `pos`: what a moving inventory holds (a drill filling a carried chest). It goes back into the
-  level with the block on disassembly; clients aren't sent it.
+  level with the block on disassembly. Clients are sent the data without its `Items` (the form
+  again when that part changes), to draw it from.
 - `set_structure_vehicle(id, Some(entity))` seats the structure on an entity, as Create's
   contraption entity rides a minecart: the vehicle counts as ridden (a minecart slows as a ridden
   one and takes no other rider). The structure doesn't follow it by itself: the mod sets its pose
   each tick. The seat isn't saved; seat it again after a load.
+- `remove_structure(id)` takes a structure away without putting its blocks back and returns them
+  (`CarriedBlock`s, as `structure_blocks` lists them); `restore_structure(level, &assembly, &blocks)`
+  makes one from such blocks, positioned about `assembly.anchor`, without touching the level. Create
+  keeps a picked-up minecart contraption in an item this way.
 - On a client, `host.client_structures()` lists the structures the client was sent with their pose
   this tick and the server's mod data: what a client mod draws extra parts on.
 
@@ -152,8 +157,17 @@ the blocks vanish on assembly and come back on disassembly.
 
 The client meshes a structure's blocks once from their baked models, leaving out faces between two of
 its solid blocks, and moves the mesh to the pose between the last tick's and this tick's each frame.
-Each block is lit by the level's light where it is now. Block entities are drawn by their block model
-only (a chest's block entity renderer, a sign's text and mod block entity renderers are not drawn yet).
+Each block is lit by the level's light where it is now.
+
+Carried block entities are drawn with the structure, as Create's contraption renderer draws its
+`renderedBlockEntities`: vanilla block-entity models (a chest with its lid shut, a sign's text) are
+meshed with the blocks (banner patterns and player heads' skins not yet), and a mod's block entity is drawn by its mod's
+`block_entity_submit` each frame in its block's own frame, then moved with the structure. The mod
+gets the carried data with `HorizonCarriedBy` (a long, the structure's id) added, and `event.pos`
+is where the block was when the structure was put together: a renderer that sees the key draws
+the block as it looks carried (Create stops its kinetic parts and draws its actors' moving parts
+the way `renderInContraption` does). What a renderer keeps (`keep()`) with nothing turning is drawn
+again without asking it until the structure is sent again.
 
 ## Limits and what is not there yet
 

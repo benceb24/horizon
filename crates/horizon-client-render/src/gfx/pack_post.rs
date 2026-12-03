@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec3, Mat4};
 use horizon_shaders::{BUFFERS, Format, Group, Kind, Post, SHADOW_COLORS};
 use smallvec::SmallVec;
 
@@ -554,6 +554,9 @@ struct Pass {
     groups: HashMap<u64, wgpu::BindGroup>,
     /// The same for End portal draws, with `end_portal.png` bound as the atlas.
     portal_groups: HashMap<u64, wgpu::BindGroup>,
+    /// The same for block entities' baked block models (`Draw::terrain`), with the block atlas
+    /// bound as the atlas.
+    terrain_groups: HashMap<u64, wgpu::BindGroup>,
     /// (binding, target) of each image: for a buffer, the side its sampler reads.
     images: Vec<(u32, Image)>,
     /// Binds the pack's storage buffers in set 4.
@@ -583,6 +586,7 @@ impl Pass {
         self.block.clone_from(&self.initial_block);
         self.groups.clear();
         self.portal_groups.clear();
+        self.terrain_groups.clear();
         for compute in &mut self.compute {
             compute.reset_history();
         }
@@ -2336,6 +2340,7 @@ fn build_pass(
         ids: geometry.is_some_and(|g| g.ids.is_some()),
         groups: HashMap::new(),
         portal_groups: HashMap::new(),
+        terrain_groups: HashMap::new(),
         copies: (image_buffers(&images)
             | if p.group == Group::Translucent {
                 written
@@ -2497,6 +2502,7 @@ fn build_compute(
         ids: false,
         groups: HashMap::new(),
         portal_groups: HashMap::new(),
+        terrain_groups: HashMap::new(),
         buffers: !interface.buffers.is_empty(),
         images,
         compute: Vec::new(),
@@ -3070,6 +3076,15 @@ impl PackPost {
         });
         let entities = entity_vertices
             .filter(|_| (entity_passes.iter().chain(&shadow_entities)).any(Option::is_some))
+            .map(|mut geometry| {
+                // Block entities' baked block models (`terrain_model`) sample the block atlas.
+                geometry.block_sprites = world
+                    .atlas
+                    .as_ref()
+                    .filter(|_| !world.sprite_rects.is_empty())
+                    .map(|a| (world.sprite_rects.to_vec(), a.1));
+                geometry
+            })
             .map(|geometry| Entities {
                 geometry,
                 passes: entity_passes,
@@ -4451,6 +4466,14 @@ impl PackPost {
                     .iter()
                     .any(|d| d.pack && d.program == program && d.portal),
             );
+            let terrain_group = self.terrain_group(
+                device,
+                queue,
+                encoder,
+                pass,
+                size,
+                (geometry.draws.iter()).any(|d| d.pack && d.program == program && d.terrain),
+            );
             {
                 let mut rp = self.begin(encoder, pass);
                 rp.set_pipeline(pass.render());
@@ -4463,13 +4486,12 @@ impl PackPost {
                 rp.set_bind_group(1, &geometry.table_group, &[]);
                 rp.set_vertex_buffer(0, geometry.vertices());
                 rp.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
-                let mut on_portal = false;
+                let mut bound = &group;
                 for d in draws {
-                    if let Some(portal) = &portal_group
-                        && d.portal != on_portal
-                    {
-                        rp.set_bind_group(0, if d.portal { portal } else { &group }, &[]);
-                        on_portal = d.portal;
+                    let want = entity_group(d, &group, &portal_group, &terrain_group);
+                    if !std::ptr::eq(want, bound) {
+                        rp.set_bind_group(0, want, &[]);
+                        bound = want;
                     }
                     if pass.draw {
                         rp.set_bind_group(2, &geometry.group, &[geometry.offset(d.slot)]);
@@ -4477,7 +4499,7 @@ impl PackPost {
                     rp.draw_indexed(0..d.quads * 6, d.base as i32, 0..1);
                 }
                 if !glows.is_empty() {
-                    if on_portal {
+                    if !std::ptr::eq(bound, &group) {
                         rp.set_bind_group(0, &group, &[]);
                     }
                     let glow = pass.no_depth_write.as_ref().and_then(|p| p.get());
@@ -4565,6 +4587,31 @@ impl PackPost {
         Some(group)
     }
 
+    /// Block entities' baked block models (`Draw::terrain`) bind the block atlas as the atlas,
+    /// and no normal or specular maps (the shared atlas's paged maps don't cover the block
+    /// atlas). `None` when no such draw is in this pass.
+    fn terrain_group(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        pass: &mut Pass,
+        size: [u32; 2],
+        wanted: bool,
+    ) -> Option<wgpu::BindGroup> {
+        let atlas = self.atlas.clone().filter(|_| wanted)?;
+        let saved = (
+            pass.atlas.replace(atlas),
+            std::mem::replace(&mut pass.paged, false),
+            std::mem::replace(&mut pass.material_maps, false),
+        );
+        let groups = std::mem::replace(&mut pass.groups, std::mem::take(&mut pass.terrain_groups));
+        let group = self.bind(device, queue, encoder, pass, size);
+        pass.terrain_groups = std::mem::replace(&mut pass.groups, groups);
+        (pass.atlas, pass.paged, pass.material_maps) = saved;
+        Some(group)
+    }
+
     /// Entities and block entities into the shadow map, each run with the per-draw uniforms
     /// of its gbuffers draw (2.4): opaque, so before the `shadowtex1` copy.
     fn draw_shadow_entities(
@@ -4601,7 +4648,19 @@ impl PackPost {
                         && d.portal
                 }),
             );
-            let mut on_portal = false;
+            let terrain_group = self.terrain_group(
+                device,
+                queue,
+                encoder,
+                pass,
+                size,
+                (geometry.draws.iter()).any(|d| {
+                    d.shadow
+                        && super::pack_entities::shadow_program(d.program) == program
+                        && d.terrain
+                }),
+            );
+            let mut bound = &group;
             let mut rp = self.begin(encoder, pass);
             rp.set_pipeline(pass.render());
             rp.set_bind_group(0, &group, &[]);
@@ -4614,11 +4673,10 @@ impl PackPost {
             rp.set_vertex_buffer(0, geometry.vertices());
             rp.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
             for d in draws {
-                if let Some(portal) = &portal_group
-                    && d.portal != on_portal
-                {
-                    rp.set_bind_group(0, if d.portal { portal } else { &group }, &[]);
-                    on_portal = d.portal;
+                let want = entity_group(d, &group, &portal_group, &terrain_group);
+                if !std::ptr::eq(want, bound) {
+                    rp.set_bind_group(0, want, &[]);
+                    bound = want;
                 }
                 if pass.draw {
                     rp.set_bind_group(2, &geometry.group, &[geometry.offset(d.slot)]);
@@ -4801,6 +4859,9 @@ impl PackPost {
             size[0] as f32 / size[1].max(1) as f32,
             frame.depth_far,
         ) * unspin;
+        // FSR 3.1's offset reaches the hand as it does the world (`set_jitter`).
+        let (projection, _) =
+            pack_uniforms::jittered(projection, Mat4::IDENTITY, self.uniforms.jitter);
         geometry.prepare(device, queue, frame.hand, frame.hand_items, projection);
         if geometry.quads > 0 {
             let group = self.bind(device, queue, encoder, &mut pass, size);
@@ -4849,6 +4910,19 @@ impl PackPost {
     /// included), in GL's rows and window depth, at the render size; `None` before one.
     pub fn depth(&self) -> Option<&wgpu::TextureView> {
         self.targets.as_ref().map(|t| &t.depth)
+    }
+
+    /// Far terrain's depth (`dhDepthTex0`) as the frame left it, where the pack draws far
+    /// terrain: 1 where no far tile is, under `dhProjection`.
+    pub fn distant_depth(&self) -> Option<&wgpu::TextureView> {
+        let targets = self.targets.as_ref()?;
+        targets.dh_depth.as_ref().map(|[(_, view), _]| view)
+    }
+
+    /// This frame's sub-pixel offset in clip space, which `gbufferProjection` and the hand's
+    /// projection take on (FSR 3.1 under the pack); zero for none. Before `run`.
+    pub fn set_jitter(&mut self, jitter: [f32; 2]) {
+        self.uniforms.jitter = jitter;
     }
 
     /// The clouds `set_clouds` gave for this frame, with `gbuffers_clouds`.
@@ -5259,9 +5333,11 @@ impl PackPost {
         for pass in passes {
             pass.groups.clear();
             pass.portal_groups.clear();
+            pass.terrain_groups.clear();
             for c in &mut pass.compute {
                 c.groups.clear();
                 c.portal_groups.clear();
+                c.terrain_groups.clear();
             }
         }
     }
@@ -7045,3 +7121,18 @@ mod material_route_tests;
 
 #[cfg(test)]
 mod no_room_tests;
+
+/// The bind group an entity draw takes: End portal faces and baked block models bind their own
+/// atlas when the pass made one.
+fn entity_group<'a>(
+    draw: &super::pack_entities::Draw,
+    group: &'a wgpu::BindGroup,
+    portal: &'a Option<wgpu::BindGroup>,
+    terrain: &'a Option<wgpu::BindGroup>,
+) -> &'a wgpu::BindGroup {
+    match (portal, terrain) {
+        (Some(portal), _) if draw.portal => portal,
+        (_, Some(terrain)) if draw.terrain => terrain,
+        _ => group,
+    }
+}

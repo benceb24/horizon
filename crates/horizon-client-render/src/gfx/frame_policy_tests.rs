@@ -149,7 +149,8 @@ fn only_a_no_pack_layered_world_applies_hdr_gain() {
 
 /// The player's TAA runs on a world frame without a pack, and under a native pack only where
 /// the renderer resolves its world (#16126): not under one with a post chain or a linear-blend
-/// frame (`engine_resolve` false), a `shaders/` pack, or at the title.
+/// frame (`engine_resolve` false), or at the title. Under a `shaders/` pack it runs only as FSR
+/// 3.1 upscaling the pack's picture.
 #[test]
 fn taa_runs_without_a_pack_and_under_a_pack_the_renderer_resolves() {
     use super::{external::Capabilities, taa_allowed};
@@ -158,12 +159,14 @@ fn taa_runs_without_a_pack_and_under_a_pack_the_renderer_resolves() {
         ..Capabilities::default()
     };
     let chain_or_linear = Capabilities::default();
-    assert!(taa_allowed(false, false, None));
-    assert!(taa_allowed(false, false, Some(resolved)));
-    assert!(!taa_allowed(false, false, Some(chain_or_linear)));
-    assert!(!taa_allowed(false, true, None));
-    assert!(!taa_allowed(true, false, None));
-    assert!(!taa_allowed(true, false, Some(resolved)));
+    assert!(taa_allowed(false, false, false, None));
+    assert!(taa_allowed(false, false, false, Some(resolved)));
+    assert!(!taa_allowed(false, false, false, Some(chain_or_linear)));
+    assert!(!taa_allowed(false, true, false, None));
+    assert!(taa_allowed(false, true, true, None));
+    assert!(!taa_allowed(true, true, true, None));
+    assert!(!taa_allowed(true, false, false, None));
+    assert!(!taa_allowed(true, false, false, Some(resolved)));
 }
 
 /// TAA's history is dropped when the light it holds changes meaning (rule 6 of

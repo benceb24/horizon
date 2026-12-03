@@ -101,7 +101,7 @@ fn receive(host: &mut dyn ServerHost, player: PlayerRef, packet: &Packet) {
 }
 
 /// `ValueSettingsInputHandler.canInteract`: not sneaking, not a spectator, may build.
-fn can_interact(host: &dyn Host, player_entity: i32, player: Option<PlayerRef>) -> bool {
+pub fn can_interact(host: &dyn Host, player_entity: i32, player: Option<PlayerRef>) -> bool {
     if crate::wrench::sneaking(host, player_entity) {
         return false;
     }

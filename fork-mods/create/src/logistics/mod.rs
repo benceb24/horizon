@@ -11,6 +11,7 @@ pub mod arm_item;
 pub mod deployer;
 pub mod filter_screen;
 pub mod value_box;
+pub mod value_hover;
 pub mod value_settings;
 
 /// Arms and deployers whose neighbours changed, by dimension: they read their redstone signal on

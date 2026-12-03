@@ -152,6 +152,12 @@ pub fn tick_carriage(
     let Ok(id) = host.assemble_structure(level, &assembly) else {
         return true;
     };
+    // The carriage's own data is checked out while it ticks, so the structure took it without
+    // any: it rides with what it has now, as Create's contraption carries its block entity
+    // (clients draw its shaft and cogs from it).
+    let mut carried = nbt.clone();
+    carried.insert("id".into(), Tag::String("create:kinetic".into()));
+    let _ = host.set_structure_block_entity(id, [0, 0, 0], Some(carried));
     let mut state = Compound::new();
     state.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
     crate::GLUE.take(&*host, level.dimension_id(), &blocks, pos, &mut state);

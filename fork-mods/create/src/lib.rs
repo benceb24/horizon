@@ -22,6 +22,7 @@ pub mod goggles;
 pub mod kinetics;
 pub mod logistics;
 pub mod placement;
+pub mod placement_helpers;
 pub mod processing;
 pub mod recipes;
 pub mod render;
@@ -271,6 +272,11 @@ static REMOVED_STACKS: std::sync::Mutex<Vec<([i32; 3], Compound)>> =
 static REMOVED_BELTS: std::sync::Mutex<Vec<([i32; 3], mod_api::Tag)>> =
     std::sync::Mutex::new(Vec::new());
 
+/// Bearings removed (broken, replaced, `/setblock`): dimension and position. Their structures
+/// are put back on the level's next tick (`MechanicalBearingBlockEntity.remove` disassembles).
+static REMOVED_BEARINGS: std::sync::Mutex<Vec<(String, [i32; 3])>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// Multiblock parts removed: dimension, block path, position.
 static REMOVED_AT: std::sync::Mutex<Vec<(String, &'static str, [i32; 3])>> =
     std::sync::Mutex::new(Vec::new());
@@ -323,6 +329,20 @@ impl BlockEntityPart for PsiEntity {
             .flatten()
             .and_then(kinetics::geometry::Dir::parse)
             .unwrap_or(kinetics::geometry::Dir::Up);
+        // A moving interface is drawn as its movement renderer draws it.
+        if let Some(id) = contraptions::carried_by(&event.entity.nbt) {
+            render_logistics::front_light(host, event.pos, facing, &mut *event.draw);
+            render::draw_carried_actor(
+                host,
+                &self.models,
+                event.pos,
+                id,
+                contraptions::actors::Kind::Psi,
+                facing,
+                &mut *event.draw,
+            );
+            return;
+        }
         let nbt = &event.entity.nbt;
         let lit = contraptions::psi::connected(kw::get_i32(nbt, contraptions::psi::TIMER));
         let progress = contraptions::psi::extension(nbt);
@@ -751,6 +771,12 @@ impl BlockPart for CreateBlock {
         _level: &dyn mod_api::LevelHost,
         event: &mut mod_api::AffectNeighborsAfterRemovalEvent<'_>,
     ) {
+        if matches!(self.path, "mechanical_bearing" | "windmill_bearing") {
+            REMOVED_BEARINGS.lock().unwrap().push((
+                event.dimension.key().id().to_owned(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            ));
+        }
         if matches!(
             self.path,
             "item_vault" | "fluid_tank" | "creative_fluid_tank"
@@ -944,6 +970,26 @@ impl BlockPart for CreateBlock {
         }
         if let Some(result) = self.chassis_glue(host, event.click) {
             return Some(result);
+        }
+        // `MechanicalBearingBlock`/`WindmillBearingBlock.useItemOn` act on an empty hand only
+        // (`stack.isEmpty()`); vanilla calls `useWithoutItem` with whatever the hand holds, so a
+        // block held goes on to be placed against the bearing.
+        let empty_hand = event.click.stack.is_none_or(|s| s.count() == 0);
+        if matches!(self.path, "mechanical_bearing" | "windmill_bearing") && !empty_hand {
+            return None;
+        }
+        if self.path == "mechanical_bearing" {
+            // `MechanicalBearingBlock.useItemOn` with an empty hand (not sneaking).
+            let sneaking = wrench::sneaking(&*host, event.click.player_entity_id);
+            if sneaking {
+                return None;
+            }
+            let level = host.level(event.click.dimension.key().id())?;
+            let entity = host.block_entity(level, event.click.pos)?;
+            let mut data = Compound::new();
+            contraptions::bearing::use_mechanical(&mut data);
+            let _ = entity.merge_data(host, data);
+            return Some(InteractionResult::Success);
         }
         if self.path == "windmill_bearing" {
             // `WindmillBearingBlock.useWithoutItem`: toggles the next tick.
@@ -1665,14 +1711,50 @@ impl BlockEntityPart for KineticEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        render::draw(
-            host,
-            &self.models,
-            event.pos,
-            event.state,
-            &event.entity.nbt,
-            &mut *event.draw,
-        );
+        // On a moving structure (`ClientContraption.setupRenderLevelAndRenderedBlockEntities`):
+        // actors are drawn by their movement renderers (`disableBlockEntityRendering`), the
+        // rest stand still in the structure (`postprocessReadBlockEntity` sets speed 0) and no
+        // carried controller draws a structure of its own.
+        let carried;
+        let nbt = if contraptions::carried_by(&event.entity.nbt).is_some() {
+            let states = host.block_states();
+            let name = mod_api::BlockMetadata::name(&states, event.state.block());
+            // Saws keep their own renderer here (their blade stands still, as an inactive
+            // `SawRenderer.renderInContraption` draws it): `draw_actors` has none for them.
+            let actor = |n: &str| {
+                !matches!(
+                    contraptions::actors::Kind::of(n),
+                    None | Some(contraptions::actors::Kind::Saw)
+                )
+            };
+            if let Ok(n) = &name
+                && actor(n)
+            {
+                if let (Some(kind), Some(id)) = (
+                    contraptions::actors::Kind::of(n),
+                    contraptions::carried_by(&event.entity.nbt),
+                ) {
+                    let facing = event
+                        .state
+                        .property(&host.block_states(), "facing")
+                        .ok()
+                        .flatten()
+                        .and_then(kinetics::geometry::Dir::parse)
+                        .unwrap_or(kinetics::geometry::Dir::Down);
+                    render::draw_carried_actor(host, &self.models, event.pos, id, kind, facing, &mut *event.draw);
+                }
+                return;
+            }
+            let mut nbt = event.entity.nbt.clone();
+            for key in [kinetics::world::SPEED, contraptions::STRUCTURE] {
+                nbt.remove(&key.into());
+            }
+            carried = nbt;
+            &carried
+        } else {
+            &event.entity.nbt
+        };
+        render::draw(host, &self.models, event.pos, event.state, nbt, &mut *event.draw);
         render_logistics::draw_filters(host, event);
         render_logistics::draw_saw_items(host, event);
         render_logistics::draw_crafter_items(host, event);
@@ -2254,6 +2336,25 @@ impl Hooks for Mod {
                 *event.cancellation_result = a;
                 return mod_api::Flow::Cancel;
             }
+            // `MinecartContraptionItem.useOn`: a picked-up cart contraption put back on a rail.
+            let answer = match &mut host {
+                HostSide::Client(h) => contraptions::cart::client_place_answer(&**h, event.click),
+                HostSide::Server(h) => contraptions::cart::place_contraption(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            // `PlacementHelpers`: shafts and cogwheels extending what they are used on.
+            let answer = match &mut host {
+                HostSide::Client(h) => placement_helpers::for_click(&**h, event.click)
+                    .map(|_| InteractionResult::Success),
+                HostSide::Server(h) => placement_helpers::place(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
         }
         if let HostSide::Client(h) = &host
             && let Some(answer) = client_use::answer(&**h, event)
@@ -2318,6 +2419,7 @@ impl Hooks for Mod {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         logistics::value_settings::client_tick(host);
+        logistics::value_hover::client_tick(&*host);
         logistics::filter_screen::client_tick(host);
         if logistics::filter_screen::take_close() {
             host.mod_screen_close("create");
@@ -2343,6 +2445,7 @@ impl Hooks for Mod {
     /// The goggles' overlay (`GoggleOverlayRenderer`).
     fn gui_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent<'_>) {
         goggles::render(host, event);
+        logistics::value_hover::render(host, event);
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
@@ -2370,6 +2473,21 @@ impl Hooks for Mod {
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         contraptions::glue_view::draw(host, &mut *event.draw);
+        logistics::value_hover::draw(host, &mut *event.draw);
+        placement_helpers::draw(host, &mut *event.draw);
+    }
+
+    /// A wrench used on a cart carrying a contraption picks both up
+    /// (`MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`).
+    fn entity_interact(
+        &self,
+        mut host: HostSide,
+        event: &mut mod_api::EntityInteractEvent<'_>,
+    ) -> Option<InteractionResult> {
+        match &mut host {
+            HostSide::Client(h) => contraptions::cart::client_pickup_answer(&**h, event.entity, event.stack),
+            HostSide::Server(h) => contraptions::cart::pick_up(&mut **h, event.dimension, event.entity, event.stack),
+        }
     }
 
     fn right_click_empty(&self, host: &mut dyn ClientHost, _event: &mut mod_api::RightClickEmptyEvent) {
@@ -2456,6 +2574,17 @@ impl Hooks for Mod {
         }
         for (dimension, pos) in contraptions::psi::take_changed() {
             self.kinetics.sync(&dimension, pos);
+        }
+        let removed: Vec<[i32; 3]> = {
+            let mut all = REMOVED_BEARINGS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all
+                .drain(..)
+                .partition(|(dim, _)| dim == event.level.dimension_id());
+            *all = rest;
+            mine.into_iter().map(|(_, p)| p).collect()
+        };
+        for pos in removed {
+            contraptions::bearing::removed(host, event.level, pos);
         }
         for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
             self.kinetics.sync(&dimension, pos);

@@ -2,7 +2,71 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers` (this file's current state). Each slice ends built, checked and committed.
+
+## Bearings, speed controller, helpers round (`t3/create-bearings-speed-helpers`)
+
+From a player's report (single player): a bearing was hard to start and its block got stuck in a
+tilted pose; rotation speed controllers did nothing; placement helpers and value box texts were
+missing. Each was reproduced in a real game with player actions (`ingame.py bearing bearing_crank
+speed_controller placement_helpers value_hover`) and fixed:
+
+| report | cause | fix |
+|---|---|---|
+| hard to start a bearing | the empty-hand click that assembles a mechanical bearing (`MechanicalBearingBlock.useItemOn`) wasn't ported: a bearing placed on an already turning shaft only started when its speed changed | the click assembles or disassembles it (on its next tick) |
+| nothing could be put on a bearing by hand | the mechanical (new) and windmill (old) bearing answered every click from `use_without_item`, which vanilla also calls with an item in hand | they act on an empty hand only (`stack.isEmpty()`) |
+| the block on top stuck, tilted | a bearing broken or replaced while running left its structure frozen in the air at its last angle (Create disassembles in `MechanicalBearingBlockEntity.remove`) | a removed bearing's structure is put back on the next tick (`bearing::removed`) |
+| bearing top black under a block | lit by the block in front only, dark when a block sits there | the brightest neighbour (light spreads into Create's see-through blocks) |
+| speed controllers did nothing | not a kinetic block at all | `rotation_speed_controller`: its shaft carries the line; a horizontal large cogwheel right above, across it, turns at its set speed (`ScrollValue`, 16; `getConveyedSpeed`) in the same network; value box on its sides, bracket drawn under the cog, placed across a cog above it |
+| no placement helpers | not ported | `placement_helpers.rs`: shafts extend a shaft line (12 at most), cogwheels beside / diagonal to cogwheels (and integrated cogs), a large cogwheel on top of a controller; a translucent box shows where (Create draws the block itself, faded: the engine has no translucent model draw for mods) |
+| no value box texts | not ported | `value_hover.rs`: Create's hover tip (label in gold, "Click and hold to edit" / "Click with item to set"), the box outlined on the face looked at and its value written in it |
+
+Verified in game: start by click, stop by click (block back square), restart, speed change while
+running (16 to 64 by the motor's board), crank turned and let go (twice), world reload while
+assembled, motor removed, bearing broken while running; controller placed by the player under a
+helper-placed large cogwheel at 16 then 64 rpm by its board; shaft and cogwheel helpers. RCON
+scenarios `speed_controller_{default,64,negative,unpowered}` in `kinetics.json` match Create (speeds
+and stress); the kinetics and contraption suites still match (61 of 61).
+Not done: the value board's row labels (⟳ ⟲) draw as boxes (the font lacks them); clockwork
+bearings and pistons removed while running still leave their structures (same fix needed).
+
+
+## Moving contraption rendering round (`t3/moving-contraption-rendering`)
+
+- **Block entities drawn on every moving structure** (engine, `native_moving_structure_draw.rs`;
+  Create's `ClientContraption.renderedBlockEntities`). The server now sends clients each carried
+  block's block-entity data (without `Items`; again when that part changes). Vanilla
+  block-entity models (chests with the lid shut, sign text) are meshed with the structure; a mod
+  block entity is drawn by its mod's `block_entity_submit` in its block's frame each frame (kept
+  geometry is reused) and moved with the structure, with `HorizonCarriedBy` (the structure id)
+  added to its data. The port answers it as Create does: carried kinetic parts stand still
+  (`postprocessReadBlockEntity` sets speed 0), actors with a movement renderer
+  (`disableBlockEntityRendering`: drills, deployers, interfaces) draw their moving parts in
+  their own frame (`draw_carried_actor`), so they now show on gantries too. Harvesters have no
+  block entity in the port: their blades are still drawn by the controller (bearings, pistons,
+  pulleys, cart assemblers), not on gantries. Saws keep their standing renderer (blade still).
+- **Gantry carriage parts while moving**: the carriage assembles from its own block-entity
+  tick, where its data is checked out, so it rode with none; the port now writes it onto the
+  structure, and the carriage's shaft and pinion cog are drawn on the move.
+- **Carried chest menus**: clicks worked on the server (pick up, split, place, shift-move); the
+  client kept showing the old cursor, because the hub settles the cursor when the click arrives,
+  before mods answer it. Engine fix: the cursor is sent again after a mod answers a click.
+- **Furnace carts** burn coal or charcoal from the contraption's inventories when under 5 fuel
+  and run at full speed while fuelled (`powerFurnaceCartWithFuelFromStorage`, on the engine's
+  `MinecartRef` fuel).
+- **Activator rails**: a powered one under a plain cart puts its contraption down there
+  (`Minecart.activateMinecart` ejects, `OrientedContraptionEntity.stopRiding` disassembles).
+- **Minecart contraption item**: a wrench used on a plain, furnace or chest cart carrying a
+  contraption takes both into `create:(furnace_|chest_)minecart_contraption` (blocks, block
+  entities, the contraption's and its actors' data in the item's custom data); the item used on
+  a rail summons the cart and the contraption riding it, facing the player's way. Engine:
+  `remove_structure` and `restore_structure`.
+- Harness scenes added (`carts.json`): `cart_activator_rail_ejects`,
+  `furnace_cart_burns_carried_coal`. Not run this round: the oracle's NeoForge install was gone
+  from this machine (needs `run.py up` again).
+- Not yet: minecart coupling, the cart's own inventory as storage (the engine has entity slots
+  through `ENTITY_ITEMS`; the port's storage only knows carried blocks), banner patterns and
+  player head skins on structures, a stalled-or-moving saw's active blade texture on a structure.
 
 ## Machine visibility round (`t3/create-machine-visibility`)
 
@@ -66,10 +130,8 @@ the full run; the 28 scenarios after it were rerun on a restarted server.
   `CART_ASSEMBLER`, it has no collision (Create keeps one for players; the engine has one shape).
   The assembler that took a contraption draws its actors' parts (drill heads) while it is drawn.
   Clients draw a seated structure where they draw its cart (a remote cart lags ~3 ticks).
-- Not yet: minecart coupling, furnace carts burning the contraption's fuel, the cart's own
-  inventory as contraption storage, the minecart contraption item (wrench pickup), activator
-  rails ejecting the contraption, players riding seats on carts, chests drawn on any moving
-  structure (block-entity-rendered blocks aren't meshed: carried chests are invisible).
+- Not yet (see the rendering round for what came since): minecart coupling, the cart's own
+  inventory as contraption storage, players riding seats on carts.
 - **In game** (single player, real clicks, `ingame.py carts deployer_down`, all pass): a player
   builds two assemblers by right-clicking a powered rail and a plain rail with the assembler item,
   places planks on one and a redstone block beside it, and puts a minecart on a powered rail: the
@@ -82,6 +144,64 @@ the full run; the 28 scenarios after it were rerun on a restarted server.
   takes a furnace and a backwards one puts it down turned half round; a powered-rail assembler
   brakes and puts down a casing with a torch; a leading drill breaks stone (the cart waits); a
   trailing drill doesn't; rotation locked keeps the drill leading.
+
+
+## Data gaps round (`t3/create-data-gaps-1`)
+
+What `tools/prepare.py` writes, checked against what Create's recipes and code name:
+
+- **Recipes for 74 blocks were never carried**: the port pack leaves the recipes of blocks it finds no
+  vanilla template for in its `outside/` tree (fluid tank, item vault, deployer, clutch, gearshift,
+  mechanical arm, funnels, tunnels, doors, chassis, pistons...). prepare.py now carries them too: the
+  fluid tank, item vault and every other machine of those 74 can be crafted.
+- **Recipes are kept by what they name**, not by scanning text for `create:` words (which dropped
+  `mixing/cardboard_pulp` and `sequenced_assembly/track` over their tags, and the potion fillings over a
+  component name): `tools/datacheck.py` resolves every item, fluid and tag a recipe names against the
+  prepared game data and the port's own, and prepare.py leaves out only the recipes that don't resolve
+  (other mods' metals and items, 509 of them; `vertical_gearbox`, which the port has no item for; the
+  upgrade-aquatic fertilizer) or whose type nobody reads (`create:item_copying`: no data form and no
+  crafting hook in the mod API). `mud_by_mixing`'s `neoforge:block_tag` becomes its blocks' items (26.3
+  renamed the tag `convertible_to_mud`).
+- **Toolbox dyeing**: 16 `minecraft:crafting_transmute` recipes (a toolbox and a dye, the contents kept),
+  as vanilla dyes shulker boxes.
+- **Potion fillings** (`filling/glowstone`, `gunpowder`, `redstone`): fluid ingredients read
+  `neoforge:components` (`fluids`, the potion in `minecraft:potion_contents`); spouts match the potion.
+- **Convention tags**: `c:barrels(/wooden)`, `c:gems/lapis`, `c:storage_blocks/raw_iron|raw_copper|raw_gold`,
+  `minecraft:glass_pane` in `c:glass_panes/colorless`, all stripped logs, stems, woods and hyphae. A
+  convention tag is a block tag too when all its vanilla members are blocks of the game's registry (it
+  was guessed from the names: stripped logs and woods lost their block tags, which looked like the
+  tags shrinking on a re-run). Two runs of prepare.py now write identical files.
+- **Creative tabs in Create's order** (`AllCreativeModeTabs.RegistrateDisplayItemsGenerator`): flat
+  items, blocks, then 3D items, in registration order (`tools/create_order.json`, ids read from
+  Create's classes), Create's exclusions and search-only items (dyed seats, valve handles, toolboxes...)
+  left out; the honey and chocolate buckets are in.
+- **Items**: the blaze cake is a plain item (it was a placeable vanilla cake stacking to 1); the copper
+  and netherite backtanks are chestplates (`BacktankItem`) that place their block when used on one
+  (the block names them as its `block_item`); diving gear and cardboard armour wear Create's textures
+  (equipment assets from its armour layers), copper gear 26.3's copper armour values (Create's
+  `AllArmorMaterials.COPPER`).
+- **Loot tables**: all 640 resolve and every block with an item drops something (the clipboard by
+  code, as Create).
+- **Striated stones generate**: Create's `create:layered_ore` is the game's `horizon:layered_ore`
+  (`horizon-world`'s `worldgen/layered_ore.rs`, Create's `LayeredOreFeature` ported), placed by
+  Create's own placed features and biome modifiers (overworld and nether).
+- **Sequenced assembly never gave its main result**: `processing::items::Rng` barely mixed its seed,
+  and the first draws of the assembly counter's seeds all came out near 0.86 (a scrap result every
+  time). Seeds now go through SplitMix64. Every chance output (millstone, crushing, fans...) shares it.
+
+Check: `tools/check_data.py` (every recipe and loot table resolves; 0 problems). In game,
+`ingame.py survival` plays a fresh survival player from raw materials (logs, andesite, iron, copper,
+zinc and gold ingots, quartz, redstone, sand, sugar cane, netherrack, and a summoned blaze) to a
+precision mechanism through crafting tables and machines it places and turns by hand crank. All 25
+steps pass: andesite alloy, shafts, cogwheels, large cogwheels, andesite casings (logs stripped with an
+axe, alloy applied, broken), water wheel, press, iron and copper sheets (press over a depot), basin,
+whisk, mixer, fluid tank, item vault, empty blaze burner, brass (a captured blaze fed logs under the
+basin, ingots thrown in, the mixer cranked), sand paper, rose quartz polished, electron tube, brass and
+golden sheets, brass hand, deployer (placed looking up, so facing down), and a precision mechanism
+from its five loops with the deployer's item swapped each step. `ingame.py items`: a backtank used in
+the air is worn and on the floor places its block; blaze cakes stack to 64 and place nothing.
+`ingame.py striated`: asurine, crimsite, limestone, ochrum and veridium found in new chunks (counted;
+no screenshot of a blob was taken).
 
 ## Survival progression round (`t3/create-survival-progression`)
 
@@ -377,7 +497,8 @@ on the existing API.
   drawn from `value_settings.png` and `icons.png`), placed so the current value is under the
   mouse (Create moves the mouse instead); letting go sends `ValueSettingsPacket`'s row and value
   (`create:value_settings` payload). Filters are drawn in their slots on every active face
-  (`FilteringRenderer`). Not yet: the hover tip and box outline, the clipboard.
+  (`FilteringRenderer`). The hover tip, outline and value on the face looked at (`value_hover.rs`).
+  Not yet: the clipboard.
 - Filter screens (`logistics/filter_screen.rs`): using a list or attribute filter opens its screen,
   the mod's own screen with Create's textures and layout (not a container menu): the player's items
   below, packed in inventory order (the client API reads only non-empty stacks). Click an item then
@@ -404,7 +525,8 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   back. Create's quirks kept (a piston placed extended with a fresh block entity can't start
   pulling; losing the source keeps the fractional offset). Poles and head are drawn by the piston
   while moving (Create draws them in the contraption).
-- Mechanical bearings: assemble when their speed changes, turn `rpm * 0.3` degrees a tick, put the
+- Mechanical bearings: assemble when their speed changes or on an empty-hand click (which also
+  stops them), put their blocks back when removed, turn `rpm * 0.3` degrees a tick, put the
   blocks back turned to the nearest quarter when they stop (`ROTATE_PLACE`). Windmill bearings
   toggle on use, need 8 sails, generate 1 rpm per 8 sails (1 to 16), 512 su.
 - Rope pulleys: lower and raise what hangs under the magnet, bare rope picks up the first block it
@@ -482,17 +604,17 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   mod's level tick (the moving gantry belongs to no block entity), stops where the shaft ends,
   is powered or stops turning, or when it would hit a block. A powered shaft turns the carriage
   through its pinion (`getGantryPinionModifier`); the carriage draws its shaft and its cogs
-  turning at half its speed (`GantryCarriageRenderer`; checked in game standing). Not yet: the
-  carriage's parts and its actors drawn while the gantry moves.
+  turning at half its speed (`GantryCarriageRenderer`; checked in game standing). The
+  carriage's parts and its actors are drawn while the gantry moves (rendering round).
 - Not yet: cart assemblers and minecart contraptions (the assembler is no rail in the port: its
   `rail_shape` property, `minecart_pass`, a structure following the cart), seats, fluid
   interfaces, clockwork hands' actors on the minute hand.
 
 ## Not done yet (next)
 
-- Logistics: diagonal and fan-driven chutes, connected brass tunnels, value box hover tips.
+- Logistics: diagonal and fan-driven chutes, connected brass tunnels.
 - Processing: basin side outputs.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
-  belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.
+  belt texture scrolling, machine particles, goggles overlay, copper weathering.
 - Contraptions: cart assemblers, seats (see Contraptions).

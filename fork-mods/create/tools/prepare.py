@@ -37,6 +37,7 @@ HERE = Path(__file__).resolve().parent
 MOD = HERE.parent
 REPO = MOD.parent.parent
 sys.path.insert(0, str(HERE))
+import datacheck  # noqa: E402
 import shapes  # noqa: E402
 
 CREATE_JAR_SHA512 = (
@@ -58,11 +59,10 @@ KEEP_ASSETS = [
 KEEP_DATA = [
     "data/create/recipe", "data/create/loot_table", "data/create/tags", "data/create/advancement",
     "data/create/damage_type", "data/minecraft/tags", "data/c/tags",
-    # Zinc ore generates through its NeoForge biome modifier (`neoforge:add_features`, which the
-    # game reads). The striated stone layers use Create's own `create:layered_ore` feature: left out.
-    "data/create/worldgen/feature/zinc_ore.json",
-    "data/create/worldgen/placed_feature/zinc_ore.json",
-    "data/create/neoforge/biome_modifier/zinc_ore.json",
+    # Zinc ore and the striated stones generate through their NeoForge biome modifiers
+    # (`neoforge:add_features`, which the game reads). The striated stones' `create:layered_ore`
+    # becomes the game's `horizon:layered_ore` (`write_worldgen`).
+    "data/create/worldgen", "data/create/neoforge/biome_modifier",
 ]
 # Recipe folders of Create's own recipe types: kept as data, read by the port's code.
 CREATE_RECIPE_TYPES = [
@@ -525,12 +525,14 @@ def block_declaration(name, bs_props, tprops, info):
 ITEM_TEMPLATES = {
     "bar_of_chocolate": "minecraft:cookie", "sweet_roll": "minecraft:bread", "honeyed_apple": "minecraft:apple",
     "chocolate_glazed_berries": "minecraft:sweet_berries", "builders_tea": "minecraft:honey_bottle",
-    "blaze_cake": "minecraft:cake", "cardboard_sword": "minecraft:wooden_sword",
+    "cardboard_sword": "minecraft:wooden_sword",
     "cardboard_helmet": "minecraft:leather_helmet", "cardboard_chestplate": "minecraft:leather_chestplate",
     "cardboard_leggings": "minecraft:leather_leggings", "cardboard_boots": "minecraft:leather_boots",
-    "copper_diving_helmet": "minecraft:iron_helmet", "copper_diving_boots": "minecraft:iron_boots",
+    # `AllArmorMaterials.COPPER` (2, 4, 3, 1 armour) is 26.3's copper armour; the netherite gear is
+    # vanilla netherite's material.
+    "copper_diving_helmet": "minecraft:copper_helmet", "copper_diving_boots": "minecraft:copper_boots",
     "netherite_diving_helmet": "minecraft:netherite_helmet", "netherite_diving_boots": "minecraft:netherite_boots",
-    "copper_backtank": "minecraft:iron_chestplate", "netherite_backtank": "minecraft:netherite_chestplate",
+    "copper_backtank": "minecraft:copper_chestplate", "netherite_backtank": "minecraft:netherite_chestplate",
     "tree_fertilizer": "minecraft:bone_meal",
 }
 ONE_STACK = {"wrench", "goggles", "extendo_grip", "potato_cannon", "handheld_worldshaper", "wand_of_symmetry",
@@ -541,6 +543,10 @@ ONE_STACK = {"wrench", "goggles", "extendo_grip", "potato_cannon", "handheld_wor
 # The buckets come with the world fluids (`FLUIDS` below): the game makes `<fluid>_bucket`.
 NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "vertical_gearbox", "chocolate_bucket",
              "honey_bucket"}
+# Blocks whose item is an item of its own (`BacktankItem`: a chestplate that places the block when used
+# on one, as `copper_backtank_placeable` does in Create): the block declares no item of its own and
+# names the wearable one (`block_item`), the item names the block.
+ITEM_OVER_BLOCK = {"copper_backtank", "netherite_backtank"}
 
 # Create's fluids (`AllFluids`). Chocolate and honey exist in the world: `levelDecreasePerBlock(2)`,
 # `tickRate(25)`, `slopeFindDistance(3)`, a bucket each. Tea and potions are `VirtualFluid`s, only tanks
@@ -677,13 +683,52 @@ ITEM_EXTRA = {
     "goggles": {"components": {"minecraft:equippable": {"slot": "head", "equip_sound": "minecraft:item.armor.equip_gold"}}},
     "empty_blaze_burner": {"block": "create:blaze_burner"},
 }
+# Create's armour textures (`textures/models/armor/<layer>_layer_<n>.png`, n 2 for leggings) as 26.3
+# equipment assets, and the items wearing them.
+EQUIPMENT = {"copper_diving": "copper_diving", "netherite_diving": "netherite_diving", "cardboard": "cardboard"}
+EQUIP_SOUNDS = {"copper_diving": "create:copper_armor_equip", "netherite_diving": "minecraft:item.armor.equip_netherite",
+                "cardboard": "minecraft:item.armor.equip_leather"}
+WORN = {
+    "copper_diving_helmet": ("head", "copper_diving"), "copper_backtank": ("chest", "copper_diving"),
+    "copper_diving_boots": ("feet", "copper_diving"), "netherite_diving_helmet": ("head", "netherite_diving"),
+    "netherite_backtank": ("chest", "netherite_diving"), "netherite_diving_boots": ("feet", "netherite_diving"),
+    "cardboard_helmet": ("head", "cardboard"), "cardboard_chestplate": ("chest", "cardboard"),
+    "cardboard_leggings": ("legs", "cardboard"), "cardboard_boots": ("feet", "cardboard"),
+}
 
 
-def item_declaration(name):
+def write_equipment(assets):
+    """`assets/create/equipment/<asset>.json` and its textures, from Create's armour layers."""
+    out = {}
+    for asset, layer in EQUIPMENT.items():
+        layers = {}
+        for n, kind in ((1, "humanoid"), (2, "humanoid_leggings")):
+            src = assets / "create" / "textures" / "models" / "armor" / f"{layer}_layer_{n}.png"
+            if not src.exists():
+                continue
+            dst = assets / "create" / "textures" / "entity" / "equipment" / kind / f"{asset}.png"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            layers[kind] = [{"texture": f"create:{asset}"}]
+        if layers:
+            path = assets / "create" / "equipment" / f"{asset}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"layers": layers}, indent=1) + "\n")
+            out[asset] = True
+    return out
+
+
+def item_declaration(name, equipment=()):
     decl = {"template": ITEM_TEMPLATES.get(name, "minecraft:iron_ingot")}
     if name in ONE_STACK:
         decl["max_stack_size"] = 1
-    decl.update(ITEM_EXTRA.get(name, {}))
+    decl.update(json.loads(json.dumps(ITEM_EXTRA.get(name, {}))))
+    if name in ITEM_OVER_BLOCK:
+        decl["block"] = f"create:{name}"
+    if name in WORN and WORN[name][1] in equipment:
+        slot, asset = WORN[name]
+        decl.setdefault("components", {})["minecraft:equippable"] = {
+            "slot": slot, "asset_id": f"create:{asset}", "equip_sound": EQUIP_SOUNDS[asset]}
     return decl
 
 
@@ -701,7 +746,9 @@ CONVENTION_ITEM_TAGS = {
     "glass_blocks": ["minecraft:glass", "#c:glass_blocks/colorless", "minecraft:tinted_glass"]
     + [f"minecraft:{c}_stained_glass" for c in DYES],
     "glass_blocks/colorless": ["minecraft:glass"],
-    "glass_panes": ["minecraft:glass_pane"] + [f"minecraft:{c}_stained_glass_pane" for c in DYES],
+    "glass_panes": ["#c:glass_panes/colorless"] + [f"minecraft:{c}_stained_glass_pane" for c in DYES],
+    "glass_panes/colorless": ["minecraft:glass_pane"],
+    "barrels": ["#c:barrels/wooden"], "barrels/wooden": ["minecraft:barrel"],
     "stones": ["minecraft:stone", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff",
                "minecraft:deepslate"],
     "cobblestones": ["minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:mossy_cobblestone"],
@@ -710,15 +757,21 @@ CONVENTION_ITEM_TAGS = {
     "chests/wooden": ["minecraft:chest", "minecraft:trapped_chest"],
     "storage_blocks/iron": ["minecraft:iron_block"], "storage_blocks/copper": ["minecraft:copper_block"],
     "storage_blocks/gold": ["minecraft:gold_block"], "obsidians": ["minecraft:obsidian"],
+    "storage_blocks/raw_iron": ["minecraft:raw_iron_block"], "storage_blocks/raw_copper": ["minecraft:raw_copper_block"],
+    "storage_blocks/raw_gold": ["minecraft:raw_gold_block"],
+    "storage_blocks": ["#c:storage_blocks/iron", "#c:storage_blocks/copper", "#c:storage_blocks/gold",
+                       "#c:storage_blocks/raw_iron", "#c:storage_blocks/raw_copper", "#c:storage_blocks/raw_gold"],
+    "gems/lapis": ["minecraft:lapis_lazuli"],
     "gems/diamond": ["minecraft:diamond"], "gems/emerald": ["minecraft:emerald"], "gems/quartz": ["minecraft:quartz"],
     "gems/amethyst": ["minecraft:amethyst_shard"], "dusts/redstone": ["minecraft:redstone"],
     "dusts/glowstone": ["minecraft:glowstone_dust"], "raw_materials/iron": ["minecraft:raw_iron"],
     "raw_materials/gold": ["minecraft:raw_gold"], "raw_materials/copper": ["minecraft:raw_copper"],
-    "sands": ["minecraft:sand", "minecraft:red_sand"], "gravels": ["minecraft:gravel"],
+    "sands": ["#c:sands/colorless", "#c:sands/red"], "gravels": ["minecraft:gravel"],
     "crops/wheat": ["minecraft:wheat"], "seeds/wheat": ["minecraft:wheat_seeds"],
     "ender_pearls": ["minecraft:ender_pearl"], "bones": ["minecraft:bone"], "rods/blaze": ["minecraft:blaze_rod"],
     **{f"dyes/{c}": [f"minecraft:{c}_dye"] for c in DYES},
     "dyes": [f"#c:dyes/{c}" for c in DYES],
+    # NeoForge's `c:stripped_logs` and `c:stripped_woods`: logs and stems; woods and hyphae.
     "stripped_logs": [f"minecraft:stripped_{w}_log" for w in WOODS]
     + ["minecraft:stripped_crimson_stem", "minecraft:stripped_warped_stem", "minecraft:stripped_bamboo_block"],
     "stripped_woods": [f"minecraft:stripped_{w}_wood" for w in WOODS]
@@ -727,26 +780,32 @@ CONVENTION_ITEM_TAGS = {
 }
 
 
-def write_convention_tags(data):
-    """Add the vanilla members to the convention tags, keeping the entries Create adds to them."""
-    for name, values in CONVENTION_ITEM_TAGS.items():
-        for kind in ("item", "block"):
-            path = data / "c" / "tags" / kind / f"{name}.json"
-            if kind == "block" and not any(v.startswith("#") or block_like(v) for v in values):
+def write_convention_tags(data, vanilla_blocks):
+    """Add the vanilla members to the convention tags, keeping the entries Create adds to them. A tag
+    whose vanilla members are blocks (`vanilla_blocks`, the game's block registry) is a block tag
+    too, as NeoForge's are: the decision depends on the registry only, so every run writes the same
+    files (it once guessed from the names, and stripped logs and woods lost their block tags)."""
+    block_tags = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, values in CONVENTION_ITEM_TAGS.items():
+            if name in block_tags:
                 continue
-            entries = []
-            if path.exists():
-                entries = json.loads(path.read_text()).get("values", [])
-            for v in values if kind == "item" else [v for v in values if v.startswith("#") or block_like(v)]:
+            if all((v[3:] in block_tags) if v.startswith("#c:") else v in vanilla_blocks for v in values):
+                block_tags.add(name)
+                changed = True
+    for name, values in sorted(CONVENTION_ITEM_TAGS.items()):
+        for kind in ("item", "block"):
+            if kind == "block" and name not in block_tags:
+                continue
+            path = data / "c" / "tags" / kind / f"{name}.json"
+            entries = json.loads(path.read_text()).get("values", []) if path.exists() else []
+            for v in values:
                 if v not in entries:
                     entries.append(v)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"replace": False, "values": entries}, indent=1) + "\n")
-
-
-def block_like(item):
-    return any(k in item for k in ("glass", "stone", "block", "chest", "obsidian", "netherrack", "sand", "gravel",
-                                   "deepslate", "andesite", "diorite", "granite", "tuff"))
 
 
 def write_placement_table(data):
@@ -773,6 +832,196 @@ def write_placement_table(data):
     (gen / "gen_placement.rs").write_text(
         "// Generated by tools/prepare.py: the Create blocks with a facing or axis of their own.\n"
         "pub const DECLARED: &[(&str, Placement)] = &[\n" + "\n".join(rows) + "\n];\n")
+
+
+# ---------------------------------------------------------------------------------------------
+# Creative tabs (`AllCreativeModeTabs.RegistrateDisplayItemsGenerator`): the base tab lists Create's flat
+# items, then its blocks, then its items drawn in 3D, each in registration order
+# (`tools/create_order.json`, read from Create's classes), less the exclusions; items shown only in
+# search stay out of the tab.
+
+TAB_EXCLUDED = {
+    "incomplete_precision_mechanism", "incomplete_reinforced_sheet", "incomplete_track", "chromatic_compound",
+    "shadow_steel", "refined_radiance", "copper_backtank_placeable", "netherite_backtank_placeable",
+    "minecart_contraption", "furnace_minecart_contraption", "chest_minecart_contraption", "schematic",
+    "shopping_list", "andesite_encased_shaft", "brass_encased_shaft", "andesite_encased_cogwheel",
+    "brass_encased_cogwheel", "andesite_encased_large_cogwheel", "brass_encased_large_cogwheel",
+    "mysterious_cuckoo_clock", "elevator_contact", "shadow_steel_casing", "refined_radiance_casing",
+    # `TagDependentIngredientItem.shouldHide`: no ore of these metals in the game.
+    "crushed_raw_osmium", "crushed_raw_platinum", "crushed_raw_silver", "crushed_raw_tin", "crushed_raw_lead",
+    "crushed_raw_quicksilver", "crushed_raw_aluminum", "crushed_raw_uranium", "crushed_raw_nickel",
+}
+TAB_SEARCH_ONLY = ({"blaze_cake_base"} | {f"{c}_valve_handle" for c in COLOURS}
+                   | {f"{c}_seat" for c in COLOURS if c != "red"} | {f"{c}_table_cloth" for c in COLOURS if c != "red"}
+                   | {f"{c}_postbox" for c in COLOURS if c != "white"}
+                   | {f"{c}_toolbox" for c in COLOURS if c != "brown"})
+# (item, anchor, before?): `makeOrderings`.
+TAB_ORDERINGS = [("empty_blaze_burner", "blaze_burner", True), ("schedule", "track_station", True),
+                 ("vertical_gearbox", "gearbox", False)]
+
+
+def gui_3d(assets, item):
+    """`BakedModel.isGui3d` of an item's model: its `gui_light` (from the model or a parent) is `side`,
+    the default; `item/generated` and `item/handheld` are `front`."""
+    path = assets / "create" / "items" / f"{item}.json"
+    if not path.exists():
+        return True
+    model = None
+
+    def find(v):
+        nonlocal model
+        if model is None and isinstance(v, dict):
+            if isinstance(v.get("model"), str):
+                model = v["model"]
+                return
+            for x in v.values():
+                find(x)
+        elif model is None and isinstance(v, list):
+            for x in v:
+                find(x)
+
+    find(json.loads(path.read_text()))
+    for _ in range(16):
+        if model is None:
+            return True
+        ns, rel = model.split(":", 1) if ":" in model else ("minecraft", model)
+        if ns == "minecraft" and rel in ("item/generated", "item/handheld", "item/handheld_rod"):
+            return False
+        f = assets / ns / "models" / f"{rel}.json"
+        if not f.exists():
+            return ns != "minecraft" or not rel.startswith("item/")
+        body = json.loads(f.read_text())
+        if "gui_light" in body:
+            return body["gui_light"] == "side"
+        model = body.get("parent")
+    return True
+
+
+def write_creative_tabs(data, assets, declared_blocks, declared_items):
+    order = json.loads((HERE / "create_order.json").read_text())
+    blocks = set(declared_blocks) - NO_ITEM - ITEM_OVER_BLOCK
+    items = set(declared_items) | {f"{n}_bucket" for n, d in FLUIDS.items() if "world" in d}
+    shown = lambda n: n not in TAB_EXCLUDED and n not in TAB_SEARCH_ONLY  # noqa: E731
+    registered = [n for n in order["items"] if n in items] + [f"{n}_bucket" for n in order["fluids"]
+                                                              if f"{n}_bucket" in items]
+    registered += sorted(items - set(registered))
+    flat = [n for n in registered if shown(n) and not gui_3d(assets, n)]
+    solid = [n for n in registered if shown(n) and gui_3d(assets, n)]
+    base_blocks = [n for n in order["base_blocks"] if n in blocks and shown(n)]
+    palette = [n for n in order["palette_blocks"] if n in blocks and shown(n)]
+    missing = blocks - set(order["base_blocks"]) - set(order["palette_blocks"])
+    base_blocks += sorted(n for n in missing if shown(n))
+    base = flat + base_blocks + solid
+    for item, anchor, before in TAB_ORDERINGS:
+        if anchor in base and item in base:
+            base.remove(item)
+            i = base.index(anchor)
+            base.insert(i if before else i + 1, item)
+    tabs = data / "create" / "horizon" / "creative_tab"
+    tabs.mkdir(parents=True, exist_ok=True)
+    (tabs / "base.json").write_text(json.dumps(
+        {"title": "itemGroup.create.base", "icon": "create:cogwheel", "items": [f"create:{n}" for n in base]},
+        indent=1) + "\n")
+    (tabs / "palettes.json").write_text(json.dumps(
+        {"title": "itemGroup.create.palettes", "icon": "create:ornate_iron_window",
+         "items": [f"create:{n}" for n in palette]}, indent=1) + "\n")
+
+
+# ---------------------------------------------------------------------------------------------
+# Worldgen.
+
+def write_worldgen(data, resources):
+    """Zinc ore takes 26.3's iron ore targets (26.3 splits stone from deepslate by height,
+    `height_specific_ore_replaceables`) with Create's vein size; the striated stones' layered ore is
+    the game's `horizon:layered_ore` (the same configuration); `create:config_filter` (Create's
+    config switch) becomes vanilla's biome filter."""
+    features = data / "create" / "worldgen" / "feature"
+    iron = json.loads((resources / "data/minecraft/worldgen/feature/ore_iron.json").read_text())
+    zinc = json.loads(json.dumps(iron).replace("minecraft:deepslate_iron_ore", "create:deepslate_zinc_ore")
+                      .replace("minecraft:iron_ore", "create:zinc_ore"))
+    zinc["size"] = 12
+    (features / "zinc_ore.json").write_text(json.dumps(zinc, indent=1) + "\n")
+    for path in sorted(features.glob("*.json")):
+        feature = json.loads(path.read_text())
+        if feature.get("type") == "create:layered_ore":
+            feature["type"] = "horizon:layered_ore"
+            path.write_text(json.dumps(feature, indent=1) + "\n")
+    for placed in sorted((data / "create" / "worldgen" / "placed_feature").glob("*.json")):
+        feature = json.loads(placed.read_text())
+        for modifier in feature.get("placement", []):
+            if modifier.get("type") == "create:config_filter":
+                modifier.clear()
+                modifier["type"] = "minecraft:biome"
+        placed.write_text(json.dumps(feature, indent=1) + "\n")
+
+
+# ---------------------------------------------------------------------------------------------
+# Recipes.
+
+def write_special_recipes(data):
+    """`create:toolbox_dyeing` (`ToolboxDyeingRecipe`: a toolbox and a dye make that colour's toolbox,
+    keeping its contents) as 26.3's transmute recipes, one per colour, as vanilla dyes shulker
+    boxes. `create:item_copying` has no data form: it stays out (`filter_recipes`)."""
+    folder = data / "create" / "recipe" / "crafting" / "curiosities"
+    (folder / "toolbox_dyeing.json").unlink(missing_ok=True)
+    for c in COLOURS:
+        (folder / f"toolbox_dyeing_{c}.json").write_text(json.dumps({
+            "type": "minecraft:crafting_transmute", "category": "misc", "group": "create:toolbox_dyeing",
+            "input": "#create:toolboxes", "material": f"#c:dyes/{c}", "result": {"id": f"create:{c}_toolbox"},
+        }, indent=1) + "\n")
+
+
+# Vanilla tags 26.3 renamed since 1.21.1.
+RENAMED_TAGS = {"minecraft:convertable_to_mud": "minecraft:convertible_to_mud"}
+
+
+def upgrade_recipe(body, resources):
+    """26.3 names for what Create's 1.21.1 recipes name. `neoforge:block_tag` (an item whose block is
+    in a block tag) becomes the list of the tag's blocks' items, which the mod reads as any of them."""
+    def walk(v):
+        if isinstance(v, dict):
+            if v.get("type") == "neoforge:block_tag":
+                tag = RENAMED_TAGS.get(v["tag"], v["tag"])
+                return [{"item": b} for b in sorted(vanilla_tag(resources, tag.split(":", 1)[1]))]
+            if isinstance(v.get("tag"), str):
+                v["tag"] = RENAMED_TAGS.get(v["tag"], v["tag"])
+            return {k: walk(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        return v
+    return walk(body)
+
+
+def filter_recipes(data, resources):
+    """Leave out the recipes the port can't use: a type nobody reads (Create's special crafting
+    types), or an item, fluid or tag that doesn't exist (other mods' metals; the game refuses a
+    recipe over one missing ingredient, and an empty tag never matches). `check_data.py` reports
+    the same problems on the result."""
+    content = datacheck.Content(data, resources)
+    root = data / "create" / "recipe"
+    dropped = []
+    for path in sorted(root.rglob("*.json")):
+        text = path.read_text()
+        body = upgrade_recipe(json.loads(text), resources)
+        kind = body.get("type", "")
+        if kind.startswith("minecraft:") or kind.removeprefix("create:") in CREATE_RECIPE_TYPES:
+            why = sorted(set(content.problems(datacheck.recipe_refs(body))))
+        else:
+            why = [f"type {kind}: no handler"]
+        if why:
+            path.unlink()
+            dropped.append((str(path.relative_to(root)), why))
+        elif json.dumps(body) != json.dumps(json.loads(text)):
+            path.write_text(json.dumps(body, indent=1) + "\n")
+    def other_mods(why):
+        """Every problem is another mod's item or a convention tag only other mods fill."""
+        return all(w.split()[-1].split(":")[0].lstrip("#") not in ("minecraft", "create")
+                   for w in why if not w.startswith("type"))
+    compat = [d for d in dropped if not d[1][0].startswith("type") and other_mods(d[1])]
+    print(f"left out {len(dropped)} recipes ({len(compat)} for other mods' materials)")
+    for rel, why in dropped:
+        if (rel, why) not in compat:
+            print(f"  {rel}: {'; '.join(why)}")
 
 
 def prune_tags(data, known_blocks, known_items):
@@ -909,6 +1158,9 @@ def main():
         n = 0
         for rel in KEEP_ASSETS + KEEP_DATA:
             n += copy_tree(carry, rel, MOD)
+        # The recipes of blocks the port pack found no template for (it leaves them `outside`):
+        # the port declares those blocks itself. Carried to 26.3's shape all the same.
+        n += copy_tree(tmp / "out" / "outside", "data/create/recipe", MOD)
         print(f"carried {n} files")
 
     assets = MOD / "assets"
@@ -951,74 +1203,43 @@ def main():
     out_items = data / "create" / "horizon" / "item"
     out_items.mkdir(parents=True, exist_ok=True)
     declared_items = []
+    equipment = write_equipment(assets)
     for name in items:
-        if name in declared_blocks or name in NOT_ITEMS:
+        if (name in declared_blocks and name not in ITEM_OVER_BLOCK) or name in NOT_ITEMS:
             continue
         if not (assets / "create" / "items" / f"{name}.json").exists():
             print(f"  item {name}: no item definition, left out")
             continue
-        (out_items / f"{name}.json").write_text(json.dumps(item_declaration(name), indent=1) + "\n")
+        (out_items / f"{name}.json").write_text(json.dumps(item_declaration(name, equipment), indent=1) + "\n")
         declared_items.append(name)
+    for name in ITEM_OVER_BLOCK:
+        path = out_blocks / f"{name}.json"
+        decl = json.loads(path.read_text())
+        decl["item"] = False
+        decl["block_item"] = f"create:{name}"  # pick-block and `asItem`: the wearable item
+        path.write_text(json.dumps(decl, indent=1) + "\n")
 
     # Item definitions for blocks without one, and none for blocks without items.
     for name in declared_blocks:
         if name in NO_ITEM:
             (assets / "create" / "items" / f"{name}.json").unlink(missing_ok=True)
 
-    # Recipes whose result or ingredients the port doesn't have stay out (the game would refuse them).
-    known = ({f"create:{n}" for n in declared_items} | {f"create:{n}" for n in declared_blocks if n not in NO_ITEM}
+    known = ({f"create:{n}" for n in declared_items}
+             | {f"create:{n}" for n in declared_blocks if n not in NO_ITEM and n not in ITEM_OVER_BLOCK}
              | {f"create:{n}_bucket" for n, d in FLUIDS.items() if "world" in d})
-    dropped = 0
-    for recipe in (data / "create" / "recipe").rglob("*.json"):
-        text = recipe.read_text()
-        ids = set()
-        for token in text.replace('"', " ").replace(",", " ").split():
-            if token.startswith("create:") and "/" not in token:
-                ids.add(token)
-        if ids - known - {f"create:{t}" for t in CREATE_RECIPE_TYPES} - {"create:potion", "create:chocolate",
-                                                                            "create:honey", "create:tea"}:
-            recipe.unlink()
-            dropped += 1
-    print(f"declared {len(declared_blocks)} blocks, {len(declared_items)} items; left out {dropped} recipes")
+    print(f"declared {len(declared_blocks)} blocks, {len(declared_items)} items")
 
-    # Creative tabs: building blocks (palettes) and everything else, in name order within groups.
-    palette = [n for n in declared_blocks if n not in NO_ITEM and (
-        is_decor_stone(n) or n.endswith(("_slab", "_stairs", "_wall", "_pillar", "_window", "_window_pane"))
-        or "shingle" in n or "tiles" in n or "framed_glass" in n or n.startswith(("tiled_glass",)))]
-    base = [n for n in declared_blocks if n not in NO_ITEM and n not in palette] + declared_items
-    tabs = data / "create" / "horizon" / "creative_tab"
-    tabs.mkdir(parents=True, exist_ok=True)
-    (tabs / "base.json").write_text(json.dumps(
-        {"title": "itemGroup.create.base", "icon": "create:cogwheel", "items": [f"create:{n}" for n in base]},
-        indent=1) + "\n")
-    (tabs / "palettes.json").write_text(json.dumps(
-        {"title": "itemGroup.create.palettes", "icon": "create:polished_cut_ochrum",
-         "items": [f"create:{n}" for n in palette]}, indent=1) + "\n")
-
-    # 26.3's ore feature names its states as strings and splits stone from deepslate by height
-    # (`height_specific_ore_replaceables`): zinc ore takes vanilla iron ore's targets, with Create's
-    # vein size (12).
-    iron = json.loads((args.resources / "data/minecraft/worldgen/feature/ore_iron.json").read_text())
-    zinc = json.loads(json.dumps(iron).replace("minecraft:deepslate_iron_ore", "create:deepslate_zinc_ore")
-                      .replace("minecraft:iron_ore", "create:zinc_ore"))
-    zinc["size"] = 12
-    (data / "create" / "worldgen" / "feature" / "zinc_ore.json").write_text(json.dumps(zinc, indent=1) + "\n")
-
-    # `create:config_filter` (Create's config switch for its ores) becomes vanilla's biome filter.
-    for placed in (data / "create" / "worldgen" / "placed_feature").glob("*.json"):
-        feature = json.loads(placed.read_text())
-        for modifier in feature.get("placement", []):
-            if modifier.get("type") == "create:config_filter":
-                modifier.clear()
-                modifier["type"] = "minecraft:biome"
-        placed.write_text(json.dumps(feature, indent=1) + "\n")
-
-    write_convention_tags(data)
+    write_creative_tabs(data, assets, declared_blocks, declared_items)
+    write_worldgen(data, args.resources)
+    vanilla_blocks = {entry[0] for entry in json.loads((args.resources / "facts.json").read_text())["states"]}
+    write_convention_tags(data, vanilla_blocks)
     vanilla_items = sorted(f"minecraft:{p.stem}" for p in (args.resources / "assets/minecraft/items").glob("*.json"))
     runtime_recipes(data, vanilla_items + sorted(known))
     write_fluids(data, assets)
     write_placement_table(data)
     prune_tags(data, known_blocks={f"create:{n}" for n in declared_blocks}, known_items=known)
+    write_special_recipes(data)
+    filter_recipes(data, args.resources)
 
     # The port's own files over everything.
     content = MOD / "content"

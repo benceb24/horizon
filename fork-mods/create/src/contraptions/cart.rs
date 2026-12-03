@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use mod_api::{
-    Compound, EntityRef, EntityUuid, LevelRef, MovingStructureId, ServerHost, StructureAssembly,
+    Compound, EntityRef, HostTransaction, ItemStack, EntityUuid, LevelRef, MovingStructureId, ServerHost, StructureAssembly,
     StructurePose, Tag,
 };
 
@@ -156,6 +156,17 @@ fn can_assemble_to(host: &dyn mod_api::Host, cart: EntityRef) -> bool {
             "minecraft:minecart" | "minecraft:furnace_minecart" | "minecraft:chest_minecart"
         )
     })
+}
+
+/// The cart at `position` is on a powered activator rail (`AbstractMinecart.tick`'s rail: the
+/// block it is in, or the one under it when that is a rail).
+fn on_powered_activator(host: &dyn mod_api::Host, level: LevelRef, position: [f64; 3]) -> bool {
+    let mut at = position.map(|v| v.floor() as i32);
+    if !in_rails(host, level, at) {
+        at[1] -= 1;
+    }
+    id_at(host, level, at) == "minecraft:activator_rail"
+        && level.block_property(host, at, "powered").as_deref() == Some("true")
 }
 
 fn in_rails(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
@@ -458,6 +469,21 @@ fn tick_one(
     let Some(position) = cart.position(&*host) else {
         return true;
     };
+    // A powered activator rail under a plain cart ejects its passengers
+    // (`Minecart.activateMinecart`), and the contraption put off its cart disassembles where it
+    // is (`OrientedContraptionEntity.stopRiding`).
+    if on_powered_activator(&*host, level, position)
+        && cart
+            .kind(&*host)
+            .is_some_and(|k| k.id(&*host) == "minecraft:minecart")
+    {
+        if !state.contains_key(&"Yaw".into()) {
+            state.insert("Yaw".into(), f32_tag(data_f32(info, "Yaw")));
+        }
+        let _ = host.set_structure_vehicle(id, None);
+        put_down(host, level, id, state, Some(cart));
+        return false;
+    }
     // Seated again each tick: the seat isn't saved with the world.
     let _ = host.set_structure_vehicle(id, Some(cart));
     let velocity = cart.velocity(&*host).unwrap_or([0.0; 3]);
@@ -586,6 +612,9 @@ fn tick_one(
         "HorizonStalled".into(),
         crate::kinetics::world::bool_tag(stalled),
     );
+    if !stalled {
+        power_furnace_cart(host, id, info, cart);
+    }
     let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
     let _ = host.set_structure_pose(id, StructurePose { position, rotation });
     // The yaw goes with the structure (it is saved with the world).
@@ -595,6 +624,57 @@ fn tick_one(
         let _ = host.set_structure_data(id, data);
     }
     true
+}
+
+/// `OrientedContraptionEntity.powerFurnaceCartWithFuelFromStorage`: a furnace cart with fuel
+/// runs at full speed along its rails, and one almost out burns a coal or charcoal from the
+/// contraption's inventories (3600 ticks).
+fn power_furnace_cart(
+    host: &mut dyn ServerHost,
+    id: MovingStructureId,
+    info: &mod_api::MovingStructureInfo,
+    cart: EntityRef,
+) {
+    let Some(furnace) = host.minecart(cart) else {
+        return;
+    };
+    let Some(mut fuel) = furnace.fuel(&*host) else {
+        return;
+    };
+    let before = fuel;
+    if fuel > 1 && furnace.is_on_rails(&*host) == Some(true) {
+        let v = cart.velocity(&*host).unwrap_or([0.0; 3]);
+        let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        // `Vec3.normalize`: a vector shorter than 1e-4 becomes zero.
+        let v = if length < 1.0e-4 { [0.0; 3] } else { v.map(|c| c / length) };
+        let _ = cart.set_velocity(host, v);
+    }
+    if fuel < 5 {
+        let locals = super::storage::locals_of(&info.data);
+        'find: for mut m in super::storage::mounted(&*host, id, &locals) {
+            for i in 0..m.slots.len() {
+                let Some(stack) = m.slots[i].clone() else {
+                    continue;
+                };
+                let item = crate::processing::items::item_id(&*host, &stack);
+                if item != "minecraft:coal" && item != "minecraft:charcoal" {
+                    continue;
+                }
+                m.slots[i] = (stack.count() > 1).then(|| {
+                    let mut left = stack.clone();
+                    let _ = left.set_count(stack.count() - 1);
+                    left
+                });
+                if m.save(host, id) {
+                    fuel += 3600;
+                }
+                break 'find;
+            }
+        }
+    }
+    if fuel != before {
+        let _ = furnace.set_fuel(host, fuel);
+    }
 }
 
 /// The contraption's width across, about its vertical axis (`expandBoundsAroundAxis(Y)`).
@@ -873,6 +953,241 @@ pub fn client_answer(
         return Some(mod_api::InteractionResult::Success);
     }
     None
+}
+
+/// The cart kinds a contraption can ride and the item each picks up as
+/// (`MinecartContraptionItem.create`).
+pub const CONTRAPTION_ITEMS: [(&str, &str); 3] = [
+    ("minecraft:minecart", "create:minecart_contraption"),
+    ("minecraft:furnace_minecart", "create:furnace_minecart_contraption"),
+    ("minecraft:chest_minecart", "create:chest_minecart_contraption"),
+];
+
+/// The custom data key the item keeps its contraption under (`MINECRAFT_CONTRAPTION_DATA`).
+const ITEM_DATA: &str = "create:contraption";
+
+/// The cart contraption riding `cart`, if any.
+fn riding(host: &mut dyn ServerHost, level: LevelRef, cart: EntityRef) -> Option<MovingStructureId> {
+    let uuid = cart.uuid(host)?;
+    host.level_structures(level).into_iter().find(|id| {
+        host.structure_info(*id)
+            .is_some_and(|i| i.kind == KIND && uuid_of(&i.data) == Some(uuid))
+    })
+}
+
+/// Whether a wrench use on entity `entity` would pick a cart contraption up: the client's
+/// answer (`isClientSide -> SUCCESS`) is a cart a structure is drawn on.
+pub fn client_pickup_answer(
+    host: &dyn mod_api::ClientHost,
+    entity: i32,
+    stack: Option<&ItemStack>,
+) -> Option<mod_api::InteractionResult> {
+    let held = crate::processing::items::item_id(host, stack?);
+    if held != "create:wrench" {
+        return None;
+    }
+    host.client_structures()
+        .iter()
+        .any(|s| {
+            s.kind == KIND
+                && matches!(s.data.get(&"HorizonVehicle".into()), Some(Tag::Int(v)) if *v == entity)
+        })
+        .then_some(mod_api::InteractionResult::Success)
+}
+
+/// `MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`: a wrench used on a
+/// plain, furnace or chest cart carrying a contraption takes both into a minecart contraption
+/// item that keeps the contraption.
+pub fn pick_up(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    entity: i32,
+    stack: Option<&ItemStack>,
+) -> Option<mod_api::InteractionResult> {
+    if crate::processing::items::item_id(&*host, stack?) != "create:wrench" {
+        return None;
+    }
+    let level = host.level(dimension)?;
+    let cart = host.entity(entity as u32)?;
+    let kind = cart.kind(&*host)?.id(&*host);
+    let item = CONTRAPTION_ITEMS.iter().find(|(k, _)| *k == kind)?.1;
+    let sid = riding(host, level, cart)?;
+    let info = host.structure_info(sid)?;
+    let mut state = MOVING
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|m| m.remove(&sid.raw()))
+        .unwrap_or_default();
+    // `contraption.stop`: the actors finish what they did.
+    super::actors::stop(host, level, &mut state);
+    let blocks = match host.remove_structure(sid) {
+        Ok(b) => b,
+        Err(_) => {
+            MOVING.lock().unwrap().get_or_insert_with(HashMap::new).insert(sid.raw(), state);
+            return None;
+        }
+    };
+    let list: Vec<Tag> = blocks
+        .iter()
+        .filter_map(|b| {
+            let mut c = Compound::new();
+            c.insert("Pos".into(), Tag::IntArray(b.pos.to_vec().into()));
+            c.insert("State".into(), Tag::String(host.block_state_string(b.state)?.as_str().into()));
+            if let Some(nbt) = &b.nbt {
+                c.insert("Nbt".into(), Tag::Compound(nbt.clone()));
+            }
+            Some(Tag::Compound(c))
+        })
+        .collect();
+    let mut data = info.data.clone();
+    for key in ["Cart", "HorizonVehicle"] {
+        data.remove(&key.into());
+    }
+    for key in [STRUCTURE, "HorizonPrev", "HorizonStalled"] {
+        state.remove(&key.into());
+    }
+    let mut tag = Compound::new();
+    tag.insert("Blocks".into(), Tag::List(list.into()));
+    tag.insert("Data".into(), Tag::Compound(data));
+    tag.insert("State".into(), Tag::Compound(state));
+    let mut out = crate::processing::items::stack_of(&*host, item, 1)?;
+    let mut custom = Compound::new();
+    custom.insert(ITEM_DATA.into(), Tag::Compound(tag));
+    let _ = out.set_components([("minecraft:custom_data".into(), Tag::Compound(custom))].into());
+    let at = cart.position(&*host).unwrap_or(info.pose.position);
+    let _ = cart.discard(host);
+    let player = host.players().acting_player();
+    let given = player.is_some_and(|p| give(host, p, &out));
+    if !given {
+        let _ = level.pop_resource(host, at.map(|v| v.floor() as i32), out);
+    }
+    Some(mod_api::InteractionResult::Success)
+}
+
+/// `Inventory.placeItemBackInInventory`: the first empty slot of the 36.
+fn give(host: &mut dyn ServerHost, player: mod_api::PlayerRef, stack: &ItemStack) -> bool {
+    let uuid = player.uuid();
+    for slot in 0..36 {
+        let place = mod_api::ItemPlace::PlayerSlot { player: uuid, slot };
+        if place.stack(host).is_some() {
+            continue;
+        }
+        let ok = host.transaction(|host, tx| {
+            let n = place.insert(host, tx, &mod_api::ItemResource::of(stack), stack.count());
+            if n == stack.count() { Ok(()) } else { Err(()) }
+        });
+        if ok.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// `MinecartContraptionItem.useOn`: the item used on a rail puts a cart there with the
+/// contraption it keeps riding it, facing the way the player faces.
+pub fn place_contraption(
+    host: &mut dyn ServerHost,
+    click: &mod_api::BlockClick<'_>,
+) -> Option<mod_api::InteractionResult> {
+    let stack = click.stack?;
+    let held = crate::processing::items::item_id(&*host, stack);
+    let kind = CONTRAPTION_ITEMS.iter().find(|(_, i)| *i == held)?.0;
+    let level = host.level(click.dimension.key().id())?;
+    if !in_rails(&*host, level, click.pos) {
+        return Some(mod_api::InteractionResult::Fail);
+    }
+    let tag = match stack.components()?.as_nbt().get(&"minecraft:custom_data".into()) {
+        Some(Tag::Compound(c)) => match c.get(&ITEM_DATA.into()) {
+            Some(Tag::Compound(t)) => t.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let blocks: Vec<mod_api::CarriedBlock> = match tag.get(&"Blocks".into()) {
+        Some(Tag::List(l)) => l
+            .iter()
+            .filter_map(|t| {
+                let Tag::Compound(c) = t else { return None };
+                let pos = match c.get(&"Pos".into()) {
+                    Some(Tag::IntArray(v)) if v.len() == 3 => [v[0], v[1], v[2]],
+                    _ => return None,
+                };
+                let state = match c.get(&"State".into()) {
+                    Some(Tag::String(s)) => host.block_state_id(&s.to_string_lossy())?,
+                    _ => return None,
+                };
+                let nbt = match c.get(&"Nbt".into()) {
+                    Some(Tag::Compound(n)) => Some(n.clone()),
+                    _ => None,
+                };
+                Some(mod_api::CarriedBlock::new(pos, state, nbt))
+            })
+            .collect(),
+        _ => return None,
+    };
+    let ascending = level
+        .block_property(&*host, click.pos, "shape")
+        .is_some_and(|s| s.starts_with("ascending"));
+    let at = [
+        click.pos[0] as f64 + 0.5,
+        click.pos[1] as f64 + 0.0625 + if ascending { 0.5 } else { 0.0 },
+        click.pos[2] as f64 + 0.5,
+    ];
+    let cart_id = host.summon(click.dimension.key().id(), kind, at, Compound::new())?;
+    let cart = host.entity(cart_id)?;
+    let uuid = cart.uuid(host)?;
+    // `createAtYaw(player.getDirection().toYRot())`.
+    let yaw = host
+        .player(click.player)
+        .and_then(|p| p.entity().rotation(&*host))
+        .map_or(0.0, |r| r[0]);
+    let facing = match ((yaw / 90.0).round() as i32).rem_euclid(4) {
+        0 => Dir::South,
+        1 => Dir::West,
+        2 => Dir::North,
+        _ => Dir::East,
+    };
+    let mut data = match tag.get(&"Data".into()) {
+        Some(Tag::Compound(d)) => d.clone(),
+        _ => Compound::new(),
+    };
+    data.insert("Cart".into(), uuid_tag(uuid));
+    data.insert("Yaw".into(), f32_tag(y_rot(facing)));
+    let assembly = StructureAssembly::new(click.pos, Vec::new(), [0.5, 0.0, 0.5])
+        .with_kind(KIND)
+        .with_data(data);
+    let Ok(id) = host.restore_structure(level, &assembly, &blocks) else {
+        let _ = cart.discard(host);
+        return Some(mod_api::InteractionResult::Fail);
+    };
+    let _ = host.set_structure_vehicle(id, Some(cart));
+    let mut state = match tag.get(&"State".into()) {
+        Some(Tag::Compound(s)) => s.clone(),
+        _ => Compound::new(),
+    };
+    state.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+    state.insert("Yaw".into(), f32_tag(y_rot(facing)));
+    MOVING.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.raw(), state);
+    let creative = host
+        .player(click.player)
+        .and_then(|p| p.is_creative(&*host))
+        .unwrap_or(false);
+    if !creative {
+        crate::processing::application::use_up(host, click.player, click.hand, stack);
+    }
+    Some(mod_api::InteractionResult::Success)
+}
+
+/// The client's answer to the item used on a rail.
+pub fn client_place_answer(
+    host: &dyn mod_api::ClientHost,
+    click: &mod_api::BlockClick<'_>,
+) -> Option<mod_api::InteractionResult> {
+    let held = crate::processing::items::item_id(host, click.stack?);
+    CONTRAPTION_ITEMS.iter().find(|(_, i)| *i == held)?;
+    let level = host.level(click.dimension.key().id())?;
+    in_rails(host, level, click.pos).then_some(mod_api::InteractionResult::Success)
 }
 
 #[cfg(test)]

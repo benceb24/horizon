@@ -220,6 +220,17 @@ impl Body {
             pose: self.pose.form(),
             data: Tag::Compound(self.data.clone()),
             blocks: self.blocks.iter().map(|b| (b.pos, b.state.0)).collect(),
+            block_entities: self
+                .blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| {
+                    // What clients draw from: a container's items stay on the server.
+                    let mut nbt = b.nbt.clone()?;
+                    nbt.remove(&"Items".into());
+                    Some((i as u32, Tag::Compound(nbt)))
+                })
+                .collect(),
         })
     }
 }
@@ -299,11 +310,9 @@ fn turn_direction(name: &str, axis: usize) -> Option<&'static str> {
     let round = &ROUND[axis];
     match round.iter().position(|d| *d == name) {
         Some(i) => Some(round[(i + 1) % 4]),
-        None => [
-            "north", "south", "east", "west", "up", "down",
-        ]
-        .into_iter()
-        .find(|d| *d == name),
+        None => ["north", "south", "east", "west", "up", "down"]
+            .into_iter()
+            .find(|d| *d == name),
     }
 }
 
@@ -343,7 +352,9 @@ impl Game<'_> {
                 continue;
             };
             let level = match s.get("level") {
-                Some(Tag::String(level)) => mod_api::__private::dimension_key(&level.to_string_lossy()),
+                Some(Tag::String(level)) => {
+                    mod_api::__private::dimension_key(&level.to_string_lossy())
+                }
                 _ => continue,
             };
             let kind = match s.get("kind") {
@@ -443,10 +454,14 @@ impl Game<'_> {
                     .blocks
                     .iter()
                     .map(|c| {
-                        let index = palette.iter().position(|s| *s == c.state).unwrap_or_else(|| {
-                            palette.push(c.state);
-                            palette.len() - 1
-                        });
+                        let index =
+                            palette
+                                .iter()
+                                .position(|s| *s == c.state)
+                                .unwrap_or_else(|| {
+                                    palette.push(c.state);
+                                    palette.len() - 1
+                                });
                         let mut fields = vec![
                             ("pos", Tag::IntArray(c.pos.to_vec())),
                             ("state", Tag::Int(index as i32)),
@@ -695,6 +710,116 @@ impl Game<'_> {
         Ok(MovingStructureId::from_raw(id))
     }
 
+    /// `ServerHost::remove_structure`.
+    pub(super) fn remove_structure(
+        &mut self,
+        id: MovingStructureId,
+    ) -> Result<Vec<CarriedBlock>, Refused> {
+        if !self.is_logical_server() {
+            return Err(Refused::Unavailable);
+        }
+        self.moving_structures_ready();
+        let Some(body) = self.moving_structures.bodies.get(&id.raw()) else {
+            return Err(Refused::Unknown);
+        };
+        if body.level != self.dim.key() {
+            return Err(Refused::LevelNotActive);
+        }
+        let blocks = self.structure_blocks(id).ok_or(Refused::Unavailable)?;
+        let Some(body) = self.moving_structures.bodies.remove(&id.raw()) else {
+            return Err(Refused::Unknown);
+        };
+        let structures = &mut self.moving_structures;
+        structures.vehicles.remove(&id.raw());
+        structures.removed.push((id.raw(), body.seen, body.pose));
+        structures.dirty = true;
+        Ok(blocks)
+    }
+
+    /// `ServerHost::restore_structure`.
+    pub(super) fn restore_structure(
+        &mut self,
+        level: LevelRef,
+        assembly: &StructureAssembly,
+        blocks: &[CarriedBlock],
+    ) -> Result<MovingStructureId, Refused> {
+        self.native_level_world_result(level)?;
+        if level.dimension() != self.dim.key() {
+            return Err(Refused::LevelNotActive);
+        }
+        self.moving_structures_ready();
+        if !assembly.pivot.iter().all(|v| v.is_finite()) {
+            return Err(Refused::NotFinite);
+        }
+        let in_level = self
+            .moving_structures
+            .bodies
+            .values()
+            .filter(|b| b.level == level.dimension())
+            .count();
+        if in_level >= MOVING_STRUCTURE_MAX_PER_LEVEL as usize {
+            return Err(Refused::LevelFull {
+                limit: MOVING_STRUCTURE_MAX_PER_LEVEL,
+            });
+        }
+        if blocks.len() > MOVING_STRUCTURE_MAX_BLOCKS as usize {
+            return Err(Refused::TooManyBlocks {
+                limit: MOVING_STRUCTURE_MAX_BLOCKS,
+            });
+        }
+        let index = super::api_values::block_state::current().map_err(|_| Refused::Unavailable)?;
+        let mut carried = Vec::with_capacity(blocks.len());
+        let mut seen = BTreeSet::new();
+        for b in blocks {
+            if b.pos.iter().any(|v| v.abs() > MOVING_STRUCTURE_MAX_REACH) {
+                return Err(Refused::TooFar {
+                    limit: MOVING_STRUCTURE_MAX_REACH,
+                });
+            }
+            let Ok(state) = index.to_engine(b.state) else {
+                continue;
+            };
+            if self.res.facts().is_air(state) || !seen.insert(b.pos) {
+                continue;
+            }
+            carried.push(Carried {
+                pos: b.pos,
+                state,
+                nbt: b.nbt.clone(),
+            });
+        }
+        if carried.is_empty() {
+            return Err(Refused::Empty);
+        }
+        let anchor = assembly.anchor;
+        let pivot = DVec3::from_array(assembly.pivot);
+        let pose = Pose {
+            position: DVec3::new(
+                f64::from(anchor[0]),
+                f64::from(anchor[1]),
+                f64::from(anchor[2]),
+            ) + pivot,
+            rotation: DQuat::IDENTITY,
+        };
+        let mut body = Body::new(
+            level.dimension(),
+            assembly.kind.clone(),
+            anchor,
+            pivot,
+            carried,
+            pose,
+            assembly.data.clone(),
+        );
+        body.form_dirty = true;
+        self.moving_structure_shapes(&mut body);
+        let structures = &mut self.moving_structures;
+        structures.last += 1;
+        let id = structures.last;
+        structures.bodies.insert(id, body);
+        structures.dirty = true;
+        Ok(MovingStructureId::from_raw(id))
+    }
+
     /// `ServerHost::disassemble_structure`.
     pub(super) fn disassemble_structure(
         &mut self,
@@ -715,16 +840,19 @@ impl Game<'_> {
         let snapped = mod_api::quarter_turns_quaternion(turns);
         let snapped = DQuat::from_xyzw(snapped[0], snapped[1], snapped[2], snapped[3]);
         // The anchor block's centre, then each block's centre offset from it turned exactly.
-        let anchor_centre = body
-            .pose
-            .to_world(body.pivot, DVec3::splat(0.5));
+        let anchor_centre = body.pose.to_world(body.pivot, DVec3::splat(0.5));
         let anchor = (anchor_centre - DVec3::splat(0.5)).round();
         let anchor = [anchor.x as i32, anchor.y as i32, anchor.z as i32];
         let targets: Vec<([i32; 3], Carried)> = body
             .blocks
             .iter()
             .map(|c| {
-                let p = snapped * DVec3::new(f64::from(c.pos[0]), f64::from(c.pos[1]), f64::from(c.pos[2]));
+                let p = snapped
+                    * DVec3::new(
+                        f64::from(c.pos[0]),
+                        f64::from(c.pos[1]),
+                        f64::from(c.pos[2]),
+                    );
                 let p = p.round();
                 (
                     [
@@ -817,7 +945,12 @@ impl Game<'_> {
     /// `state` turned by `turns` quarter turns about x, then y, then z, as it lands at `pos`:
     /// vanilla's `BlockState.rotate` for y, and the direction, axis and half properties for x and
     /// z (Create's `StructureTransform`). A property value the block doesn't have stays as it was.
-    pub(super) fn turned_state(&self, state: BlockStateId, pos: [i32; 3], turns: [u8; 3]) -> BlockStateId {
+    pub(super) fn turned_state(
+        &self,
+        state: BlockStateId,
+        pos: [i32; 3],
+        turns: [u8; 3],
+    ) -> BlockStateId {
         use horizon_world::worldgen::structure::Rotation;
         let mut state = state;
         for _ in 0..turns[0] {
@@ -1016,6 +1149,16 @@ impl Game<'_> {
             .iter_mut()
             .find(|b| b.pos == pos)
             .ok_or(Refused::Unknown)?;
+        // Clients draw from the data without its items: a change past those sends the form again.
+        let drawn = |c: &Option<Compound>| {
+            c.clone().map(|mut c| {
+                c.remove(&"Items".into());
+                c
+            })
+        };
+        if drawn(&block.nbt) != drawn(&nbt) {
+            body.form_dirty = true;
+        }
         block.nbt = nbt;
         self.moving_structures.dirty = true;
         Ok(())
@@ -1155,7 +1298,8 @@ impl Game<'_> {
             let cz = (body.pose.position.z.floor() as i32) >> 4;
             let moved = body.pose != body.shown;
             let form_dirty = std::mem::take(&mut body.form_dirty);
-            body.seen.retain(|conn| guests.iter().any(|(c, _)| c == conn));
+            body.seen
+                .retain(|conn| guests.iter().any(|(c, _)| c == conn));
             for &(conn, g) in &guests {
                 let near = (-SEND_RADIUS_CHUNKS..=SEND_RADIUS_CHUNKS).any(|dx| {
                     (-SEND_RADIUS_CHUNKS..=SEND_RADIUS_CHUNKS)
@@ -1167,8 +1311,7 @@ impl Game<'_> {
                     if let Some(mut form) = body.form(id) {
                         // The entity it rides, for the client to draw it where it draws that
                         // entity (a minecart's drawn position lags its server one).
-                        if let (Some(v), Tag::Compound(data)) =
-                            (vehicles.get(&id), &mut form.data)
+                        if let (Some(v), Tag::Compound(data)) = (vehicles.get(&id), &mut form.data)
                         {
                             data.insert(VEHICLE_KEY.into(), Tag::Int(*v as i32));
                         }
@@ -1245,14 +1388,23 @@ impl Game<'_> {
             return;
         }
         let registry = self.pack.assets.registry;
+        let mut carried_nbt: BTreeMap<u32, Compound> = f
+            .block_entities
+            .into_iter()
+            .filter_map(|(i, tag)| match tag {
+                Tag::Compound(c) => Some((i, c)),
+                _ => None,
+            })
+            .collect();
         let blocks: Vec<Carried> = f
             .blocks
             .iter()
-            .filter(|(_, state)| registry.state(BlockStateId(*state)).is_some())
-            .map(|&(pos, state)| Carried {
+            .enumerate()
+            .filter(|(_, (_, state))| registry.state(BlockStateId(*state)).is_some())
+            .map(|(i, &(pos, state))| Carried {
                 pos,
                 state: BlockStateId(state),
-                nbt: None,
+                nbt: carried_nbt.remove(&(i as u32)),
             })
             .collect();
         if blocks.is_empty() {

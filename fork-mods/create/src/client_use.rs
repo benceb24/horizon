@@ -52,6 +52,8 @@ pub fn answer(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -
         p if p.ends_with("valve_handle") && held.is_none() && main => success,
         // `WindmillBearingBlock.useItemOn`: an empty hand toggles it.
         "windmill_bearing" if held.is_none() && !sneaking => success,
+        // `MechanicalBearingBlock.useItemOn`: an empty hand assembles or disassembles it.
+        "mechanical_bearing" if held.is_none() && !sneaking => success,
         // `DeployerBlock.useItemOn`: a click on its front swaps items.
         "deployer" if held != Some("create:wrench") && deployer_front(host, level, click) => success,
         // `ArmBlock.useItemOn`: holding something, it hands it over.

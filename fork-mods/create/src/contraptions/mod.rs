@@ -308,6 +308,15 @@ pub fn structure_id(nbt: &mod_api::Compound) -> Option<mod_api::MovingStructureI
     }
 }
 
+/// The structure a block entity is drawn on: the engine adds its id under this key to a carried
+/// block entity's data while the mod draws it on a moving structure.
+pub fn carried_by(nbt: &mod_api::Compound) -> Option<u64> {
+    match nbt.get(&"HorizonCarriedBy".into()) {
+        Some(mod_api::Tag::Long(v)) => Some(*v as u64),
+        _ => None,
+    }
+}
+
 /// The block entity key the port keeps its structure's id in.
 pub const STRUCTURE: &str = "HorizonStructure";
 

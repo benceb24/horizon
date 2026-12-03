@@ -68,11 +68,14 @@ fn overlay(face: &BakedFace, policy: NativeModelMaterial) -> Option<u32> {
         M::CutoutMipped => gfx::TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY,
         // A model without a `render_type` takes the pass its sprite picks, as the chunk mesher
         // does (`face_transparency`): texels with no alpha are cut out, not drawn solid.
-        M::Model => match face.quad.render_type.unwrap_or(if face.opaque || face.translucent {
-            RenderType::Solid
-        } else {
-            RenderType::CutoutMipped
-        }) {
+        M::Model => match face
+            .quad
+            .render_type
+            .unwrap_or(if face.opaque || face.translucent {
+                RenderType::Solid
+            } else {
+                RenderType::CutoutMipped
+            }) {
             RenderType::Solid if !face.quad.material.force_translucent => {
                 gfx::TERRAIN_MODEL_SOLID_OVERLAY
             }

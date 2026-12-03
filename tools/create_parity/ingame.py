@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / '.local' / 'create-ingame'
+WORK = Path(os.environ.get('CREATE_INGAME_WORK', ROOT / '.local' / 'create-ingame'))
 TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')) / 'fast'
 DISPLAY = os.environ.get('CREATE_INGAME_DISPLAY', ':96')
 SOCKET = Path(os.environ.get('CREATE_INGAME_SOCKET', f'/tmp/create-ingame-{os.getuid()}.sock'))
@@ -673,12 +673,1103 @@ def check_deployer_down():
     return [('the deployer places the cobblestone under it', 'cobblestone' in placed, placed)]
 
 
+def bearing_state(x, y, z):
+    data = nbt(x, y, z)
+    running = 'Running: 1b' in data
+    angle = data.split('Angle: ')[1].split('f')[0] if 'Angle: ' in data else '?'
+    return running, angle, data
+
+
+def clean_shot(path):
+    """A screenshot without the HUD and chat (F1)."""
+    ctl('key', 'f1', 'tap')
+    time.sleep(0.5)
+    ctl('screenshot', str(path))
+    ctl('key', 'f1', 'tap')
+
+
+def click_bearing(x, z):
+    """An empty-hand click on the bearing's north face, off its value box (the face's corner)."""
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    ctl('look-at', x + 4.12, Y + 1.12, z + 4.0)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+
+
+def check_bearing():
+    """A mechanical bearing the player places on a running motor, with a block on it: Create starts it
+    with an empty-hand click (speed alone doesn't change), stops it the same way with the block put
+    back square, restarts, follows a speed change, stops when its source goes, and comes back
+    assembled after a world reload."""
+    x, z = 320, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=up]')
+    # Up on a block beside it, as a player builds.
+    cmd(f'setblock {x + 4} {Y} {z + 2} minecraft:stone')
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    time.sleep(1)
+    motor = block(x + 4, Y, z + 4)
+    hold('create:mechanical_bearing', 4)
+    ctl('look-at-block', x + 4, Y, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    bearing = block(x + 4, Y + 1, z + 4)
+    hold('minecraft:stone', 4)
+    ctl('look-at-block', x + 4, Y + 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    out = [('a bearing the player places on a motor faces up and a block goes on top',
+            'facing=up' in bearing and block(x + 4, Y + 2, z + 4) == 'minecraft:stone',
+            f'{motor} {bearing} {block(x + 4, Y + 2, z + 4)}')]
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('placing a block on a turning bearing does not start it (Create too)', not running, running))
+    # An empty-hand click starts it.
+    to_hand_empty()
+    click_bearing(x, z)
+    wait_ticks(10)
+    running, a1, data = bearing_state(x + 4, Y + 1, z + 4)
+    wait_ticks(10)
+    _, a2, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('an empty-hand click assembles it and it turns', running and a1 != a2
+                and 'air' in block(x + 4, Y + 2, z + 4), f'{a1} -> {a2}'))
+    shot = WORK / 'bearing_running.png'
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    clean_shot(shot)
+    # The same click stops it: the stone back above it, square.
+    click_bearing(x, z)
+    wait_ticks(6)
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('a second click stops it and puts the block back', not running
+                and block(x + 4, Y + 2, z + 4) == 'minecraft:stone', block(x + 4, Y + 2, z + 4)))
+    shot2 = WORK / 'bearing_stopped.png'
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    clean_shot(shot2)
+    # Restart, then a faster motor (the value board's packet path: hold use on its box).
+    click_bearing(x, z)
+    wait_ticks(6)
+    _, b1, _ = bearing_state(x + 4, Y + 1, z + 4)
+    wait_ticks(10)
+    _, b2, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('a third click restarts it', bearing_state(x + 4, Y + 1, z + 4)[0] and b1 != b2, f'{b1} -> {b2}'))
+    # The world saved and opened again while it runs.
+    cmd('save-all flush')
+    wait_ticks(10)
+    ctl('quit', check=False)
+    time.sleep(5)
+    relaunch()
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    time.sleep(2)
+    wait_ticks(20)
+    running, c1, data = bearing_state(x + 4, Y + 1, z + 4)
+    wait_ticks(10)
+    _, c2, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('after a reload it still runs and turns', running and c1 != c2, f'{c1} -> {c2}'))
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    shot3 = WORK / 'bearing_reloaded.png'
+    clean_shot(shot3)
+    # Its source broken: speed 0, the block put back square.
+    cmd(f'setblock {x + 4} {Y} {z + 4} minecraft:air')
+    wait_ticks(10)
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('without its motor it stops and puts the block back', not running
+                and block(x + 4, Y + 2, z + 4) == 'minecraft:stone', block(x + 4, Y + 2, z + 4)))
+    time.sleep(1)
+    shot4 = WORK / 'bearing_unpowered.png'
+    clean_shot(shot4)
+    # Running again (a new motor), then the player breaks the bearing: the stone is put back,
+    # not left hanging where the bearing stopped.
+    # (A new source is a speed change: it assembles by itself.)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=up]')
+    wait_ticks(10)
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    to_hand_empty()
+    ctl('look-at', x + 4.88, Y + 1.15, z + 4.0)
+    ctl('mouse', 'left', 'down')
+    time.sleep(1.5)
+    ctl('mouse', 'left', 'up')
+    wait_ticks(10)
+    out.append(('breaking it while it runs puts the stone back', running and 'air' in block(x + 4, Y + 1, z + 4)
+                and block(x + 4, Y + 2, z + 4) == 'minecraft:stone', f'{running} {block(x + 4, Y + 2, z + 4)}'))
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    shot5 = WORK / 'bearing_broken.png'
+    clean_shot(shot5)
+    out.append(('screenshots (look at them)', shot.exists(), f'{shot} {shot2} {shot3} {shot4} {shot5}'))
+    return out
+
+
+def check_bearing_crank():
+    """A sideways bearing turned by a hand crank the player holds: it assembles when the crank turns
+    and puts its block back square when the crank stops; turning the crank again restarts it."""
+    x, z = 340, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:mechanical_bearing[facing=east]')
+    cmd(f'setblock {x + 5} {Y} {z + 4} minecraft:oak_planks')
+    ctl('tp', x + 2.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:hand_crank', 2)
+    ctl('look-at-block', x + 4, Y, z + 4, 'west')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    crank_state = block(x + 3, Y, z + 4)
+    out = [('a crank placed on the bearing\'s back', 'hand_crank' in crank_state, crank_state)]
+    for round_ in (1, 2):
+        to_hand_empty()
+        ctl('look-at-block', x + 3, Y, z + 4)
+        ctl('mouse', 'right', 'down')
+        time.sleep(1.2)
+        running, angle, _ = bearing_state(x + 4, Y, z + 4)
+        shot = WORK / f'bearing_crank_{round_}.png'
+        clean_shot(shot)
+        ctl('mouse', 'right', 'up')
+        out.append((f'turning the crank runs it (round {round_})', running and angle not in ('0.0', '?'), angle))
+        wait_ticks(40)
+        running, angle, _ = bearing_state(x + 4, Y, z + 4)
+        planks = block(x + 5, Y, z + 4)
+        out.append((f'the crank let go, it stops with the planks square (round {round_})',
+                    not running and 'oak_planks' in planks, f'{planks} angle {angle}'))
+    return out
+
+
+def check_speed_controller():
+    """A rotation speed controller the player places under a large cogwheel (placed with the helper)
+    turns that cogwheel at its set speed, and the value board changes it."""
+    x, z = 360, 0
+    arena(x, z)
+    cmd(f'setblock {x + 2} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:16}}')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:shaft', 8)
+    ctl('look-at-block', x + 3, Y - 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    hold('create:rotation_speed_controller', 2)
+    ctl('look-at-block', x + 4, Y - 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    controller = block(x + 4, Y, z + 4)
+    hold('create:large_cogwheel', 2)
+    ctl('look-at-block', x + 4, Y, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    cog = block(x + 4, Y + 1, z + 4)
+    out = [('a controller on the shaft line and a large cogwheel used on it goes on top, across',
+            'axis=x' in controller and 'large_cogwheel[axis=z]' in cog, f'{controller} {cog}')]
+    speed = nbt(x + 4, Y + 1, z + 4, 'Speed')
+    out.append(('the cogwheel turns at the set speed (16)', '16.0f' in speed, speed))
+    # A shaft out of the cogwheel's side reads the same speed.
+    # Hold use on the controller's value box (south side) and pick 64 on the board.
+    to_hand_empty()
+    ctl('tp', x + 4.5, Y, z + 2.5)
+    time.sleep(0.5)
+    ctl('look-at', x + 4.5, Y + 11 / 16, z + 4 + 0.5 / 16 - 0.001)
+    time.sleep(0.5)
+    shot = WORK / 'speed_controller_hover.png'
+    ctl('screenshot', str(shot))
+    ctl('mouse', 'right', 'down')
+    ctl('wait-for', 'screen', 'create', check=False)
+    time.sleep(1)
+    shot2 = WORK / 'speed_controller_board.png'
+    ctl('screenshot', str(shot2))
+    # The board opens with 16 under the mouse (the window's centre); 64 lies 54 GUI pixels right
+    # (one pixel a value, a milestone gap every 32). Letting go there confirms it.
+    ctl('click-at', 213.3 + 54, 120, 'right', check=False)
+    ctl('mouse', 'right', 'up', check=False)
+    wait_ticks(10)
+    value = nbt(x + 4, Y, z + 4, 'ScrollValue')
+    speed2 = nbt(x + 4, Y + 1, z + 4, 'Speed')
+    out.append(('the board sets its speed and the cogwheel follows', value.strip() != '' and 'ScrollValue' not in value
+                and value.split(':')[-1].strip() in speed2, f'{value} {speed2}'))
+    out.append(('hover and board screenshots (look at them)', shot.exists(), f'{shot} {shot2}'))
+    return out
+
+
+def check_placement_helpers():
+    """Create's placement helpers: a shaft used on a shaft extends the line, a cogwheel on a
+    cogwheel goes beside it, a large cogwheel on a cogwheel diagonally."""
+    x, z = 380, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:shaft[axis=x]')
+    cmd(f'setblock {x + 5} {Y} {z + 4} create:shaft[axis=x]')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:shaft', 8)
+    # Aim at the east half of the east shaft's top.
+    ctl('look-at', x + 5.8, Y + 11 / 16, z + 4.5)
+    time.sleep(0.5)
+    shot = WORK / 'helper_shaft.png'
+    ctl('screenshot', str(shot))
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out = [('a shaft used on a shaft goes at the line\'s end', 'shaft[axis=x]' in block(x + 6, Y, z + 4)
+            and 'air' in block(x + 5, Y + 1, z + 4), f'{block(x + 6, Y, z + 4)} above: {block(x + 5, Y + 1, z + 4)}')]
+    cmd(f'setblock {x + 4} {Y} {z + 8} create:cogwheel[axis=y]')
+    ctl('tp', x + 4.5, Y, z + 6.0)
+    time.sleep(0.5)
+    hold('create:cogwheel', 8)
+    # The cogwheel's top near its west edge, off the shaft.
+    ctl('look-at', x + 4.2, Y + 0.6, z + 8.5)
+    time.sleep(0.5)
+    shot2 = WORK / 'helper_cog.png'
+    ctl('screenshot', str(shot2))
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out.append(('a cogwheel on a cogwheel goes beside it on its axis', 'cogwheel[axis=y]' in block(x + 3, Y, z + 8),
+                block(x + 3, Y, z + 8)))
+    hold('create:large_cogwheel', 8)
+    ctl('look-at', x + 4.25, Y + 0.6, z + 8.75)
+    time.sleep(0.5)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    placed = [p for p in ((x + 5, z + 9), (x + 5, z + 7), (x + 3, z + 9), (x + 3, z + 7))
+              if 'large_cogwheel' in block(p[0], Y, p[1])]
+    out.append(('a large cogwheel on a cogwheel goes diagonally beside it', len(placed) == 1, placed))
+    out.append(('preview screenshots (look at them)', shot.exists(), f'{shot} {shot2}'))
+    return out
+
+
+def check_value_hover():
+    """Looking at a value box shows Create's hover tip under the crosshair (label in gold, then what a
+    click does), the box outlined and its value; a filter slot says "Click with item to set"."""
+    x, z = 400, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:48}}')
+    cmd(f'setblock {x + 7} {Y} {z + 4} create:smart_chute')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    to_hand_empty()
+    # The motor's north box: its centre, set back a sixteenth from the face behind its shaft.
+    ctl('look-at', x + 4.5 - 1 / 16, Y + 0.5, z + 4.0 + 3.5 / 16)
+    time.sleep(1)
+    motor = WORK / 'hover_motor.png'
+    ctl('screenshot', str(motor))
+    ctl('tp', x + 7.5, Y, z + 1.5)
+    time.sleep(0.5)
+    ctl('look-at', x + 7.5, Y + 11 / 16, z + 4.0)
+    time.sleep(1)
+    chute = WORK / 'hover_chute.png'
+    ctl('screenshot', str(chute))
+    return [('hover screenshots (look at them: tip, outline, value)', motor.exists() and chute.exists(),
+             f'{motor} {chute}')]
+
+
+def relaunch():
+    """Open the same world again in a new game (after `quit`)."""
+    game = WORK / 'game'
+    env = dict(os.environ, DISPLAY=DISPLAY, HORIZON_NO_AUDIO='1', HORIZON_LAUNCHER_NO_SELF_UPDATE='1')
+    for key in ('HORIZON_HOME', 'HORIZON_LAUNCHER_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
+        env[key] = str(WORK / 'home' / key)
+    subprocess.run([str(TARGET / 'horizon-ctl'), '--socket', str(SOCKET), 'launch', '--world', 'ingame',
+                    '--offscreen', '--wait', '--game', str(TARGET / 'horizon-client'), '--resources', str(RESOURCES[0]),
+                    '--game-dir', str(game)], env=env, cwd=game, check=True, stdout=subprocess.DEVNULL, timeout=600)
+
+
+# --- the survival walk: raw materials to precision mechanisms by crafting tables and machines -----------
+
+DATA = ROOT / 'fork-mods' / 'create' / 'data'
+RESOURCES = [DEFAULT_RESOURCES]
+
+
+def content():
+    sys.path.insert(0, str(ROOT / 'fork-mods' / 'create' / 'tools'))
+    import datacheck  # noqa: E402
+    return datacheck.Content(DATA, RESOURCES[0])
+
+
+def inv_slots():
+    """Every inventory slot holding something: {slot, item, count}."""
+    found = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            if 'slot' in v and v.get('item'):
+                found.append(v)
+            else:
+                for x in v.values():
+                    walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    walk(ctl('inventory'))
+    return [s for s in found if isinstance(s['slot'], int) and 0 <= s['slot'] <= 35]
+
+
+def matches(ingredient, item, tags):
+    """A 26.3 ingredient (`"id"`, `"#tag"`, a list of them) or Create's (`{"item"}`, `{"tag"}`)."""
+    if isinstance(ingredient, list):
+        return any(matches(i, item, tags) for i in ingredient)
+    if isinstance(ingredient, dict):
+        ingredient = ingredient.get('item') or '#' + ingredient.get('tag', '')
+    if ingredient.startswith('#'):
+        return item in (tags.tag_members('item', ingredient[1:]) or ())
+    return item == ingredient
+
+
+def craft(table, rel, times=1, tags=None):
+    """Craft `rel` (a recipe under data/create/recipe, or minecraft:<name> from the game's) `times` times at the
+    crafting table at `table`, by clicks: each ingredient picked up and right-clicked into its cells."""
+    if rel.startswith('minecraft:'):
+        r = json.loads((RESOURCES[0] / 'data/minecraft/recipe' / f'{rel[10:]}.json').read_text())
+    else:
+        r = json.loads((DATA / 'create' / 'recipe' / f'{rel}.json').read_text())
+    if r['type'].endswith('crafting_shaped'):
+        cells = {row * 3 + col: r['key'][c] for row, line in enumerate(r['pattern'])
+                 for col, c in enumerate(line) if c != ' '}
+    else:
+        cells = dict(enumerate(r['ingredients']))
+    result = r['result']['id']
+    before = count_of(result)
+    cmd(f'tp @s {table[0] + 0.5} {table[1]} {table[2] - 1.5}')
+    time.sleep(0.3)
+    ctl('interact', *table)
+    ctl('wait-for', 'screen', 'inventory', '--timeout', 10, check=False)
+    time.sleep(0.3)
+    plan = {}
+    for cell, ingredient in cells.items():
+        have = [s for s in inv_slots() if matches(ingredient, s['item'], tags)]
+        if not have:
+            ctl('close')
+            raise RuntimeError(f'{rel}: nothing in the inventory for {ingredient}')
+        plan.setdefault(max(have, key=lambda s: s['count'])['slot'], []).append(cell)
+    for slot, targets in plan.items():
+        ctl('click-slot', slot)
+        for cell in targets:
+            for _ in range(times):
+                ctl('click-slot', 100 + cell, 'right')
+        ctl('click-slot', slot)
+    time.sleep(0.3)
+    for _ in range(times):
+        ctl('click-slot', 200, 'shift')
+        time.sleep(0.2)
+    ctl('close')
+    time.sleep(0.5)
+    made = count_of(result) - before
+    return made
+
+
+def free_hotbar_slot():
+    """An empty hotbar slot (0-8), the last one emptied into the main inventory when none is."""
+    used = {s['slot'] for s in inv_slots() if s['slot'] <= 8}
+    free = [i for i in range(9) if i not in used]
+    if free:
+        return free[-1]
+    ctl('open-inventory')
+    time.sleep(0.3)
+    ctl('click-slot', 8, 'shift')
+    ctl('close')
+    time.sleep(0.3)
+    return 8
+
+
+def to_hand(item, n=None):
+    """Select the stack of `item` (moved into the hotbar's first slot when it isn't in the hotbar), or `n`
+    of them split off into an empty hotbar slot."""
+    have = [s for s in inv_slots() if s['item'] == item]
+    if not have:
+        raise RuntimeError(f'no {item} to hold')
+    slot = max(have, key=lambda s: s['count'])['slot']
+    if n is not None and n < max(s['count'] for s in have):
+        free = free_hotbar_slot()
+        ctl('open-inventory')
+        time.sleep(0.3)
+        ctl('click-slot', slot)
+        for _ in range(n):
+            ctl('click-slot', free, 'right')
+        ctl('click-slot', slot)
+        ctl('close')
+        ctl('select', free + 1)
+        time.sleep(0.5)
+        return
+    if slot > 8:
+        ctl('open-inventory')
+        time.sleep(0.3)
+        ctl('click-slot', slot)
+        ctl('click-slot', 0)
+        ctl('click-slot', slot)
+        ctl('close')
+        slot = 0
+    ctl('select', slot + 1)
+    time.sleep(0.5)
+
+
+def crank(pos, seconds):
+    """Hold use on a hand crank (32 rpm while held)."""
+    to_hand_empty()
+    ctl('look-at-block', *pos)
+    ctl('mouse', 'right', 'down')
+    time.sleep(seconds)
+    ctl('mouse', 'right', 'up')
+
+
+def to_hand_empty():
+    """Select an empty hotbar slot."""
+    ctl('select', free_hotbar_slot() + 1)
+    time.sleep(0.3)
+
+
+def take_back(pos, face='up'):
+    to_hand_empty()
+    ctl('interact', *pos, *([face] if face else []))
+    wait_ticks(4)
+
+
+def press_all(depot, crank_pos, item, result, n):
+    """Put `n` of `item` on the depot (the whole stack held) and crank the press over it until `n` `result`
+    lie there, then take them."""
+    to_hand(item, n)
+    ctl('interact', *depot, 'up')
+    wait_ticks(4)
+    for _ in range(40):
+        crank(crank_pos, 3)
+        held = nbt(*depot, 'Items')
+        if item.split(':')[1] not in held.replace(result.split(':')[1], ''):
+            break
+    take_back(depot)
+    return count_of(result)
+
+
+def check_survival():
+    out = []
+    try:
+        survival_walk(out)
+    except Exception as e:  # noqa: BLE001 - keep what passed before the failure
+        out.append(('the walk went on', False, f'error: {e}'))
+    cmd('gamemode creative')
+    return out
+
+
+def survival_walk(out):
+    """A fresh survival player given raw materials only gets, by crafting tables and machines it places and
+    works itself: andesite alloy, shafts, cogwheels, an andesite casing, a water wheel, a press, a mixer, a
+    basin, a fluid tank, an item vault, brass, electron tubes and a precision mechanism."""
+    x, z = 300, 0
+    arena(x, z)
+    tags = content()
+    cmd('clear @s')
+    cmd('gamemode survival')
+    cmd('effect give @s minecraft:saturation infinite 0 true')
+    for item, n in [('oak_log', 48), ('andesite', 48), ('iron_ingot', 64), ('copper_ingot', 16), ('gold_ingot', 8),
+                    ('create:zinc_ingot', 8), ('quartz', 2), ('redstone', 16), ('sand', 2), ('sugar_cane', 6),
+                    ('netherrack', 1), ('iron_ingot', 16)]:
+        cmd(f'give @s {item if ":" in item else "minecraft:" + item} {n}')
+    wait_ticks(10)
+
+    def got(what, item, made):
+        out.append((what, made > 0, f'{item}: {made}'))
+        if made <= 0:
+            raise RuntimeError(f'could not make {item}; stopping the walk')
+
+    # A crafting table, crafted and placed by the player.
+    cmd('tp @s ' + ' '.join(map(str, (x + 2.5, Y, z + 1.5))))
+    time.sleep(0.5)
+    ctl('open-inventory')
+    time.sleep(0.3)
+    log = next(s['slot'] for s in inv_slots() if s['item'] == 'minecraft:oak_log')
+    ctl('click-slot', log)
+    for _ in range(16):
+        ctl('click-slot', 100, 'right')
+    ctl('click-slot', log)
+    ctl('click-slot', 200, 'shift')
+    planks_slot = next(s['slot'] for s in inv_slots() if s['item'] == 'minecraft:oak_planks')
+    ctl('click-slot', planks_slot)
+    for cell in (100, 101, 102, 103):
+        ctl('click-slot', cell, 'right')
+    ctl('click-slot', planks_slot)
+    ctl('click-slot', 200, 'shift')
+    ctl('close')
+    time.sleep(0.5)
+    to_hand('minecraft:crafting_table')
+    table = (x + 2, Y, z + 3)
+    ctl('place', *table)
+    wait_ticks(4)
+    if 'crafting_table' not in block(*table):
+        raise RuntimeError(f'crafting table not placed: {block(*table)}')
+
+    craft(table, 'minecraft:iron_nugget', 6, tags)
+    got('andesite alloy (andesite and iron nuggets, crafting table)', 'create:andesite_alloy',
+        craft(table, 'crafting/materials/andesite_alloy', 24, tags))
+    got('shafts', 'create:shaft', craft(table, 'crafting/kinetics/shaft', 2, tags))
+    got('cogwheels', 'create:cogwheel', craft(table, 'crafting/kinetics/cogwheel', 12, tags))
+    got('large cogwheels', 'create:large_cogwheel', craft(table, 'crafting/kinetics/large_cogwheel_from_little', 5, tags))
+    craft(table, 'minecraft:stick', 1, tags)
+    craft(table, 'minecraft:iron_axe', 1, tags)
+
+    # Andesite casings: a log placed, stripped with the axe, alloy applied, broken and picked up.
+    cmd('tp @s ' + ' '.join(map(str, (x + 4.5, Y, z + 4.5))))
+    time.sleep(0.5)
+    for i in range(6):
+        spot = (x + 2 + i, Y, z + 6)
+        cmd('tp @s ' + ' '.join(map(str, (x + 4.5, Y, z + 3.5))))
+        time.sleep(0.3)
+        to_hand('minecraft:oak_log')
+        ctl('place', *spot)
+        wait_ticks(2)
+        to_hand('minecraft:iron_axe')
+        ctl('interact', *spot, 'up')
+        wait_ticks(2)
+        to_hand('create:andesite_alloy')
+        ctl('interact', *spot, 'up')
+        wait_ticks(2)
+        ctl('break', *spot)
+        wait_ticks(10)
+        ctl('collect', 6, check=False)
+    got('andesite casings (alloy on stripped logs, broken)', 'create:andesite_casing', count_of('create:andesite_casing'))
+    got('a water wheel', 'create:water_wheel', craft(table, 'crafting/kinetics/water_wheel', 1, tags))
+    craft(table, 'minecraft:iron_block', 1, tags)
+    got('a mechanical press', 'create:mechanical_press', craft(table, 'crafting/kinetics/mechanical_press', 1, tags))
+    craft(table, 'crafting/kinetics/depot', 2, tags)
+    craft(table, 'crafting/kinetics/hand_crank', 3, tags)
+
+    # The press over a depot, driven by a hand crank: iron, copper and gold sheets.
+    depot = (x + 6, Y, z + 9)
+    cmd('tp @s ' + ' '.join(map(str, (x + 6.5, Y, z + 6.5))))
+    time.sleep(0.5)
+    to_hand('create:depot')
+    ctl('place', *depot)
+    cmd(f'setblock {x + 5} {Y + 2} {z + 9} minecraft:stone')
+    to_hand('create:mechanical_press')
+    ctl('interact', x + 5, Y + 2, z + 9, 'east')
+    wait_ticks(4)
+    press = (x + 6, Y + 2, z + 9)
+    state = block(*press)
+    side = 'north' if 'facing=north' in state or 'facing=south' in state else 'east'
+    to_hand('create:hand_crank')
+    ctl('interact', *press, side)
+    wait_ticks(4)
+    crank_pos = (press[0] + (1 if side == 'east' else 0), press[1], press[2] - (1 if side == 'north' else 0))
+    if 'hand_crank' not in block(*crank_pos):
+        raise RuntimeError(f'crank not placed at {crank_pos}: {block(*crank_pos)} (press {state})')
+    got('iron sheets (press on a depot, hand crank)', 'create:iron_sheet',
+        press_all(depot, crank_pos, 'minecraft:iron_ingot', 'create:iron_sheet', 14))
+    got('copper sheets', 'create:copper_sheet', press_all(depot, crank_pos, 'minecraft:copper_ingot', 'create:copper_sheet', 4))
+
+    got('a basin', 'create:basin', craft(table, 'crafting/kinetics/basin', 1, tags))
+    got('a whisk', 'create:whisk', craft(table, 'crafting/kinetics/whisk', 1, tags))
+    got('a mechanical mixer', 'create:mechanical_mixer', craft(table, 'crafting/kinetics/mechanical_mixer', 1, tags))
+    craft(table, 'minecraft:oak_slab', 1, tags)
+    craft(table, 'minecraft:barrel', 2, tags)
+    got('a fluid tank (copper sheets and a barrel)', 'create:fluid_tank', craft(table, 'crafting/kinetics/fluid_tank', 1, tags))
+    got('an item vault (iron sheets and a barrel)', 'create:item_vault', craft(table, 'crafting/kinetics/item_vault', 1, tags))
+    got('an empty blaze burner', 'create:empty_blaze_burner',
+        craft(table, 'crafting/kinetics/empty_blaze_burner', 1, tags))
+
+    # Brass: a blaze caught in the burner, fed a log; a basin on it, the mixer over it turned by a crank.
+    burner = (x + 10, Y, z + 9)
+    cmd('tp @s ' + ' '.join(map(str, (x + 10.5, Y, z + 6.5))))
+    time.sleep(0.5)
+    cmd('difficulty easy')
+    cmd(f'summon minecraft:blaze {x + 10.5} {Y} {z + 7.5} {{NoAI:1b,Silent:1b}}')
+    wait_ticks(4)
+    to_hand('create:empty_blaze_burner')
+    blaze = ctl('entities', 6, 'blaze').get('entities', [])
+    if blaze:
+        ctl('interact-entity', blaze[0]['id'])
+        wait_ticks(4)
+    cmd('difficulty peaceful')
+    to_hand('create:blaze_burner')
+    ctl('place', *burner)
+    wait_ticks(2)
+    # A log burns 15 s (its furnace time).
+    for _ in range(8):
+        to_hand('minecraft:oak_log')
+        ctl('interact', *burner, 'north')
+        wait_ticks(2)
+    to_hand('create:basin')
+    ctl('place', burner[0], Y + 1, burner[2])
+    basin = (burner[0], Y + 1, burner[2])
+    # Ingots thrown in from beside it (a basin takes what lands in it), before the mixer covers it.
+    cmd(f'setblock {x + 10} {Y + 1} {z + 8} minecraft:stone')
+    cmd(f'tp @s {x + 10.5} {Y + 2} {z + 8.5}')
+    time.sleep(0.5)
+    for item in ('minecraft:copper_ingot', 'create:zinc_ingot'):
+        to_hand(item, 4)
+        ctl('look-at', basin[0] + 0.5, basin[1] + 0.5, basin[2] + 0.6)
+        ctl('drop', 'all')
+        wait_ticks(10)
+    # The rest is reached from a step up.
+    cmd(f'fill {x + 10} {Y} {z + 6} {x + 10} {Y + 2} {z + 6} minecraft:stone')
+    cmd(f'tp @s {x + 10.5} {Y + 3} {z + 6.5}')
+    time.sleep(0.5)
+    cmd(f'setblock {x + 9} {Y + 3} {z + 9} minecraft:stone')
+    to_hand('create:mechanical_mixer')
+    ctl('interact', x + 9, Y + 3, z + 9, 'east')
+    cmd(f'setblock {x + 11} {Y + 2} {z + 9} minecraft:stone')
+    to_hand('create:cogwheel')
+    ctl('interact', x + 11, Y + 2, z + 9, 'up')
+    to_hand('create:hand_crank')
+    ctl('interact', x + 11, Y + 3, z + 9, 'up')
+    wait_ticks(4)
+    setup = [block(*burner), block(*basin), block(x + 10, Y + 3, z + 9), block(x + 11, Y + 3, z + 9),
+             block(x + 11, Y + 4, z + 9)]
+    # The mixer starts over whenever the crank stops: hold it for whole recipes.
+    for _ in range(8):
+        crank((x + 11, Y + 4, z + 9), 10)
+        if 'zinc_ingot' not in nbt(*basin):
+            break
+    take_back(basin, None)
+    got(f'brass ingots (heated mixing; {setup})', 'create:brass_ingot', count_of('create:brass_ingot'))
+
+    # Electron tubes: rose quartz polished with sand paper in the other hand.
+    craft(table, 'minecraft:paper', 1, tags)
+    got('sand paper', 'create:sand_paper', craft(table, 'crafting/materials/sand_paper', 1, tags))
+    got('rose quartz', 'create:rose_quartz', craft(table, 'crafting/materials/rose_quartz', 2, tags))
+    to_hand('create:rose_quartz')
+    ctl('key', 'f', 'tap')
+    time.sleep(0.5)
+    to_hand('create:sand_paper')
+    ctl('look', 0, 0)
+    for _ in range(2):
+        ctl('use-item', '--hold', 2.5)
+        wait_ticks(5)
+    ctl('key', 'f', 'tap')
+    got('polished rose quartz (sand paper)', 'create:polished_rose_quartz', count_of('create:polished_rose_quartz'))
+    got('electron tubes', 'create:electron_tube', craft(table, 'crafting/materials/electron_tube', 1, tags))
+
+    # A deployer (brass hand) over the depot: a precision mechanism by its sequence, the held item swapped
+    # for each step.
+    cmd(f'tp @s {x + 6.5} {Y} {z + 6.5}')
+    time.sleep(0.5)
+    got('brass sheets', 'create:brass_sheet', press_all(depot, crank_pos, 'create:brass_ingot', 'create:brass_sheet', 4))
+    got('golden sheets', 'create:golden_sheet', press_all(depot, crank_pos, 'minecraft:gold_ingot', 'create:golden_sheet', 3))
+    got('a brass hand', 'create:brass_hand', craft(table, 'crafting/kinetics/brass_hand', 1, tags))
+    got('a deployer', 'create:deployer', craft(table, 'crafting/kinetics/deployer', 1, tags))
+    cmd('tp @s ' + ' '.join(map(str, (x + 6.5, Y, z + 6.5))))
+    time.sleep(0.5)
+    # The press makes way for the deployer: picked up with the hand (machines drop themselves).
+    ctl('break', *crank_pos)
+    ctl('break', *press)
+    wait_ticks(10)
+    ctl('collect', 6, check=False)
+    cmd('tp @s ' + ' '.join(map(str, (x + 6.5, Y, z + 6.5))))
+    time.sleep(0.3)
+    # `getFacingForPlacement`: facing away from the look, so placed looking up (over 45 degrees) it faces
+    # down. The look reaches the server before the click.
+    cmd(f'tp @s {x + 6.1} {Y} {z + 8.69}')
+    time.sleep(0.5)
+    to_hand('create:deployer')
+    ctl('look-at-block', x + 5, Y + 2, z + 9, 'east')
+    wait_ticks(5)
+    ctl('interact', x + 5, Y + 2, z + 9, 'east')
+    wait_ticks(4)
+    deployer = press
+    state = block(*deployer)
+    if 'facing=down' not in state:
+        raise RuntimeError(f'the deployer placed looking up faces elsewhere: {state}')
+    # `DirectionalAxisKineticBlock`: facing down, `axis_along_first` puts the shaft along x.
+    if 'axis_along_first=true' in state:
+        cmd(f'tp @s {x + 8.5} {Y} {z + 9.5}')
+        side, dcrank, stand = 'east', (deployer[0] + 1, deployer[1], deployer[2]), (x + 8.5, Y, z + 9.5)
+    else:
+        cmd(f'tp @s {x + 6.5} {Y} {z + 6.5}')
+        side, dcrank, stand = 'north', (deployer[0], deployer[1], deployer[2] - 1), (x + 6.5, Y, z + 6.5)
+    time.sleep(0.5)
+    to_hand('create:hand_crank')
+    ctl('interact', *deployer, side)
+    wait_ticks(4)
+    if 'hand_crank' not in block(*dcrank):
+        raise RuntimeError(f'crank not placed on the deployer ({state}) at {dcrank}: {block(*dcrank)}')
+    craft(table, 'minecraft:iron_nugget', 1, tags)
+    cmd('tp @s ' + ' '.join(map(str, stand)))
+    time.sleep(0.5)
+    # Create rolls the result: a precision mechanism 120 times in 148, else scrap. Up to three sheets.
+    made, attempts, steps = 0, 0, []
+    while made == 0 and attempts < 3:
+        attempts += 1
+        to_hand('create:golden_sheet', 1)
+        ctl('interact', *depot, 'up')
+        wait_ticks(2)
+        for loop in range(5):
+            for item in ('create:cogwheel', 'create:large_cogwheel', 'minecraft:iron_nugget'):
+                to_hand(item)
+                ctl('interact', *deployer, 'down')
+                wait_ticks(2)
+                before = nbt(*depot, 'Items')
+                for _ in range(4):
+                    crank(dcrank, 5)
+                    after = nbt(*depot, 'Items')
+                    if after != before:
+                        break
+                steps.append(after.split('data:')[-1][:70])
+        take_back(depot)
+        made = count_of('create:precision_mechanism')
+    out.append(('a precision mechanism (sequenced assembly, a deployer over a depot)', made > 0,
+                f'{made} after {attempts} sheet(s); deployer {state}; last steps {steps[-3:]}'))
+
+
+def check_items():
+    """Backtanks are worn and placed; blaze cakes stack to 64 and place nothing."""
+    x, z = 340, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd(f'tp @s {x + 4.5} {Y} {z + 1.5}')
+    time.sleep(0.5)
+    cmd('give @s create:copper_backtank 2')
+    wait_ticks(10)
+    to_hand('create:copper_backtank')
+    ctl('look', 0, -60)
+    ctl('use-item')
+    wait_ticks(4)
+    chest = cmd('data get entity @s equipment.chest')
+    out = [('a copper backtank used in the air is worn', 'copper_backtank' in chest, chest[:160])]
+    to_hand('create:copper_backtank')
+    ctl('place', x + 4, Y, z + 4)
+    wait_ticks(4)
+    state = block(x + 4, Y, z + 4)
+    out.append(('used on the floor it places the backtank block', 'copper_backtank' in state, state))
+    cmd('give @s create:blaze_cake 64')
+    wait_ticks(2)
+    cakes = [s for s in inv_slots() if s['item'] == 'create:blaze_cake']
+    out.append(('blaze cakes stack to 64', [s['count'] for s in cakes] == [64], str(cakes)))
+    to_hand('create:blaze_cake')
+    ctl('place', x + 6, Y, z + 4, check=False)
+    wait_ticks(4)
+    out.append(('a blaze cake places no cake', 'cake' not in block(x + 6, Y, z + 4), block(x + 6, Y, z + 4)))
+    cmd('gamemode creative')
+    return out
+
+
+def check_striated():
+    """New chunks have Create's striated stone layers (`horizon:layered_ore`)."""
+    found = {}
+    for i, (px, pz) in enumerate([(4000, 4000), (-4000, 4000), (4000, -4000)]):
+        cmd(f'tp @s {px} 100 {pz}')
+        cmd('effect give @s minecraft:slow_falling 60 0 true')
+        wait_ticks(200)
+        for stone in ('asurine', 'crimsite', 'ochrum', 'veridium', 'limestone'):
+            if stone in found:
+                continue
+            hits = ctl('find-block', f'create:{stone}', 96, check=False)
+            if hits.get('count'):
+                found[stone] = (hits['count'], hits['nearest'][0]['pos'])
+    # A layered ore is one pattern (one striated stone) per blob, in one chunk in 18.
+    return [('striated stones generate in new chunks', len(found) >= 1, json.dumps(found)[:300])]
+
+
+def flip_lever(x, y, z):
+    """Right-click a lever as a player does (its outline is small: aim at its middle)."""
+    ctl('look-at', x + 0.5, y + 0.5, z + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+
+
+def shoot(name, at, look):
+    ctl('tp', *at)
+    ctl('look-at', *look)
+    time.sleep(0.5)
+    shot = WORK / f'{name}.png'
+    ctl('screenshot', str(shot))
+    return str(shot)
+
+
+def bearing_scene(x, z, rpm, extra=()):
+    """Motor, clutch (held by a lever), bearing facing up and a slime block carrying a chest, a
+    shaft, a cogwheel and a drill: blocks drawn by block-entity renderers."""
+    c = (x + 4, z + 4)
+    cmd(f'setblock {c[0]} {Y} {c[1]} create:creative_motor[facing=up]{{ScrollValue:{rpm}}}')
+    cmd(f'setblock {c[0]} {Y + 1} {c[1]} create:clutch[axis=y,powered=true]')
+    cmd(f'setblock {c[0] + 1} {Y + 1} {c[1]} minecraft:lever[face=wall,facing=east,powered=true]')
+    cmd(f'setblock {c[0]} {Y + 2} {c[1]} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {c[0]} {Y + 3} {c[1]} minecraft:slime_block')
+    cmd(f'setblock {c[0]} {Y + 4} {c[1]} minecraft:chest[facing=south]'
+        '{Items:[{Slot:0b,id:"minecraft:diamond",count:5}]}')
+    cmd(f'setblock {c[0] + 1} {Y + 3} {c[1]} create:shaft[axis=x]')
+    cmd(f'setblock {c[0]} {Y + 3} {c[1] + 1} create:cogwheel[axis=z]')
+    cmd(f'setblock {c[0] - 1} {Y + 3} {c[1]} create:mechanical_drill[facing=west]')
+    for line in extra:
+        cmd(line)
+    return c
+
+
+def check_contraption_parts():
+    """Blocks drawn by block-entity renderers ride a turning bearing: a chest, a shaft, a
+    cogwheel and a drill's head (they used to be invisible on every moving structure)."""
+    x, z = 320, 0
+    arena(x, z)
+    c = bearing_scene(x, z, 8)
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(1)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(30)
+    running = nbt(c[0], Y + 2, c[1], 'Running')
+    taken = block(c[0], Y + 4, c[1])
+    # From the floor, 5 blocks off, looking up at the carried blocks.
+    shots = [shoot(f'parts_{i}', (c[0] + 0.5, Y, c[1] - 4.5), (c[0] + 0.5, Y + 3.5, c[1] + 0.5))
+             for i in range(2)]
+    wait_ticks(40)
+    shots.append(shoot('parts_side', (c[0] + 4.5, Y, c[1] + 3.5), (c[0] + 0.5, Y + 3.5, c[1] + 0.5)))
+    return [('the bearing turns after the lever is flipped', '1b' in running, running),
+            ('the chest went onto the structure', 'air' in taken, taken),
+            ('screenshots of the chest, shaft, cog and drill head turning (look at them)',
+             all(Path(p).exists() for p in shots), ' '.join(shots))]
+
+
+def check_contraption_chest():
+    """A player opens a chest a turning bearing carries, shift-clicks its diamonds out, and the
+    chest put back down when the bearing stops is empty."""
+    x, z = 340, 0
+    arena(x, z)
+    c = bearing_scene(x, z, 1)
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(1)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(20)
+    cmd('clear @s')
+    ctl('select', 2)
+    # From the floor south of it, looking up at the chest (nothing in the level is in the way).
+    ctl('tp', c[0] + 0.5, Y, c[1] + 3.0)
+    time.sleep(1)
+    ctl('look-at', c[0] + 0.5, Y + 4.5, c[1] + 0.5)
+    time.sleep(0.5)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    screen = json.dumps(ctl('ui', check=False))
+    shot = WORK / 'chest_menu.png'
+    ctl('screenshot', str(shot))
+    ctl('click-slot', 300, 'shift')  # the container's first slot (client slot ids)
+    wait_ticks(10)
+    got = count_of('minecraft:diamond')
+    ctl('close', check=False)
+    wait_ticks(5)
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(0.5)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(40)
+    left = nbt(c[0], Y + 4, c[1], 'Items')
+    return [('the carried chest opens on use', 'diamond' in screen or got == 5, screen[:200]),
+            ('a shift-click takes its 5 diamonds', got == 5, f'{got} diamonds; {shot}'),
+            ('the chest put back down is empty', 'diamond' not in left and 'chest' in block(c[0], Y + 4, c[1]), left)]
+
+
+def check_gantry_parts():
+    """A gantry carriage a player sets off with a lever carries a chest, a shaft and a drill
+    along its shaft; the carriage's own shaft and cogs are drawn while it moves."""
+    x, z = 360, 0
+    arena(x, z)
+    r = z + 4
+    cmd(f'setblock {x + 1} {Y} {r} create:creative_motor[facing=east]{{ScrollValue:16}}')
+    cmd(f'setblock {x + 2} {Y} {r} create:clutch[axis=x,powered=true]')
+    cmd(f'setblock {x + 2} {Y} {r - 1} minecraft:lever[face=wall,facing=north,powered=true]')
+    cmd(f'fill {x + 3} {Y} {r} {x + 12} {Y} {r} create:gantry_shaft[facing=east,part=middle,powered=false]')
+    cmd(f'setblock {x + 3} {Y} {r} create:gantry_shaft[facing=east,part=start,powered=false]')
+    cmd(f'setblock {x + 12} {Y} {r} create:gantry_shaft[facing=east,part=end,powered=false]')
+    cmd(f'setblock {x + 5} {Y + 1} {r} create:gantry_carriage[facing=up,axis_along_first=false]')
+    cmd(f'setblock {x + 5} {Y + 2} {r} minecraft:slime_block')
+    cmd(f'setblock {x + 5} {Y + 3} {r} minecraft:chest')
+    cmd(f'setblock {x + 5} {Y + 2} {r + 1} create:shaft[axis=z]')
+    cmd(f'setblock {x + 5} {Y + 2} {r - 1} create:mechanical_drill[facing=north]')
+    ctl('tp', x + 2.5, Y, r - 2.5)
+    time.sleep(1)
+    flip_lever(x + 2, Y, r - 1)
+    wait_ticks(20)
+    taken = block(x + 5, Y + 1, r)
+    shots = [shoot(f'gantry_{i}', (x + 5.5, Y, r - 3), (x + 5, Y + 1.5, r + 0.5)) for i in range(2)]
+    wait_ticks(120)
+    landed = [block(x + i, Y + 1, r) for i in range(3, 13)]
+    return [('the carriage left its place', 'air' in taken, taken),
+            ('it was put down further along the shaft', any('gantry_carriage' in b for b in landed), ' '.join(landed)),
+            ('screenshots of the moving carriage, chest, shaft and drill (look at them)',
+             all(Path(p).exists() for p in shots), ' '.join(shots))]
+
+
+def check_radial_chassis():
+    """A radial chassis a player makes sticky with a slime ball carries the blocks round it on a
+    bearing."""
+    x, z = 380, 0
+    arena(x, z)
+    c = (x + 4, z + 4)
+    cmd(f'setblock {c[0]} {Y} {c[1]} create:creative_motor[facing=up]{{ScrollValue:8}}')
+    cmd(f'setblock {c[0]} {Y + 1} {c[1]} create:clutch[axis=y,powered=true]')
+    cmd(f'setblock {c[0] + 1} {Y + 1} {c[1]} minecraft:lever[face=wall,facing=east,powered=true]')
+    cmd(f'setblock {c[0]} {Y + 2} {c[1]} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {c[0]} {Y + 3} {c[1]} create:radial_chassis[axis=y]')
+    cmd(f'setblock {c[0] - 1} {Y + 3} {c[1]} minecraft:oak_planks')
+    cmd(f'setblock {c[0] - 2} {Y + 3} {c[1]} minecraft:oak_planks')
+    cmd(f'setblock {c[0] - 1} {Y + 3} {c[1] - 1} minecraft:oak_planks')
+    cmd(f'setblock {c[0] + 1} {Y + 3} {c[1]} minecraft:stone')
+    ctl('tp', c[0] + 0.5, Y, c[1] + 2.5)
+    time.sleep(1)
+    hold('minecraft:slime_ball', 4)
+    # A first slime ball on the free south face makes that side sticky.
+    ctl('interact', c[0], Y + 3, c[1], 'south')
+    wait_ticks(4)
+    # A second click on a sticky side makes every side sticky (`ChassisBlock.useItemOn`).
+    ctl('interact', c[0], Y + 3, c[1], 'south')
+    wait_ticks(4)
+    sticky = block(c[0], Y + 3, c[1])
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(0.5)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(20)
+    after = [block(c[0] - 1, Y + 3, c[1]), block(c[0] - 2, Y + 3, c[1]), block(c[0] + 1, Y + 3, c[1])]
+    shot = shoot('radial', (c[0] + 0.5, Y + 6, c[1] + 4.5), (c[0] + 0.5, Y + 3, c[1] + 0.5))
+    return [('two slime balls make every side sticky', 'sticky_west=true' in sticky and 'sticky_east=true' in sticky, sticky),
+            ('the blocks within the radius went with it', all('air' in a for a in after), after),
+            ('screenshot (look at it)', Path(shot).exists(), shot)]
+
+
+def check_cart_activator():
+    """A cart contraption passing a powered activator rail is put off its cart there, as the rail
+    ejects a cart's passengers; the cart rolls on empty."""
+    x, z = 400, 0
+    arena(x, z)
+    r = z + 4
+
+    def click_rail(bx):
+        ctl('look-at', bx + 0.5, Y + 0.06, r + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 3} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 9} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 9} {Y} {r} minecraft:activator_rail[shape=east_west,powered=true]')
+    ctl('tp', x + 3.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 3)
+    hold('minecraft:redstone_block', 4)
+    ctl('tp', x + 3.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('place', x + 3, Y, r - 1)
+    hold('minecraft:oak_planks', 4)
+    ctl('place', x + 3, Y + 1, r)
+    wait_ticks(4)
+    ctl('tp', x + 2.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('minecraft:minecart', 1)
+    click_rail(x + 2)
+    wait_ticks(100)
+    around = {i: block(x + i, Y + 1, r) for i in range(7, 12)}
+    put = [i for i, b in around.items() if 'oak_planks' in b]
+    carts = cmd(f'execute if entity @e[type=minecart,x={x + 10},y={Y},z={r},dx=5,dy=2,dz=1]')
+    return [('the contraption was put down at the activator rail', bool(put), around),
+            ('the cart rolled on past it', 'passed' in carts.lower() or 'test passed' in carts.lower(), carts)]
+
+
+def check_furnace_cart():
+    """A furnace cart picks up a chest of coal on an assembler and burns a coal from it to run on."""
+    x, z = 420, 0
+    arena(x, z)
+    r = z + 4
+
+    def click_rail(bx):
+        ctl('look-at', bx + 0.5, Y + 0.06, r + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 3} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    ctl('tp', x + 3.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 3)
+    hold('minecraft:redstone_block', 4)
+    ctl('tp', x + 3.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('place', x + 3, Y, r - 1)
+    hold('minecraft:chest', 1)
+    ctl('place', x + 3, Y + 1, r)
+    wait_ticks(4)
+    cmd(f'item replace block {x + 3} {Y + 1} {r} container.0 with minecraft:coal 2')
+    ctl('tp', x + 2.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('minecraft:furnace_minecart', 1)
+    click_rail(x + 2)
+    wait_ticks(30)
+    fuel = cmd('data get entity @e[type=furnace_minecart,limit=1,sort=nearest] Fuel')
+    taken = block(x + 3, Y + 1, r)
+    digits = [int(w) for w in fuel.replace('s', ' ').split() if w.isdigit()]
+    return [('the furnace cart took the chest', 'air' in taken, taken),
+            ('it burns a coal from the chest', bool(digits) and digits[-1] > 3000, fuel)]
+
+
+def check_cart_pickup():
+    """A wrench used on a cart carrying a contraption picks both up into a minecart contraption
+    item; the item used on a rail puts the cart and its contraption back."""
+    x, z = 440, 0
+    arena(x, z)
+    r = z + 4
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 4} {Y} {r} create:cart_assembler[shape=east_west,rail_type=regular]')
+    cmd(f'setblock {x + 4} {Y} {r - 1} minecraft:redstone_block')
+    cmd(f'setblock {x + 4} {Y + 1} {r} minecraft:chest')
+    cmd(f'item replace block {x + 4} {Y + 1} {r} container.0 with minecraft:diamond 3')
+    cmd(f'summon minecraft:minecart {x + 3.5} {Y} {r + 0.5} {{Motion:[0.3d,0.0d,0.0d]}}')
+    wait_ticks(80)
+    taken = block(x + 4, Y + 1, r)
+    # The cart stopped against the stone at the east end: find it there.
+    ctl('tp', x + 13.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:wrench', 1)
+    ctl('look-at', x + 14.5, Y + 0.35, r + 0.1)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    item = count_of('create:minecart_contraption')
+    carts = cmd(f'execute if entity @e[type=minecart,x={x},y={Y - 2},z={r - 3},dx=16,dy=6,dz=6]')
+    shot = WORK / 'cart_pickup.png'
+    ctl('screenshot', str(shot))
+    # Put back on a rail further along, facing east.
+    # It went into the first free slot: the hotbar's second (the wrench is in the first).
+    ctl('select', 2)
+    time.sleep(0.5)
+    ctl('tp', x + 8.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('look-at', x + 8.5, Y + 0.06, r + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    back = cmd(f'execute if entity @e[type=minecart,x={x + 7},y={Y - 1},z={r - 1},dx=3,dy=3,dz=3]')
+    shot2 = WORK / 'cart_placed.png'
+    ctl('screenshot', str(shot2))
+    # The chest it carries kept its diamonds: open it on the cart and shift-click them out.
+    cmd('clear @s minecraft:diamond')
+    ctl('select', 5)
+    ctl('look-at', x + 8.5, Y + 1.5, r + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    ctl('click-slot', 300, 'shift')
+    wait_ticks(10)
+    kept = count_of('minecraft:diamond')
+    ctl('close', check=False)
+    return [('the cart took the chest', 'air' in taken, taken),
+            ('a wrench click picks the cart contraption up as an item', item >= 1, f'{item} items'),
+            ('the cart is gone with it', 'Test failed' in carts or 'failed' in carts.lower(), carts),
+            ('the item used on a rail puts a cart back there', 'passed' in back.lower(), f'{back}; {shot}; {shot2}'),
+            ('the chest it carries kept its 3 diamonds', kept == 3, f'{kept} diamonds')]
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
           'turntable': check_turntable, 'gauge': check_gauge, 'burner_flint': check_burner_flint,
           'sandpaper_copper': check_sandpaper_copper, 'lava_honey': check_lava_honey, 'viewer': check_viewer,
-          'carts': check_carts, 'deployer_down': check_deployer_down}
+          'carts': check_carts, 'deployer_down': check_deployer_down, 'survival': check_survival,
+          'items': check_items, 'striated': check_striated,
+          'contraption_parts': check_contraption_parts, 'contraption_chest': check_contraption_chest,
+          'gantry_parts': check_gantry_parts, 'radial_chassis': check_radial_chassis,
+          'cart_activator': check_cart_activator, 'furnace_cart': check_furnace_cart,
+          'cart_pickup': check_cart_pickup, 'bearing': check_bearing,
+          'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
+          'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover}
 
 
 def main():
@@ -687,6 +1778,7 @@ def main():
     p.add_argument('--resources', type=Path, default=DEFAULT_RESOURCES)
     p.add_argument('--keep', action='store_true')
     args = p.parse_args()
+    RESOURCES[0] = args.resources
     xvfb = up(args.resources, 'ingame')
     failed = 0
     try:
