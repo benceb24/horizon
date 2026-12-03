@@ -11,6 +11,17 @@ use wgpu::{TextureFormat as T, util::DeviceExt};
 /// colour, `colortex0`'s red and green with blue where `dhDepthTex` holds far terrain. `None`
 /// without a GPU.
 fn halves(distant: bool) -> Option<[[u8; 3]; 2]> {
+    let programs = [
+        ("gbuffers_terrain", "1.0,0.0,0.0"),
+        ("dh_terrain", "0.0,1.0,0.0"),
+    ];
+    frame_halves(distant, &programs, false)
+}
+
+/// As [`halves`], with these programs (name, fragment colour or, starting with `{`, the body
+/// of `main`); `far_water`: the translucent list draws a far tile over the whole screen and
+/// the solid list only the near strip.
+fn frame_halves(distant: bool, programs: &[(&str, &str)], far_water: bool) -> Option<[[u8; 3]; 2]> {
     let Some(gpu) = Gpu::new() else {
         eprintln!("DISTANT_NO_ADAPTER");
         return None;
@@ -23,9 +34,16 @@ fn halves(distant: bool) -> Option<[[u8; 3]; 2]> {
             ),
             (
                 format!("{name}.fsh"),
-                format!(
-                    "#version 120\n/* DRAWBUFFERS:0 */\nvoid main(){{gl_FragData[0]=vec4({rgb},1.0);}}"
-                ),
+                if rgb.starts_with('{') {
+                    format!(
+                        "#version 120\nuniform sampler2D depthtex0;uniform float viewWidth, viewHeight;\n\
+                         /* DRAWBUFFERS:0 */\nvoid main(){rgb}"
+                    )
+                } else {
+                    format!(
+                        "#version 120\n/* DRAWBUFFERS:0 */\nvoid main(){{gl_FragData[0]=vec4({rgb},1.0);}}"
+                    )
+                },
             ),
         ]
     };
@@ -40,8 +58,9 @@ fn halves(distant: bool) -> Option<[[u8; 3]; 2]> {
                 .to_owned(),
         ),
     ];
-    files.extend(program("gbuffers_terrain", "1.0,0.0,0.0"));
-    files.extend(program("dh_terrain", "0.0,1.0,0.0"));
+    for (name, rgb) in programs {
+        files.extend(program(name, rgb));
+    }
     // The game's terrain inputs as far as far tiles are told apart (the instance's UV step) and
     // solid terrain is (the sprite layer's flag).
     let terrain = horizon_shaders::GbuffersInputs {
@@ -91,9 +110,20 @@ fn halves(distant: bool) -> Option<[[u8; 3]; 2]> {
         hand: false,
     };
     let mut post = gpu.load_with(files, world, inputs, macros);
-    assert_eq!(post.dh_terrain.is_some(), distant, "{:?}", post.notes);
+    let dh = if far_water {
+        post.dh_water.is_some()
+    } else {
+        post.dh_terrain.is_some()
+    };
+    assert_eq!(dh, distant, "{:?}", post.notes);
     let mut vertices: Vec<f32> = Vec::new();
-    for (x0, x1, far) in [(-1.0, 0.0, 0.0), (0.0, 1.0, 1.0)] {
+    let quads: &[(f32, f32, f32)] = if far_water {
+        // The near strip, then the far tile's water over the whole screen.
+        &[(-1.0, 0.0, 0.0), (-1.0, 1.0, 1.0)]
+    } else {
+        &[(-1.0, 0.0, 0.0), (0.0, 1.0, 1.0)]
+    };
+    for &(x0, x1, far) in quads {
         let corners = [[x0, -1.0], [x1, -1.0], [x1, 1.0], [x0, 1.0]];
         for corner in [0, 1, 2, 0, 2, 3] {
             let [x, y] = corners[corner];
@@ -110,9 +140,12 @@ fn halves(distant: bool) -> Option<[[u8; 3]; 2]> {
     let hud = HudBatch::scratch(SIZE);
     let frame = fixture_frame(&hud);
     let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _| {
-        if list == TerrainList::Solid {
-            rp.set_vertex_buffer(0, buffer.slice(..));
-            rp.draw(0..12, 0..1);
+        rp.set_vertex_buffer(0, buffer.slice(..));
+        match list {
+            TerrainList::Solid if far_water => rp.draw(0..6, 0..1),
+            TerrainList::Solid => rp.draw(0..12, 0..1),
+            TerrainList::Translucent if far_water => rp.draw(6..12, 0..1),
+            _ => {}
         }
     });
     let half = |columns: std::ops::Range<usize>| {
@@ -140,4 +173,25 @@ fn without_distant_horizons_far_tiles_stay_in_gbuffers_terrain() {
     let _gpu = crate::gfx::test_gpu::lock();
     let Some(got) = halves(false) else { return };
     assert_eq!(got, [[255, 0, 0], [255, 0, 0]]);
+}
+
+/// `dh_water` reads near terrain's depth in `depthtex0`, as Complementary's leaves out far water
+/// over near terrain by it; a blank `depthtex0` drew far water over near water's floor, a
+/// dark band where near chunks meet far tiles.
+#[test]
+fn dh_water_reads_near_terrains_depth() {
+    let _gpu = crate::gfx::test_gpu::lock();
+    let programs = [
+        ("gbuffers_terrain", "1.0,0.0,0.0"),
+        (
+            "dh_water",
+            "{if(texture2D(depthtex0,gl_FragCoord.xy/vec2(viewWidth,viewHeight)).r<1.0)discard;\
+             gl_FragData[0]=vec4(0.0,1.0,0.0,1.0);}",
+        ),
+    ];
+    let Some(got) = frame_halves(true, &programs, true) else {
+        return;
+    };
+    // Blue: far water in `dhDepthTex`.
+    assert_eq!(got, [[255, 0, 0], [0, 255, 255]]);
 }

@@ -1774,7 +1774,12 @@ fn bindings(
                     // The shadow pass writes the shadow map.
                     Source::ShadowDepth(..) => group == Group::Shadow,
                     Source::Atlas => geometry.is_none(),
-                    Source::Depth => geometry.is_some(),
+                    // A program drawing into the game's depth can't read it; `dh_terrain` and
+                    // `dh_water` draw into far terrain's own and read near terrain's here
+                    // (Complementary's `dh_water` leaves out what lies over near terrain).
+                    Source::Depth => {
+                        geometry.is_some() && !horizon_shaders::DH_PROGRAMS.contains(&name)
+                    }
                     // Translucent terrain reads the copy; opaque terrain would read itself.
                     Source::Depth1 | Source::Depth2 => group == Group::Gbuffers,
                     // `dh_terrain` draws into far terrain's depth; `dh_water` reads the copy.
@@ -5119,6 +5124,11 @@ impl PackPost {
     /// Whether the pack draws terrain itself, or has nothing draw it.
     pub fn has_terrain(&self) -> bool {
         self.terrain.is_some() || self.terrain_cutout.is_some() || self.terrain_undrawn
+    }
+
+    /// Whether the pack draws far terrain with `dh_terrain`.
+    pub fn has_distant_terrain(&self) -> bool {
+        self.dh_terrain.is_some()
     }
 
     /// Whether the pack's shadow pass draws terrain.
