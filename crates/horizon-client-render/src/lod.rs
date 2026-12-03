@@ -145,6 +145,9 @@ impl FirstLoad {
 /// How long a tile whose sampling failed (`LodSampler::grid` gave no
 /// columns: a server refused or lost it) waits before it is asked again.
 const RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a provisional tile (`LodSampler::provisional`: a server's stand-ins while the
+/// tile's chunks are decorated) is drawn before it is sampled again.
+const RECHECK: std::time::Duration = std::time::Duration::from_secs(8);
 /// The most a tile a zoomed view magnifies may split past the plan it would
 /// have had ([`ZoomAim`]): cells three times smaller, so nine times the tiles
 /// where it applies. A spyglass covers about a sixteenth of the circle, so at
@@ -2570,6 +2573,7 @@ enum Done {
     Sample {
         key: TileKey,
         tile: Option<TileColumns>,
+        provisional: bool,
     },
     Mesh {
         key: TileKey,
@@ -2719,6 +2723,8 @@ pub struct Lod {
     held_sample_at: std::time::Instant,
     /// Tiles whose sampling failed, and when they may be asked again.
     retry: FxHashMap<TileKey, std::time::Instant>,
+    /// Tiles drawn from provisional samples (`RECHECK`), and when they are sampled again.
+    provisional: FxHashMap<TileKey, std::time::Instant>,
     /// Each tile's samples, shared with mesh jobs in flight.
     ready: FxHashMap<TileKey, Arc<TileColumns>>,
     /// Fully covered subtrees, by tile.
@@ -3003,7 +3009,15 @@ impl Lod {
                                             }
                                             let tile = (samples.len() == CELLS * CELLS)
                                                 .then(|| TileColumns::from_columns(&samples));
-                                            if tx.send(Done::Sample { key, tile }).is_err() {
+                                            let provisional = sample.provisional();
+                                            if tx
+                                                .send(Done::Sample {
+                                                    key,
+                                                    tile,
+                                                    provisional,
+                                                })
+                                                .is_err()
+                                            {
                                                 return;
                                             }
                                         }
@@ -3090,7 +3104,11 @@ impl Lod {
                                         sampler.grid(x, z, key.size() / CELLS as i32, CELLS);
                                     let tile = (samples.len() == CELLS * CELLS)
                                         .then(|| TileColumns::from_columns(&samples));
-                                    Done::Sample { key, tile }
+                                    Done::Sample {
+                                        key,
+                                        tile,
+                                        provisional: sampler.provisional(),
+                                    }
                                 }
                             };
                             if tx.send(done).is_err() {
@@ -3137,6 +3155,7 @@ impl Lod {
             mesh_turn: false,
             held_sample_at: std::time::Instant::now(),
             retry: FxHashMap::default(),
+            provisional: FxHashMap::default(),
             ready: FxHashMap::default(),
             complete: FxHashMap::default(),
             active: FxHashSet::default(),
@@ -4393,7 +4412,23 @@ impl Lod {
                     started.elapsed() < DETAIL_BUDGET,
                 ),
                 Done::DetailRequested => self.detail_request_pending = false,
-                Done::Sample { key, tile } => self.finish_tile(key, tile),
+                Done::Sample {
+                    key,
+                    tile,
+                    provisional,
+                } => {
+                    if tile.is_some() && provisional {
+                        if self.provisional.len() > 8192 {
+                            let nodes = &self.plan.nodes;
+                            self.provisional.retain(|key, _| nodes.contains(key));
+                        }
+                        self.provisional
+                            .insert(key, std::time::Instant::now() + RECHECK);
+                    } else if tile.is_some() {
+                        self.provisional.remove(&key);
+                    }
+                    self.finish_tile(key, tile)
+                }
                 Done::Mesh {
                     key,
                     version,
@@ -4818,6 +4853,18 @@ impl Lod {
         self.retry.retain(|_, at| *at > now);
         if self.retry.len() != retrying {
             self.wanted_stale = true;
+        }
+        // A provisional tile drawn long enough is sampled again (a tile let go keeps its
+        // entry, and is checked once it is drawn again).
+        let due: Vec<TileKey> = (self.provisional.iter())
+            .filter(|&(key, at)| *at <= now && self.ready.contains_key(key))
+            .map(|(&key, _)| key)
+            .collect();
+        for key in due {
+            self.provisional.remove(&key);
+            if !self.pending.contains(&key) {
+                self.mark_stale(key);
+            }
         }
         // The queue is rebuilt when the view moves a chunk, not scanned and
         // sorted on every frame.

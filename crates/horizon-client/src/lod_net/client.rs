@@ -4,7 +4,7 @@
 //! ([`Inbox::requests`]), and waits for its reply, which the network thread
 //! hands over ([`Inbox::deliver`]), within the server's [`Offer`]. A tile
 //! refused, lost or unreadable comes back as no columns: `Lod` asks again.
-use super::{Bucket, Offer, Request, SIDE, decode_reply, reply_id};
+use super::{Bucket, Offer, Request, SIDE, decode_reply, reply_id, reply_is_provisional};
 use crate::lod::{Column, Surface};
 use crate::streaming::{LodSampler, LodSource};
 use std::{
@@ -161,7 +161,7 @@ impl RemoteSource {
     }
     /// One tile's columns; none when the server refused it, it was lost,
     /// or the far terrain ended first: `Lod` asks again later.
-    fn tile(&self, x: i32, z: i32, stride: i32, approximate: bool) -> Vec<Column> {
+    fn tile(&self, x: i32, z: i32, stride: i32, approximate: bool) -> (Vec<Column>, bool) {
         let request = Request {
             id: 0,
             x,
@@ -170,16 +170,16 @@ impl RemoteSource {
             approximate,
         };
         let Some(reply) = self.inbox.send(self.epoch, self.offer, request) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let Ok(data) = reply.recv_timeout(TIMEOUT) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         match decode_reply(&data, &self.biomes, self.states) {
-            Ok(columns) => columns.unwrap_or_default(),
+            Ok(columns) => (columns.unwrap_or_default(), reply_is_provisional(&data)),
             Err(e) => {
                 log::warn!("Horizon: far terrain from the server: {e}");
-                Vec::new()
+                (Vec::new(), false)
             }
         }
     }
@@ -190,12 +190,15 @@ impl LodSource for RemoteSource {
         Box::new(RemoteSampler {
             source: self,
             approximate: false,
+            provisional: false,
         })
     }
 }
 struct RemoteSampler {
     source: Arc<RemoteSource>,
     approximate: bool,
+    /// The last tile was provisional (`lod_net::provisional`).
+    provisional: bool,
 }
 impl LodSampler for RemoteSampler {
     /// Each sampling thread waits for one request: no more threads than the
@@ -214,10 +217,16 @@ impl LodSampler for RemoteSampler {
         None
     }
     fn grid(&mut self, x: i32, z: i32, stride: i32, side: usize) -> Vec<Column> {
+        self.provisional = false;
         if side != SIDE {
             return vec![Column::default(); side * side];
         }
-        self.source.tile(x, z, stride, self.approximate)
+        let (columns, provisional) = self.source.tile(x, z, stride, self.approximate);
+        self.provisional = provisional;
+        columns
+    }
+    fn provisional(&mut self) -> bool {
+        std::mem::take(&mut self.provisional)
     }
 }
 

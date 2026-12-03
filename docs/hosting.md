@@ -404,7 +404,7 @@ Horizon clients can get their far terrain (Video Settings → LOD Distance) from
 tiles each player's client asks for out to there. It is off (0) by default: far tiles show the world's terrain
 far past the view distance, which helps players find the seed. A player's own LOD Distance applies when it is
 shorter. Each player may have 8 tiles waiting and ask for 64 a second on average, and one background thread
-samples them for everyone in turn, behind the ticks, so far terrain never slows the server down; the nearest tiles (cells up to 4 blocks) are built from decorated chunks, with the world's real trees, on the same idle-priority decoration threads single player uses (a third of the machine's threads), and are refused until they are ready, for 20 seconds at most; a tile past the
+samples them for everyone in turn, behind the ticks, so far terrain never slows the server down; the nearest tiles (cells up to 4 blocks) are built from decorated chunks, with the world's real trees, on the same idle-priority decoration threads single player uses (a third of the machine's threads), and are refused until they are ready, for 5 seconds at most, after which the generator's stand-ins go out marked provisional (not kept; the client asks again until the real ones are in); a tile past the
 distance or over a player's limits is refused, and a client that keeps breaking the limits is disconnected.
 A tile is the same for every player in its level, so the server keeps the tiles it sampled in memory (up to
 32 MiB, about 4,000 tiles; the least recently asked for go first) and answers the next player who asks for one
