@@ -1224,6 +1224,9 @@ fn components(name: &str) -> usize {
         n if n.starts_with("horizonDynamicLight") && n != "horizonDynamicLightCount" => 4,
         n if n.starts_with("horizonWaterPatch") && n != "horizonWaterPatchCount" => 4,
         n if n.starts_with("gbuffer") || n.starts_with("shadow") && n != "shadowAngle" => 16,
+        // Far terrain's matrices: a pack declares them `mat4`, and one read as anything smaller
+        // stays zero, which leaves `dh_terrain` and `dh_water` drawing nothing.
+        "dhProjection" | "dhProjectionInverse" | "dhPreviousProjection" => 16,
         _ => 1,
     }
 }
@@ -1293,6 +1296,11 @@ mod tests {
             (&Value::f(&[1.0, 2.0, 3.0]), "cameraPosition", "vec2", false),
             (&matrix, "gbufferModelView", "mat4", true),
             (&matrix, "gbufferModelView", "mat3", false),
+            // Far terrain's matrices are mat4s too, its planes floats.
+            (&matrix, "dhProjection", "mat4", true),
+            (&matrix, "dhProjectionInverse", "mat4", true),
+            (&matrix, "dhPreviousProjection", "mat4", true),
+            (&Value::f(&[1.0]), "dhFarPlane", "float", true),
             (&Value::i(&[1]), GBUFFERS_FOG_MODE, "int", true),
             // Horizon's own: a dynamic light and a water patch box half are vec4s, their counts
             // ints.
