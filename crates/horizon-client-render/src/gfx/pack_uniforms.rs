@@ -889,17 +889,18 @@ impl FrameUniforms {
             let view = frame.bob * frame.spin * rotation;
             (view, view.inverse())
         };
-        // FSR 3.1's sub-pixel offset, in both projections the pack draws with: the inverses
-        // and next frame's previous projections are the offset ones, as the pack drew.
+        // FSR 3.1's sub-pixel offset in the projection the pack draws the world with: its
+        // inverse and next frame's previous projection are the offset ones, as the pack drew.
+        // Far terrain's `dhProjection` keeps none: Complementary Reimagined's far terrain
+        // vanished under an offset one (cause not found yet), so far tiles are upscaled
+        // without the offset's extra detail.
         let (projection, projection_inverse) = {
             let (p, i) = pack_projection(frame.fov_degrees, aspect, frame.depth_far);
             jittered(p, i, self.jitter)
         };
         let [dh_near, dh_far] = distant_planes(frame);
-        let (dh_projection, dh_projection_inverse) = {
-            let (p, i) = perspective_projection(frame.fov_degrees, aspect, dh_near, dh_far);
-            jittered(p, i, self.jitter)
-        };
+        let (dh_projection, dh_projection_inverse) =
+            perspective_projection(frame.fov_degrees, aspect, dh_near, dh_far);
         let dh_previous = self.previous_distant.replace(dh_projection);
         let dh_previous = dh_previous.unwrap_or(dh_projection);
         let camera = frame.camera.as_vec3();
@@ -1957,10 +1958,10 @@ pub(super) mod initial_history_tests {
         }
     }
 
-    /// FSR 3.1's offset under a pack (`jitter`, clip space) moves what `gbufferProjection` and
-    /// `dhProjection` draw by that much of the screen, keeps their depth, leaves the inverses
-    /// undoing them, and is the previous projection the next frame reads; without one the
-    /// matrices are as before, to the bit.
+    /// FSR 3.1's offset under a pack (`jitter`, clip space) moves what `gbufferProjection`
+    /// draws by that much of the screen, keeps its depth, leaves the inverse undoing it, and is
+    /// the previous projection the next frame reads; `dhProjection` keeps none; without one
+    /// the matrices are as before, to the bit.
     #[test]
     fn a_jitter_offsets_the_pack_s_projections_and_their_inverses() {
         let hud = HudBatch::scratch([800, 450]);
@@ -1971,10 +1972,8 @@ pub(super) mod initial_history_tests {
         u.jitter = [0.25 / 800.0, -0.5 / 450.0];
         u.update(&f, &PackInputs::default(), [800, 450]);
         let point = Vec4::new(3.0, -2.0, -40.0, 1.0);
-        for (name, inverse) in [
-            ("gbufferProjection", "gbufferProjectionInverse"),
-            ("dhProjection", "dhProjectionInverse"),
-        ] {
+        assert_eq!(float(&u, "dhProjection"), float(&plain, "dhProjection"));
+        for (name, inverse) in [("gbufferProjection", "gbufferProjectionInverse")] {
             let p = Mat4::from_cols_array(&float(&u, name));
             let base = Mat4::from_cols_array(&float(&plain, name));
             let (a, b) = (p * point, base * point);

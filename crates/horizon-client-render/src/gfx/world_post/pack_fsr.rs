@@ -1,6 +1,7 @@
 //! FSR 3.1 under a `shaders/` pack. The pack runs at the render size (the Upscaling ratio's
-//! share of the window) with FSR's sub-pixel offset in `gbufferProjection`, `dhProjection` and
-//! the hand's projection (`PackPost::set_jitter`), and its `final` draws its picture at that
+//! share of the window) with FSR's sub-pixel offset in `gbufferProjection` and the hand's
+//! projection (`PackPost::set_jitter`; far terrain's `dhProjection` keeps none, see
+//! `pack_uniforms`), and its `final` draws its picture at that
 //! size onto [`PackFsr::picture`]. FSR rebuilds that picture at the output size, and it goes
 //! on to the frame (or frame generation's world image) before the hand and HUD.
 //!

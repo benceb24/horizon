@@ -4861,8 +4861,8 @@ impl PackPost {
         targets.dh_depth.as_ref().map(|[(_, view), _]| view)
     }
 
-    /// This frame's sub-pixel offset in clip space, which `gbufferProjection`, `dhProjection`
-    /// and the hand's projection take on (FSR 3.1 under the pack); zero for none. Before `run`.
+    /// This frame's sub-pixel offset in clip space, which `gbufferProjection` and the hand's
+    /// projection take on (FSR 3.1 under the pack); zero for none. Before `run`.
     pub fn set_jitter(&mut self, jitter: [f32; 2]) {
         self.uniforms.jitter = jitter;
     }
