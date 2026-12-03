@@ -1,13 +1,14 @@
 # Create port: status
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
-`t3/create-mod-fluids-logistics` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions` (this file's current state). Each slice ends built, checked and committed.
 
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block
 states, block entity data and items; its visual pass puts a Java client and a Horizon client side by
-side. Latest functional run: 115 of 116 compared scenarios match (`mixing_timing` is within one 4-tick
-sample), the fluid, vault, crafting-in-basin, saw and belt-inventory scenarios included. Player actions (wrench, crank, placement, sneaking) were checked in an offscreen game through
+side. Latest functional run: 133 of 134 compared scenarios match (`mixing_timing` is within one 4-tick
+sample), the sloped belt, belt funnel, tunnel, spout-over-belt, piston, bearing and rope pulley
+scenarios included. Player actions (wrench, crank, placement, sneaking) were checked in an offscreen game through
 `horizon-ctl` (hold `shift` with `key shift down`: `interact --sneak` clicks before the server hears the
 sneak).
 
@@ -98,6 +99,20 @@ on the existing API.
 
 ## Logistics
 
+- Sloped, vertical and sideways belts (`BeltSlope`): the connector lays them between shafts on
+  one axis (diagonal, straight up or down, or on vertical shafts), with `pulley` parts on shafts
+  between; their parts turn together; items ride up and down diagonal belts (processing only on
+  horizontal ones), vertical and sideways belts carry nothing, as in Create. Drawn with Create's
+  diagonal models and turns.
+- Items going onto belts use Create's side insertion (`tryInsertingFromSide`,
+  `canInsertAtFromSide`, `insertedAt`/`insertedFrom`, the side offset towards each item's angle).
+- Belt funnels (`logistics/funnel.rs`): a funnel placed against an inventory over a belt or depot
+  becomes one (`FunnelItem`): pulling ones take what crosses the middle of their part, the whole
+  stack, a funnel facing against the belt holding what doesn't fit; pushing ones put one item every
+  8 ticks onto the belt from their side. Not yet: filters.
+- Andesite tunnels (`logistics/tunnel.rs`): placed with Create's shape (`getTunnelState`), split
+  one item of a stack to each open side of a junction. Not yet: brass tunnel distribution.
+- Spouts over belts hold the item under them and fill it (`SpoutBlockEntity.whenItemHeld`).
 - Horizontal belts: connector; items carried in the belt's own inventory as Create's
   `BeltInventory` (kept by the start part, a block apart, `|rpm| / 480` a tick, drawn lying on the
   belt between ticks), items landing on it go in, a press over it holds and presses one of a stack per
@@ -117,15 +132,36 @@ on the existing API.
   the structure forms (the port forms structures after the level's block entities tick).
 - Inventories are reached through the item capability (`logistics/inventory.rs`).
 
+## Contraptions
+
+On the engine's moving structures (`src/contraptions/`). The search carries what is stuck (slime,
+honey), attached (torches, buttons, levers, ladders, signs, rails, carpets, doors, sails beside
+each other) or glued to the start blocks; unmovable blocks (bedrock, obsidian...) stop it.
+
+- Mechanical pistons: assemble the tick after their speed changes, push the line in front of the
+  head (16 at most) or pull one block back when sticky, `clamp(rpm / 512, 0.49)` blocks a tick,
+  stop at either end or when the carried blocks would hit a block, and put head, poles and blocks
+  back. Create's quirks kept (a piston placed extended with a fresh block entity can't start
+  pulling; losing the source keeps the fractional offset). Poles and head are drawn by the piston
+  while moving (Create draws them in the contraption).
+- Mechanical bearings: assemble when their speed changes, turn `rpm * 0.3` degrees a tick, put the
+  blocks back turned to the nearest quarter when they stop (`ROTATE_PLACE`). Windmill bearings
+  toggle on use, need 8 sails, generate 1 rpm per 8 sails (1 to 16), 512 su.
+- Rope pulleys: lower and raise what hangs under the magnet, bare rope picks up the first block it
+  reaches; rope and magnet put back at the end. Not yet: mirrored pulleys side by side.
+- Super glue: two clicks glue a box (24 blocks at most); glue travels with contraptions. Kept in
+  `horizon-mod-data/create/glue.txt`, not drawn yet.
+- Not yet: gantries, cart assemblers, clockwork bearings, chassis, actors (drills, saws, harvesters,
+  ploughs on contraptions), movement modes other than the defaults, seats.
+
 ## Not done yet (next)
 
-- Logistics: vertical/sloped belts, belt casings and tunnels, diagonal and fan-driven chutes, smart
-  chutes, belt funnels, filters, mechanical arm, deployer, item vaults.
+- Logistics: belt casings, brass tunnels, diagonal and fan-driven chutes, smart chutes, filters,
+  mechanical arm, deployer.
 - Processing: sideways saws breaking blocks (tree felling); the saw's blade and items drawn; basin
-  side outputs; spouts over belts.
+  side outputs.
 - Power: steam engine.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
   belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.
-- Contraptions: the engine's moving structures landed on `t3/moving-structures`; bearings,
-  pistons, gantries, rope pulleys and cart assemblers are to be built on it.
+- Contraptions: gantries, cart assemblers, actors (see Contraptions).
