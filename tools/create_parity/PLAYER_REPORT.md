@@ -5,27 +5,33 @@ Horizon's Create port (single player), compared probe by probe: [player.py](play
 scenarios in [README.md](README.md#player-action-parity-playerpy). Screenshot pairs (Java left, Horizon right)
 stay in `.local/create-player/shots/` (Minecraft's and Create's art: never committed).
 
-## Mismatches found (run of 2026-12-03, branch t3/create-player-parity)
+## Mismatches found (run of 2026-12-03, branch t3/create-player-parity) and what became of them
 
-1. **Creative depot click duplicates the stack** (`depot_press_sheets`, steps "ingots on the depot", "taken
-   back"): right-clicking a depot with 16 iron ingots in creative puts them on the depot and Create takes them
-   from the hand; Horizon leaves the 16 in the hand too (after taking the sheets back: Java 14 ingots, Horizon
-   30). Pressing itself matches (2 sheets after 200 ticks on both).
+1. **Creative depot click duplicated the stack** (`depot_press_sheets`): fixed on t3/fix-create-port-parity.
+   The hand's stack goes on the depot and the hand empties in creative too (`setItemInHand(hand, EMPTY)`).
 2. **Super glue leaves no glue entity** (`glue_piston`, "glued"): two clicks with super glue on two stacked
-   planks give Create one `create:super_glue` entity (centre 3.5, 0, 2.5); Horizon has none.
-3. **Extension pole faces the other way** (`glue_piston`, "glued"): a pole placed against a stone block's east
-   face while looking west is `facing=west` in Create and `facing=east` in Horizon.
-4. **Millstone mills faster** (`millstone_wheat`, "milled"): 4 wheat thrown onto a 16 rpm millstone, 300
-   ticks later Create holds 1 flour + 2 unmilled wheat; Horizon 2 flour, no wheat left. (Create's seed output
-   is a chance roll; only the flour/wheat counts are meaningful.)
-5. **No `waterlogged` property** on the port's shaft, large cogwheel, depot and piston extension pole (Create
-   has it on all, `false` when dry): seen in `chain_drive_line`, `speed_controller_large_cog`,
-   `water_wheel_small`, `depot_press_sheets`, `glue_piston`. The comparison folds dry `waterlogged=false`
-   into "absent" so it doesn't hide other differences; a waterlogged block still compares.
+   planks give Create one `create:super_glue` entity (centre 3.5, 0, 2.5); Horizon has none. Open.
+3. **Extension pole faced the other way** (`glue_piston`): fixed. Create places a pole facing into the block
+   it is placed against (`clickedFace.getOpposite()`). Nozzles, redstone links, display links and desk bells
+   (clicked face), crates, copycat bars, elevator contacts and brackets (look direction) and valve handles
+   (hand crank rule) were on the same wrong generic rule and were fixed with it. Create's pole placement
+   helper (a pole clicked on a pole extends the line) is ported.
+4. **Millstone lost wheat** (`millstone_wheat`): fixed. Landed items now stack onto the input slot
+   (`MillstoneInventoryHandler.insertItem`), and only items with a milling recipe go in. The timing already
+   matched. The scenario now throws the wheat from standing on the millstone: thrown from beside it,
+   vanilla's random throw spread decided how many landed on top. Only the wheat left compares; flour and
+   seeds are chance outputs.
+5. **No `waterlogged` property** on the port's shaft, cogwheels, depot, pole and 31 other Create blocks
+   whose Java state has it in code only: fixed (`prepare.py` `CODE_WATERLOGGED`). The engine gives a mod
+   block that declares `waterlogged` on a dry template water in its wet states, makes it a
+   `SimpleWaterloggedBlock` and schedules its water on shape updates. The new `waterlogged_shaft` scenario
+   checks it against Create: bucket in, flow, bucket out, and placing into a source. The comparison no
+   longer treats dry `waterlogged=false` as absent.
 
-Matching: the bearing started, stopped and broken while turning by right-clicks (`bearing_start_stop_break`,
-4/4), small and large water wheels turned by bucket-poured water, the chain drive line, the speed controller
-with a large cog, and the depot + press making sheets.
+Matching: everything but the glue entity. That covers the bearing started, stopped and broken while
+turning by right-clicks; small and large water wheels turned by bucket-poured water; the chain drive line;
+the speed controller with a large cog; the depot + press making sheets; the millstone; and the waterlogged
+shaft.
 
 Not covered yet (`draft: true` in the scenario files, with the reason): cart contraption with a drill, belt
 pressing, brass mixing, mechanical arm between depots, deployer casing, fan washing, saw, cobblestone drill,
@@ -41,109 +47,17 @@ matters for probes taken right after a burst of clicks.
 
 | scenario | feature | verdict | probes matching |
 |---|---|---|---:|
-| [`bearing_start_stop_break`](#bearing-start-stop-break) | contraptions | MATCH | 4/4 |
-| [`glue_piston`](#glue-piston) | contraptions | MISMATCH | 0/2 |
-| [`millstone_wheat`](#millstone-wheat) | factories | MISMATCH | 0/2 |
-| [`chain_drive_line`](#chain-drive-line) | kinetics | MATCH | 1/1 |
-| [`speed_controller_large_cog`](#speed-controller-large-cog) | kinetics | MATCH | 1/1 |
-| [`water_wheel_large`](#water-wheel-large) | kinetics | MATCH | 1/1 |
-| [`water_wheel_small`](#water-wheel-small) | kinetics | MATCH | 2/2 |
-| [`depot_press_sheets`](#depot-press-sheets) | processing | MISMATCH | 2/4 |
+| [`waterlogged_shaft`](#waterlogged-shaft) | kinetics | MATCH | 2/2 |
 
-### bearing_start_stop_break
+### waterlogged_shaft
 
-From the high stand looking down: a creative motor on the floor, a mechanical bearing on it (facing up), oak planks on the bearing. Right-click the bearing (empty hand) to start, again to stop, again to start, then break the bearing while it turns.
-
-**MATCH** (4/4 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| built | 35/114 | ✓ |  |
-| started | 83/185 | ✓ |  |
-| stopped | 165/290 | ✓ |  |
-| broken while turning | 238/390 | ✓ |  |
-
-### glue_piston
-
-Standing east of the build looking west: an extension pole and a mechanical piston placed in a row from a stone block, two planks stacked in front of the piston, super glue clicked on the lower then the upper plank, a creative motor on the piston's top: the piston pushes both planks.
-
-**MISMATCH** (0/2 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| glued ([shots](/home/benceb/.t3/worktrees/horizon/t3-12d1f6f8-669fa3f1f3f615b3/.local/create-player/shots/glue_piston-00-pair.png)) | 46/148 | ✗ | `blocks / 1,0,2`: create:piston_extension_pole[facing=west] → create:piston_extension_pole[facing=east]<br>`entities create:super_glue`: [["create:super_glue",1,3.5,0.0,2.5]] → [] |
-| pushed ([shots](/home/benceb/.t3/worktrees/horizon/t3-12d1f6f8-669fa3f1f3f615b3/.local/create-player/shots/glue_piston-01-pair.png)) | 124/250 | ✗ | `blocks / 1,0,2`: create:piston_extension_pole[facing=west] → create:piston_extension_pole[facing=east] |
-
-### millstone_wheat
-
-A creative motor on the floor, a millstone on it, wheat thrown onto the millstone; after milling the flour is taken out with an empty hand.
-
-**MISMATCH** (0/2 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| milled ([shots](/home/benceb/.t3/worktrees/horizon/t3-12d1f6f8-669fa3f1f3f615b3/.local/create-player/shots/millstone_wheat-00-pair.png)) | 341/441 | ✗ | `be 1,1,1 / contents / create:wheat_flour`: 1 → 2<br>`be 1,1,1 / contents / minecraft:wheat`: 2 → null |
-| taken out ([shots](/home/benceb/.t3/worktrees/horizon/t3-12d1f6f8-669fa3f1f3f615b3/.local/create-player/shots/millstone_wheat-01-pair.png)) | 424/539 | ✗ | `be 1,1,1 / contents / minecraft:wheat`: 1 → null<br>`inventory / minecraft:wheat_seeds`: 1 → null |
-
-### chain_drive_line
-
-Standing on the floor east of the build looking west, three encased chain drives placed in a row east of a creative motor (placed against a stone block), then a shaft on top of the middle drive.
-
-**MATCH** (1/1 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| running | 52/148 | ✓ |  |
-
-### speed_controller_large_cog
-
-A rotation speed controller placed against a stone block, a creative motor placed on its east side, a large cogwheel placed on top of the controller.
-
-**MATCH** (1/1 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| running | 35/98 | ✓ |  |
-
-### water_wheel_large
-
-A large water wheel placed against the north face of a stone pillar (its middle one up, axis z), water poured against the west face of a pillar east of its rim, so it falls past the rim.
-
-**MATCH** (1/1 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| turning | 77/120 | ✓ |  |
-
-### water_wheel_small
-
-A water wheel placed on the floor (facing north), a bucket of water poured against the north face of a stone ledge east of it, so the water falls past the wheel's east side; then a shaft placed on the wheel's north face.
+Standing on the floor: a shaft placed on the floor and a bucket of water poured onto it (it takes the water in, which flows out over the floor), a second shaft placed into a water source in a hole in the floor, then the first shaft's water taken back with an empty bucket.
 
 **MATCH** (2/2 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| turning | 57/102 | ✓ |  |
-| shaft on the wheel | 100/166 | ✓ |  |
-
-### depot_press_sheets
-
-A depot placed on the floor, 16 iron ingots right-clicked onto it, a stone pillar beside it, a press placed against the pillar two above the depot, a creative motor placed against the press. After 10 s the sheets are taken back with an empty hand.
-
-**MISMATCH** (2/4 probes)
-
-
-| probe | tick (java/horizon) | | what differs (java → horizon) |
-|---|---|---|---|
-| ingots on the depot ([shots](/home/benceb/.t3/worktrees/horizon/t3-12d1f6f8-669fa3f1f3f615b3/.local/create-player/shots/depot_press_sheets-00-pair.png)) | 18/56 | ✗ | `inventory / minecraft:iron_ingot`: null → 16 |
-| built | 67/198 | ✓ |  |
-| pressed | 273/412 | ✓ |  |
-| taken back ([shots](/home/benceb/.t3/worktrees/horizon/t3-12d1f6f8-669fa3f1f3f615b3/.local/create-player/shots/depot_press_sheets-03-pair.png)) | 330/484 | ✗ | `inventory / minecraft:iron_ingot`: 14 → 30 |
+| wet | 61/90 | ✓ |  |
+| drained | 155/192 | ✓ |  |
 <!-- /generated -->

@@ -142,7 +142,7 @@ click; commands only for setup (items, plain terrain such as stone pillars, grow
       - wait: 200                       # game ticks
       - probe: what this checks
         blocks: [[-1, 0, 0], [3, 3, 3]] # block states in a box (true: the whole area)
-        be: [{at: [0, 0, 2], fields: [speed, contents]}]   # also kinetic, fluids, kinds, or an NBT path
+        be: [{at: [0, 0, 2], fields: [speed, contents]}]   # also kinetic, fluids, kinds, count:<item id>, or an NBT path
         entities: [{type: "minecraft:item", positions: false}]
         inventory: true
         window: 40                      # timing tolerance: sample every 5 ticks for 40 ticks

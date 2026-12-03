@@ -292,6 +292,9 @@ classes! {
     Slime = "SlimeBlock" => "horizon:class/slime",
     HeavyCore = "HeavyCoreBlock" => "horizon:class/heavy_core",
     CryingObsidian = "CryingObsidianBlock" => "horizon:class/crying_obsidian",
+    // Not vanilla's: a content mod's block that declares `waterlogged` on a template without it
+    // (Create's `ProperWaterloggedBlock.updateWater`), last in its chain.
+    HorizonWaterlogged = "HorizonWaterloggedBlock" => "horizon:class/waterlogged",
 }
 
 /// Java interfaces Horizon's port consults through `instanceof`.

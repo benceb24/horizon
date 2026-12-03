@@ -198,8 +198,9 @@ scenarios:
 
   - name: millstone_wheat
     what: >
-      A creative motor on the floor, a millstone on it, wheat thrown onto the millstone; after milling
-      the flour is taken out with an empty hand.
+      A creative motor on the floor, a millstone on it, wheat thrown onto the millstone from standing on
+      it (thrown from beside it, vanilla's random throw spread decides how many land on top); after
+      milling the flour is taken out with an empty hand.
     give:
       - {slot: 0, item: "create:creative_motor", count: 2}
       - {slot: 1, item: "create:millstone", count: 2}
@@ -210,19 +211,19 @@ scenarios:
       - place: [1, -1, 1, up]
       - select: 1
       - place: [1, 0, 1, up]
-      - stand: low
+      - stand: [1.5, 2, 1.5, 0, 90]
       - select: 2
-      - look_at: [1.5, 2.2, 1.5]
       - key: {key: drop, click: true, times: 4}
       - wait: 300
+      # Each wheat gives flour, and by chance more flour and seeds: only the wheat left compares.
       - probe: milled
-        be: [{at: [1, 1, 1], fields: [contents, speed]}]
+        be: [{at: [1, 1, 1], fields: ["count:minecraft:wheat", speed]}]
         blocks: [[1, 0, 1], [1, 1, 1]]
         window: 60
+      - stand: low
       - select: 8
       - use: [1, 1, 1, north]
       - probe: taken out
-        inventory: true
         be: [{at: [1, 1, 1], fields: [contents]}]
 
   - name: cobble_drill

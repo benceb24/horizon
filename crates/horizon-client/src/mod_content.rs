@@ -547,6 +547,60 @@ fn set_state_properties(row: &mut J, combo: &[(String, String)]) {
     }
 }
 
+/// Make a block-behaviour row a waterloggable block (see the call).
+fn add_waterlogged_behaviour(row: &mut J) {
+    let J::Obj(fields) = row else {
+        return;
+    };
+    for (key, class) in [
+        ("interfaces", "SimpleWaterloggedBlock"),
+        ("class", "HorizonWaterloggedBlock"),
+    ] {
+        if !fields.iter().any(|(k, _)| k == key) {
+            fields.push((key.into(), J::Arr(Vec::new())));
+        }
+        if let Some((_, J::Arr(list))) = fields.iter_mut().find(|(k, _)| k == key)
+            && !list.iter().any(|v| matches!(v, J::Str(s) if s == class))
+        {
+            list.push(J::Str(class.into()));
+        }
+    }
+}
+
+/// A declared `waterlogged=true` on a template with no water of its own holds a still water source,
+/// as `SimpleWaterloggedBlock`s answer `getFluidState`: on a `facts.json` row (`[name, air,
+/// fluid, ..]`) and a `block-behaviours.json` state row (`[.., fluid kind, amount, falling, ..]`).
+fn set_waterlogged_fluid(row: &mut J, combo: &[(String, String)]) {
+    if !combo
+        .iter()
+        .any(|(name, value)| name == "waterlogged" && value == "true")
+    {
+        return;
+    }
+    let J::Arr(parts) = row else {
+        return;
+    };
+    match parts.first() {
+        Some(J::Str(_)) => {
+            if let Some(fluid) = parts.get_mut(2) {
+                *fluid = J::Bool(true);
+            }
+        }
+        Some(J::Num(_)) if parts.len() > 4 => {
+            let dry = matches!(&parts[2], J::Num(n) if n.as_u64() == Some(0));
+            if dry {
+                let water = horizon_world::fluid::FluidKind::Water
+                    .vanilla_index()
+                    .unwrap_or(2);
+                parts[2] = J::Num(water.into());
+                parts[3] = J::Num(8.into());
+                parts[4] = J::Bool(false);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The same for an NBT table's state, which spells a state the way
 /// `BlockState::to_nbt` does: `{id: "…", properties: {"<name>": "<value>"}}`,
 /// with the compound left out when there are no properties.
@@ -1823,6 +1877,7 @@ impl<'a> Plan<'a> {
                 }
                 if !combo.is_empty() {
                     set_state_properties(&mut row, combo);
+                    set_waterlogged_fluid(&mut row, combo);
                 }
                 if gameplay {
                     row.set("id", J::Num(next.into()));
@@ -2155,6 +2210,13 @@ impl<'a> Plan<'a> {
                                 .at("fields/baseBlock")
                                 .ok_or("farmland template has no base block")?;
                             *field = J::Str(base.0.to_owned());
+                        }
+                        // A declared `waterlogged` on a template without one: the block
+                        // is a `SimpleWaterloggedBlock` (buckets fill and empty it), and
+                        // `HorizonWaterloggedBlock` schedules its water on shape updates
+                        // after the template's own classes (`updateWater`).
+                        if b.decl.state_properties.contains_key("waterlogged") {
+                            add_waterlogged_behaviour(&mut v);
                         }
                         // A connecting block: the chorus plant's PipeBlock
                         // without its rules, joining the declared tag.

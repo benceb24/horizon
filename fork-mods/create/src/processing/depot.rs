@@ -3,8 +3,7 @@
 //! (`SharedDepotBlockMethods.onUse`).
 
 use mod_api::{
-    Compound, HostTransaction, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef,
-    ModContainer, ServerHost,
+    Compound, HostTransaction, InteractionResult, ItemStack, LevelRef, ModContainer, ServerHost,
 };
 
 use super::items;
@@ -138,21 +137,17 @@ pub fn on_use(
             let _ = player.give_stack(host, stack);
         }
     }
-    // The hand's stack goes on top.
-    if let Some(held) = click.stack.cloned() {
-        let place = ItemPlace::PlayerHand {
-            player: click.player,
-            hand: click.hand,
-        };
-        let resource = ItemResource::of(&held);
-        let count = held.count();
-        let taken = host
-            .transaction(|host, tx| Ok::<_, ()>(place.extract(host, tx, &resource, count)))
-            .unwrap_or(0);
-        if taken > 0 {
-            let mut stack = held.clone();
-            let _ = stack.set_count(taken);
+    // The hand's stack goes on top and the hand is emptied, in creative too (`setItemInHand(hand,
+    // EMPTY)`). Giving back may have topped the hand's own stack up first
+    // (`placeItemBackInInventory` tries the selected slot first): Create puts that grown stack down.
+    // A mechanical arm is never put down (`shouldntPlaceItem`).
+    if let Some(held) = click.stack
+        && items::item_id(&*host, held) != "create:mechanical_arm"
+    {
+        let living = mod_api::LivingRef::new(player.entity());
+        if let Some(stack) = living.hand_item(&*host, click.hand).or_else(|| Some(held.clone())) {
             slots[HELD] = Some(stack);
+            let _ = living.set_hand_item(host, click.hand, None);
         }
     }
     write_slots(host, level, pos, &slots);

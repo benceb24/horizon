@@ -92,6 +92,14 @@ pub enum Rule {
     /// as the harvester or plough it is placed against faces, or towards the player when placed
     /// on a top or bottom.
     AttachedActor,
+    /// `facing` the clicked face (`NozzleBlock`, `RedstoneLinkBlock`, `DisplayLinkBlock`,
+    /// `DeskBellBlock`): out of the block it is placed on.
+    ClickedFace,
+    /// `PistonExtensionPoleBlock`: `facing` into the block it is placed on.
+    AgainstFace,
+    /// `WrenchableDirectionalBlock`'s own rule: `facing` the player's look
+    /// (`getNearestLookingDirection`, not reversed).
+    Looking,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -142,6 +150,13 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "mechanical_harvester" | "mechanical_plough" => Rule::AttachedActor,
         "rope_pulley" => Rule::HorizontalAxisKinetic,
         "rotation_speed_controller" => Rule::SpeedController,
+        "nozzle" | "redstone_link" | "display_link" | "desk_bell" => Rule::ClickedFace,
+        "piston_extension_pole" => Rule::AgainstFace,
+        "creative_crate" | "copycat_bars" | "elevator_contact" | "metal_bracket" | "wooden_bracket" => {
+            Rule::Looking
+        }
+        // `ValveHandleBlock` is a `HandCrankBlock`.
+        p if p.ends_with("valve_handle") => Rule::Crank,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         _ => Rule::Generic(declared?),
@@ -576,6 +591,9 @@ pub fn place(
                 if chain.along_first { "true" } else { "false" },
             ));
         }
+        Rule::ClickedFace => set.push(("facing", face.name())),
+        Rule::AgainstFace => set.push(("facing", face.opposite().name())),
+        Rule::Looking => set.push(("facing", looking.name())),
         Rule::Generic(Placement::Facing6) => set.push(("facing", looking.opposite().name())),
         Rule::Generic(Placement::Facing4) => {
             set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()))
@@ -588,6 +606,33 @@ pub fn place(
         Rule::Generic(Placement::None) => return None,
     }
     with_properties(level, event.state, &set).map(Some)
+}
+
+/// `ProperWaterloggedBlock.withWater`: a block with `waterlogged` placed where there is source
+/// water takes it in. `placed` is the rule's answer (None: the block's default state).
+pub fn with_water(
+    level: &dyn LevelHost,
+    event: &StateForPlacementEvent<'_>,
+    placed: Option<Option<BlockState>>,
+) -> Option<Option<BlockState>> {
+    let state = match placed {
+        Some(None) => return placed,
+        Some(Some(state)) => state,
+        None => event.state,
+    };
+    if level.state_property(state, "waterlogged").is_none() {
+        return placed;
+    }
+    // `getFluidState(pos).getType() == Fluids.WATER`: the source fluid, not flowing water.
+    let water = level
+        .block_state_id("minecraft:water")
+        .and_then(|s| level.state_fluid_state(s))
+        .is_some_and(|w| event.fluid.fluid == w.fluid && event.fluid.source);
+    if !water && placed.is_none() {
+        return None;
+    }
+    let value = if water { "true" } else { "false" };
+    with_properties(level, state, &[("waterlogged", value)]).map(Some).or(placed)
 }
 
 /// The belt funnel a funnel placed at `pos` facing `facing` becomes, if the block below holds it.

@@ -14,6 +14,8 @@
 //!   cog of their own (mixers, encased cogwheels, pumps, crafters...).
 //! - `SpeedControllerBlock.PlacementHelper`: a large cogwheel on a rotation speed controller
 //!   goes on top of it, across its axis.
+//! - `PistonExtensionPoleBlock.PlacementHelper` (`PoleHelper`): a piston extension pole used on
+//!   one goes at the end of the line of poles along its facing's axis, facing as the one clicked.
 //!
 //! None of them help while sneaking (`isShiftKeyDown`), and a click on the cogwheel's own shaft
 //! (`hitOnShaft`) is left to the block.
@@ -40,6 +42,7 @@ pub enum Held {
     Shaft,
     Cog,
     LargeCog,
+    Pole,
 }
 
 impl Held {
@@ -48,6 +51,7 @@ impl Held {
             "create:shaft" => Some(Held::Shaft),
             "create:cogwheel" => Some(Held::Cog),
             "create:large_cogwheel" => Some(Held::LargeCog),
+            "create:piston_extension_pole" => Some(Held::Pole),
             _ => None,
         }
     }
@@ -57,6 +61,7 @@ impl Held {
             Held::Shaft => "create:shaft",
             Held::Cog => "create:cogwheel",
             Held::LargeCog => "create:large_cogwheel",
+            Held::Pole => "create:piston_extension_pole",
         }
     }
 
@@ -64,6 +69,7 @@ impl Held {
     pub fn place_sound(self) -> &'static str {
         match self {
             Held::Shaft => "minecraft:block.stone.place",
+            Held::Pole => "minecraft:block.scaffolding.place",
             _ => "minecraft:block.wood.place",
         }
     }
@@ -201,6 +207,18 @@ pub fn offset(
         return None;
     }
     let id = view.id(pos);
+    // `PistonExtensionPoleBlock.useItemOn`: only poles extend poles.
+    if held == Held::Pole || id == "create:piston_extension_pole" {
+        if held != Held::Pole || id != "create:piston_extension_pole" {
+            return None;
+        }
+        let axis = view.facing_property(pos)?.axis();
+        let matches = |p: [i32; 3]| {
+            view.id(p) == "create:piston_extension_pole"
+                && view.facing_property(p).map(Dir::axis) == Some(axis)
+        };
+        return line_end(view, pos, axis, hit, matches);
+    }
     let desc = view.desc(pos)?;
     // `CogwheelBlockItem.onItemUseFirst`: the cogwheel helpers come before the block's use.
     if held != Held::Shaft && (desc.is_small_cog() || desc.is_large_cog()) {
@@ -237,6 +255,18 @@ fn pole(view: &dyn View, pos: [i32; 3], axis: Axis, hit: [f64; 3]) -> Option<Off
             "create:shaft" | "create:powered_shaft" | "create:cogwheel" | "create:large_cogwheel"
         ) && view.axis_property(p) == Some(axis)
     };
+    line_end(view, pos, axis, hit, matches)
+}
+
+/// `PoleHelper.getOffset`: past the blocks `matches` takes (`attachedPoles`) on the axis, the
+/// side nearer the hit first.
+fn line_end(
+    view: &dyn View,
+    pos: [i32; 3],
+    axis: Axis,
+    hit: [f64; 3],
+    matches: impl Fn([i32; 3]) -> bool,
+) -> Option<Offset> {
     for d in ordered(pos, hit, |d| d.axis() == axis) {
         let mut poles = 0;
         let mut at = add(pos, d);
@@ -357,7 +387,22 @@ pub fn place(
         return None;
     }
     let level = host.level(click.dimension.key().id())?;
-    let state = host.block_state_id(&format!("{}[axis={}]", held.block(), at.axis.name()))?;
+    // The pole's helper copies the clicked pole's `facing` (`bState.setValue(property, ..)`).
+    let shape = match held {
+        Held::Pole => format!("facing={}", level.block_property(&*host, click.pos, "facing")?),
+        _ => format!("axis={}", at.axis.name()),
+    };
+    // `PlacementOffset.placeInWorld`: a waterloggable block takes in source water where it goes.
+    let water = level
+        .fluid_state(&*host, at.pos)
+        .is_some_and(|f| {
+            f.source
+                && crate::fluids::open_end::fluid_id_of(&*host, &f).as_deref()
+                    == Some("minecraft:water")
+        });
+    let state = host
+        .block_state_id(&format!("{}[{shape},waterlogged={water}]", held.block()))
+        .or_else(|| host.block_state_id(&format!("{}[{shape}]", held.block())))?;
     level
         .set_block(
             host,
