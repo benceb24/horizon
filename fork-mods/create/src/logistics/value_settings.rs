@@ -137,7 +137,15 @@ pub fn right_click(host: HostSide, event: &mut mod_api::RightClickBlockEvent<'_>
             }
             let nbt = host.block_entity(level, click.pos).and_then(|e| e.data(&*host));
             let Some(found) =
-                value_box::find(&*host, level, click.pos, face, click.hit.point, nbt.as_ref())
+                value_box::find(
+                    &*host,
+                    level,
+                    click.pos,
+                    face,
+                    click.hit.point,
+                    nbt.as_ref(),
+                    holds_wrench(&*host, click),
+                )
             else {
                 return Flow::Continue;
             };
@@ -170,7 +178,15 @@ pub fn right_click(host: HostSide, event: &mut mod_api::RightClickBlockEvent<'_>
             }
             let nbt = host.block_entity(level, click.pos).and_then(|e| e.data(&*host));
             let Some(found) =
-                value_box::find(&*host, level, click.pos, face, click.hit.point, nbt.as_ref())
+                value_box::find(
+                    &*host,
+                    level,
+                    click.pos,
+                    face,
+                    click.hit.point,
+                    nbt.as_ref(),
+                    holds_wrench(&*host, click),
+                )
             else {
                 return Flow::Continue;
             };
@@ -193,6 +209,11 @@ fn holds_clipboard(host: &dyn Host, click: &mod_api::BlockClick<'_>) -> bool {
         && click
             .stack
             .is_some_and(|s| s.item().id(host) == "create:clipboard")
+}
+
+/// `AllItemTags.TOOLS_WRENCH` in the clicking hand (a chassis' range needs one).
+fn holds_wrench(host: &dyn Host, click: &mod_api::BlockClick<'_>) -> bool {
+    click.stack.is_some_and(|s| s.item().id(host) == "create:wrench")
 }
 
 fn is_filter_item(id: &str) -> bool {
@@ -340,6 +361,10 @@ fn set_value(
         Kind::Option(n) => {
             write.insert(kw::SCROLL_VALUE.into(), Tag::Int(value.clamp(0, n - 1)));
         }
+        Kind::Range => {
+            let v = (value + 1).clamp(1, crate::contraptions::MAX_CHASSIS_RANGE);
+            write.insert(kw::SCROLL_VALUE.into(), Tag::Int(v));
+        }
         Kind::Speed => {
             let v = value.clamp(1, 256);
             write.insert(
@@ -433,7 +458,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
             host.level(&dim).and_then(|level| {
                 let nbt = host.block_entity(level, held.pos).and_then(|e| e.data(&*host));
                 let face = Dir::from_offset(hit.face)?;
-                value_box::find(&*host, level, held.pos, face, hit.point, nbt.as_ref())
+                value_box::find(&*host, level, held.pos, face, hit.point, nbt.as_ref(), true)
                     .filter(|f| f.index == held.found.index)
                     .map(|f| (f, nbt))
             })

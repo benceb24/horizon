@@ -20,7 +20,7 @@ use mod_api::{
     StructurePose, Tag,
 };
 
-use super::{STRUCTURE, add, glue::Glue, id_at, movement_allowed, movement_necessary, search};
+use super::{STRUCTURE, add, glue::Glue, id_at, movement_allowed, movement_necessary};
 use crate::kinetics::geometry::{Axis, Dir};
 use crate::kinetics::world::{SPEED, bool_tag, f32_tag, get_bool, get_f32, get_i32};
 
@@ -421,7 +421,9 @@ fn assemble(
     for k in -back..=front {
         exclude.insert(add(pos, facing, k));
     }
-    let Some(blocks) = search(&*host, level, frontier, &exclude, glue) else {
+    let forced = if retract { facing.opposite() } else { facing };
+    let Some(blocks) = super::search_forced(&*host, level, frontier, &exclude, glue, Some(forced))
+    else {
         return false;
     };
     // The shape, from the head at `pos + facing * front`.

@@ -32,6 +32,8 @@ pub enum Kind {
     Saw,
     Harvester,
     Plough,
+    /// A portable storage interface (`PortableStorageInterfaceMovement`).
+    Psi,
 }
 
 impl Kind {
@@ -41,6 +43,7 @@ impl Kind {
             "create:mechanical_saw" => Kind::Saw,
             "create:mechanical_harvester" => Kind::Harvester,
             "create:mechanical_plough" => Kind::Plough,
+            "create:portable_storage_interface" => Kind::Psi,
             _ => return None,
         })
     }
@@ -51,11 +54,12 @@ impl Kind {
             Kind::Saw => "saw",
             Kind::Harvester => "harvester",
             Kind::Plough => "plough",
+            Kind::Psi => "psi",
         }
     }
 
     fn parse(s: &str) -> Option<Kind> {
-        [Kind::Drill, Kind::Saw, Kind::Harvester, Kind::Plough]
+        [Kind::Drill, Kind::Saw, Kind::Harvester, Kind::Plough, Kind::Psi]
             .into_iter()
             .find(|k| k.name() == s)
     }
@@ -65,12 +69,13 @@ impl Kind {
         match self {
             Kind::Drill | Kind::Saw => 0.65,
             Kind::Harvester | Kind::Plough => 0.45,
+            Kind::Psi => 1.85,
         }
     }
 
     /// A `BlockBreakingMovementBehaviour`.
     fn breaks(self) -> bool {
-        !matches!(self, Kind::Harvester)
+        !matches!(self, Kind::Harvester | Kind::Psi)
     }
 }
 
@@ -82,6 +87,7 @@ pub fn code_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> i32 
         Some(Kind::Saw) => 2,
         Some(Kind::Harvester) => 3,
         Some(Kind::Plough) => 4,
+        Some(Kind::Psi) => 0,
     }
 }
 
@@ -108,14 +114,7 @@ pub fn blocks_move(host: &dyn mod_api::Host, level: LevelRef, code: i32, at: [i3
 
 /// How many slots a carried inventory of block `id` has, if Create mounts it.
 fn storage_slots(id: &str) -> Option<usize> {
-    let path = id.strip_prefix("minecraft:")?;
-    Some(match path {
-        "chest" | "trapped_chest" | "barrel" => 27,
-        p if p.ends_with("shulker_box") => 27,
-        "dispenser" | "dropper" => 9,
-        "hopper" => 5,
-        _ => return None,
-    })
+    super::storage::slots_of(id)
 }
 
 struct Actor {
@@ -260,10 +259,16 @@ pub fn start(host: &mut dyn ServerHost, id: MovingStructureId, nbt: &mut Compoun
         })
         .collect();
     nbt.insert(ACTORS.into(), Tag::List(actors.into()));
-    nbt.insert(STORAGE.into(), Tag::List(storage.into()));
-    if !shown.is_empty() {
-        let mut data = Compound::new();
-        data.insert("Actors".into(), Tag::List(shown.into()));
+    nbt.insert(STORAGE.into(), Tag::List(storage.clone().into()));
+    if !shown.is_empty() || !storage.is_empty() {
+        let mut data = host.structure_info(id).map(|i| i.data).unwrap_or_default();
+        if !shown.is_empty() {
+            data.insert("Actors".into(), Tag::List(shown.into()));
+        }
+        // Where its inventories are, for interfaces and players reaching the structure.
+        if !storage.is_empty() {
+            data.insert("Storage".into(), Tag::List(storage.into()));
+        }
         let _ = host.set_structure_data(id, data);
     }
 }
@@ -436,6 +441,38 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
             }
         }
         a.position = Some(world);
+        if a.kind == Kind::Psi {
+            if visit && !a.stall {
+                let mut data = std::mem::take(&mut a.data);
+                super::psi::visit(
+                    host,
+                    level,
+                    sid,
+                    a.facing,
+                    info.pose.rotation,
+                    world,
+                    grid,
+                    &mut data,
+                );
+                a.data = data;
+                a.first = false;
+            }
+            let mut data = std::mem::take(&mut a.data);
+            a.stall = super::psi::tick_actor(
+                host,
+                level,
+                sid,
+                a.facing,
+                info.pose.rotation,
+                world,
+                a.motion,
+                &mut data,
+                a.stall,
+            );
+            a.data = data;
+            stalled |= a.stall;
+            continue;
+        }
         // `isActive`: not while it moves backwards.
         if pointing_towards(a.relative, a.facing.opposite()) {
             continue;
@@ -557,6 +594,7 @@ fn id_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> String {
 
 fn can_break(host: &dyn mod_api::Host, level: LevelRef, kind: Kind, pos: [i32; 3]) -> bool {
     match kind {
+        Kind::Psi => false,
         Kind::Drill => {
             breakable(host, level, pos).is_some()
                 && !no_collision(host, level, pos)

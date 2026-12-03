@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 51] = [
+const PARTS: [(&str, &str, Dir); 56] = [
     ("boiler_gauge", "create:block/steam_engine/gauge", Dir::East),
     ("boiler_dial", "create:block/steam_engine/gauge_dial", Dir::East),
     ("steam_piston", "create:block/steam_engine/piston", Dir::Up),
@@ -132,6 +132,11 @@ const PARTS: [(&str, &str, Dir); 51] = [
     ),
     ("belt_pulley", "create:block/belt_pulley", Dir::Up),
     ("bearing_top", "create:block/bearing/top", Dir::Up),
+    ("bearing_top_wooden", "create:block/bearing/top_wooden", Dir::Up),
+    ("gantry_cogs", "create:block/gantry_carriage/wheels", Dir::Up),
+    ("psi_middle", "create:block/portable_storage_interface/block_middle", Dir::Up),
+    ("psi_middle_powered", "create:block/portable_storage_interface/block_middle_powered", Dir::Up),
+    ("psi_top", "create:block/portable_storage_interface/block_top", Dir::Up),
     ("drill_head", "create:block/mechanical_drill/head", Dir::Up),
     ("harvester_blade", "create:block/mechanical_harvester/blade", Dir::North),
     ("harvester_block", "create:block/mechanical_harvester/block", Dir::North),
@@ -700,7 +705,13 @@ pub fn draw(
                 draw.still();
             }
             crate::render_logistics::front_light(host, pos, facing, draw);
-            if let Some(model) = models.get("bearing_top", facing) {
+            // `isWoodenTop`: the windmill bearing's.
+            let top = if desc.generator == crate::kinetics::kinds::Generator::Windmill {
+                "bearing_top_wooden"
+            } else {
+                "bearing_top"
+            };
+            if let Some(model) = models.get(top, facing) {
                 let running =
                     crate::kinetics::world::get_bool(nbt, crate::contraptions::bearing::RUNNING);
                 let angle = get_f32(nbt, crate::contraptions::bearing::ANGLE);
@@ -723,6 +734,54 @@ pub fn draw(
                     let n = facing.normal();
                     let front = [n[0] as f32 + 0.5, n[1] as f32 + 0.5, n[2] as f32 + 0.5];
                     draw_actors(host, models, pos, nbt, draw, Some((a, rpm * 0.3, front)));
+                    // Drawn where the structure is this frame: never kept.
+                    return;
+                }
+            }
+        }
+        Look::Gantry => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            let along = prop("axis_along_first").as_deref() == Some("true");
+            let time = draw.animation_time() as f32;
+            gantry_cogs(models, draw, pos, facing, along, axis, speed, time);
+        }
+        Look::Clockwork => {
+            // `BearingRenderer` with `getInterpolatedAngle`: the top follows the hour hand.
+            use crate::contraptions::clockwork;
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            if let Some(model) = models.get("shaft_half", facing.opposite()) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+            crate::render_logistics::front_light(host, pos, facing, draw);
+            if let Some(model) = models.get("bearing_top", facing) {
+                let running = crate::kinetics::world::get_bool(nbt, clockwork::RUNNING);
+                let angle = get_f32(nbt, clockwork::HOUR_ANGLE);
+                let rate = if running {
+                    get_f32(nbt, clockwork::HOUR_RATE)
+                } else {
+                    0.0
+                };
+                let a = facing.axis().unit();
+                draw.spin(a, pivot, rate, angle);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+                if running {
+                    let n = facing.normal();
+                    let front = [n[0] as f32 + 0.5, n[1] as f32 + 0.5, n[2] as f32 + 0.5];
+                    draw_actors(host, models, pos, nbt, draw, Some((a, rate, front)));
+                    return;
                 }
             }
         }
@@ -1352,6 +1411,101 @@ fn draw_saw(
     }
 }
 
+/// `AngleHelper.horizontalAngle`.
+fn horizontal_angle(d: Dir) -> f32 {
+    match d {
+        Dir::South | Dir::Up | Dir::Down => 0.0,
+        Dir::West => -90.0,
+        Dir::North => 180.0,
+        Dir::East => -270.0,
+    }
+}
+
+/// `GantryCarriageRenderer`'s cogs, in the carriage's own block frame: they turn about the
+/// carriage's shaft axis 9/16 below its centre (towards the gantry shaft) at half the
+/// carriage's speed (`getAngleForBE`), on the animation clock `time` (ticks).
+#[allow(clippy::too_many_arguments)]
+pub fn gantry_cogs(
+    models: &Models,
+    draw: &mut dyn BlockEntityDrawContext,
+    pos: [i32; 3],
+    facing: Dir,
+    along: bool,
+    rotation_axis: Axis,
+    speed: f32,
+    time: f32,
+) {
+    let Some(model) = models.get("gantry_cogs", Dir::Up) else {
+        return;
+    };
+    let n = facing.normal();
+    let visual = if n.iter().sum::<i32>() > 0 {
+        pos
+    } else {
+        [pos[0] - n[0], pos[1] - n[1], pos[2] - n[2]]
+    };
+    // `getRotationOffsetForPosition` of a block that isn't a large cog.
+    let sum: i32 = Axis::ALL
+        .into_iter()
+        .filter(|a| *a != rotation_axis)
+        .map(|a| a.choose(visual))
+        .sum();
+    let offset = if sum.rem_euclid(2) == 0 { 22.5 } else { 0.0 };
+    let mut angle = (time * speed * 3.0 / 20.0 + offset) % 360.0;
+    let gantry_axis = Axis::ALL
+        .into_iter()
+        .find(|a| *a != rotation_axis && *a != facing.axis())
+        .unwrap_or(Axis::X);
+    if gantry_axis == Axis::X && facing == Dir::Up
+        || gantry_axis == Axis::Y && matches!(facing, Dir::North | Dir::East)
+    {
+        angle = -angle;
+    }
+    let c = [0.5, 0.5, 0.5];
+    let x = match facing {
+        Dir::Up => 0.0,
+        Dir::Down => 180.0,
+        _ => 90.0,
+    };
+    draw.push();
+    draw.rotate_about([0.0, 1.0, 0.0], horizontal_angle(facing), c);
+    draw.rotate_about([1.0, 0.0, 0.0], x, c);
+    let turn = if along ^ (facing.axis() == Axis::X) { 0.0 } else { 90.0 };
+    draw.rotate_about([0.0, 1.0, 0.0], turn, c);
+    draw.rotate_about([1.0, 0.0, 0.0], -angle, [0.5, -1.0 / 16.0, 0.5]);
+    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+    draw.pop();
+}
+
+/// `PortableStorageInterfaceRenderer.render`: the middle (lit while connected) out by half of
+/// `progress` and 6/16, the top out by `progress`, turned to the facing (`rotateToFacing`).
+pub fn draw_psi(
+    models: &Models,
+    draw: &mut dyn BlockEntityDrawContext,
+    facing: Dir,
+    lit: bool,
+    progress: f32,
+) {
+    let middle = if lit { "psi_middle_powered" } else { "psi_middle" };
+    let c = [0.5, 0.5, 0.5];
+    for (part, out) in [(middle, progress * 0.5 + 0.375), ("psi_top", progress)] {
+        let Some(model) = models.get(part, Dir::Up) else {
+            continue;
+        };
+        draw.push();
+        draw.rotate_about([0.0, 1.0, 0.0], horizontal_angle(facing), c);
+        let x = match facing {
+            Dir::Up => 0.0,
+            Dir::Down => 180.0,
+            _ => 90.0,
+        };
+        draw.rotate_about([1.0, 0.0, 0.0], x, c);
+        draw.translate([0.0, out, 0.0]);
+        let _ = draw.terrain_model(model, TerrainModelOptions::default());
+        draw.pop();
+    }
+}
+
 /// The actors a running controller's structure carries, drawn where the structure is now
 /// (`DrillRenderer.renderInContraption`, `HarvesterRenderer.renderInContraption`): drill heads
 /// spin at the contraption's animation speed (700 while stalled), harvester blades turn while
@@ -1426,6 +1580,10 @@ pub fn draw_actors(
                     draw.rotate_about(a, angle, pivot);
                     let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 }
+            }
+            Kind::Psi => {
+                // `renderInContraption`: drawn in, as the moving side shows it between stops.
+                draw_psi(models, draw, facing, false, 0.0);
             }
             _ => {}
         }

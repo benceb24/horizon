@@ -118,7 +118,9 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "steam_engine" => Rule::SteamEngine,
         "hose_pulley" => Rule::HosePulley,
         "smart_fluid_pipe" => Rule::SmartPipe,
-        "mechanical_bearing" | "windmill_bearing" | "mechanical_drill" => Rule::Directional,
+        "mechanical_bearing" | "windmill_bearing" | "clockwork_bearing" | "mechanical_drill" => {
+            Rule::Directional
+        }
         "mechanical_piston" | "sticky_mechanical_piston" | "gantry_carriage" | "deployer" => {
             Rule::DirectionalAxis
         }
