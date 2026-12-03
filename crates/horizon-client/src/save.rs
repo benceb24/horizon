@@ -5374,6 +5374,8 @@ struct SavedLodSampler<G: ChunkGenerator> {
     generated: Arc<crate::lod::cache::DiskCache>,
     /// The generator's far samples from earlier sessions (`lod::bake`).
     bake: Option<Arc<crate::lod::bake::LodBake>>,
+    /// The next `grid` is a tile `detail_ready` found ready: drawn from decorated chunks.
+    detailed: bool,
 }
 impl<G: ChunkGenerator> SavedLodSampler<G> {
     fn saved_columns(&mut self, key: (i32, i32)) -> Option<LodSurfaces> {
@@ -5405,6 +5407,7 @@ impl<G: ChunkGenerator> crate::streaming::LodSampler for SavedLodSampler<G> {
             approximate: self.approximate,
             generated: self.generated.clone(),
             bake: self.bake.clone(),
+            detailed: false,
         }))
     }
     fn set_approximate(&mut self, approximate: bool) {
@@ -5441,8 +5444,55 @@ impl<G: ChunkGenerator> crate::streaming::LodSampler for SavedLodSampler<G> {
         }
         details
     }
+    /// Saved chunks and those decorated before (`generated`) are ready as they are; the rest
+    /// are the generator's to decorate, kept in `generated` as they come in.
+    fn detail_ready(
+        &mut self,
+        ready: &[(i32, i32)],
+        wanted: &[(i32, i32)],
+        center: [i32; 2],
+    ) -> Option<bool> {
+        self.detailed = false;
+        drop(self.drain_details());
+        let mut missing = Vec::new();
+        for &key in ready {
+            if !self.generated.contains(key.0, key.1) && self.saved_columns(key).is_none() {
+                missing.push(key);
+            }
+        }
+        let wanted: Vec<_> = (wanted.iter().copied())
+            .filter(|&key| !self.generated.contains(key.0, key.1))
+            .collect();
+        let ready = self.inner.detail_ready(&missing, &wanted, center)?;
+        self.detailed = ready;
+        Some(ready)
+    }
     fn grid(&mut self, x: i32, z: i32, stride: i32, side: usize) -> Vec<crate::lod::Column> {
         let approximate = self.approximate;
+        if std::mem::take(&mut self.detailed) && stride <= 16 {
+            // A tile `detail_ready` held for its decorated chunks: those, not the bake's
+            // generator samples. The generator's grid reads the ones it decorated this session;
+            // `generated` has the ones from before.
+            let mut columns = self.inner.grid(x, z, stride, side);
+            for (index, column) in columns.iter_mut().enumerate() {
+                let (wx, wz) = (
+                    x + (index % side) as i32 * stride,
+                    z + (index / side) as i32 * stride,
+                );
+                if let Some(chunk) = self
+                    .saved_columns((wx >> 4, wz >> 4))
+                    .or_else(|| self.generated.get(wx >> 4, wz >> 4))
+                {
+                    *column = crate::lod::Column::reduced(
+                        &chunk,
+                        (wx & 15) as usize,
+                        (wz & 15) as usize,
+                        stride as usize,
+                    );
+                }
+            }
+            return columns;
+        }
         let baked = (self.bake.as_ref()).and_then(|b| b.grid(approximate, [x, z], stride, side));
         let mut columns = baked.unwrap_or_else(|| {
             let columns = self.inner.grid(x, z, stride, side);
@@ -5826,6 +5876,7 @@ impl<G: ChunkGenerator> ChunkGenerator for Persistent<G> {
             approximate: false,
             generated,
             bake,
+            detailed: false,
         })
     }
     fn load(&self, x: i32, z: i32) -> Option<Chunk> {

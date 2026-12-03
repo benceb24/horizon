@@ -600,6 +600,28 @@ impl LodSampler for VanillaLodSampler {
         }
         std::mem::take(&mut self.details)
     }
+    fn detail_ready(
+        &mut self,
+        ready: &[(i32, i32)],
+        wanted: &[(i32, i32)],
+        center: [i32; 2],
+    ) -> Option<bool> {
+        self.builder.as_ref()?;
+        // Into the cache, where `grid` reads them.
+        self.drain_details();
+        self.details.clear();
+        let missing: Vec<_> = wanted
+            .iter()
+            .copied()
+            .filter(|key| !self.cache.contains_key(key))
+            .collect();
+        let builder = self.builder.as_ref()?;
+        if builder.shared.stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        builder.request(&missing, center);
+        Some(ready.iter().all(|key| self.cache.contains_key(key)))
+    }
     fn sample(&mut self, x: i32, z: i32) -> Option<Surface> {
         self.column(x, z).surface
     }

@@ -14,8 +14,29 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
+
+/// The widest cells drawn from decorated chunks, as single player's far terrain refines them
+/// (`lod::DETAIL_LEVEL`: tiles of 64 blocks, cells of 4): a tile of them is refused, and asked
+/// for again by the client, while its chunks are decorated, so it carries the world's real trees
+/// rather than the generator's stand-ins.
+const DETAIL_STRIDE: i32 = 4;
+/// How long a tile waits for its decoration before the stand-ins are served instead.
+const DETAIL_WAIT: Duration = Duration::from_secs(20);
+/// How long a chunk stays asked for after the last refusal of a tile over it: a player who
+/// moved on stops asking.
+const DETAIL_KEEP: Duration = Duration::from_secs(10);
+
+/// The chunks a tile's cells cover.
+fn tile_chunks(r: &Request) -> Vec<(i32, i32)> {
+    let span = r.stride * SIDE as i32;
+    let (x0, z0) = (r.x.div_euclid(16), r.z.div_euclid(16));
+    let (x1, z1) = ((r.x + span - 1).div_euclid(16), (r.z + span - 1).div_euclid(16));
+    (z0..=z1)
+        .flat_map(|z| (x0..=x1).map(move |x| (x, z)))
+        .collect()
+}
 
 /// Tiles the server lets a player ask for at once, past [`PER_SECOND`]: the
 /// network bunches requests the client spaced out.
@@ -220,6 +241,10 @@ impl Worker {
                 // A sampler per level, kept while its level's source is the same.
                 let mut samplers: HashMap<String, (Arc<dyn LodSource>, Box<dyn LodSampler>)> =
                     HashMap::new();
+                // Near tiles waiting for decoration: since when, by level and request.
+                let mut waiting: HashMap<(String, i32, i32, i32), Instant> = HashMap::new();
+                // The chunks they wait for, by level, until when they are wanted.
+                let mut wanted: HashMap<String, HashMap<(i32, i32), Instant>> = HashMap::new();
                 while let Some(job) = worker.next() {
                     let r = job.request;
                     let kept = lock(&worker.tiles).get(&job.level, &job.source, &r);
@@ -234,24 +259,62 @@ impl Worker {
                     // A sampler that panics is dropped, and the tile refused
                     // (not kept): every job gets a reply, which frees its slot.
                     let mut sampled = false;
+                    let mut refused = false;
                     let tile = catch_unwind(AssertUnwindSafe(|| {
                         let same = samplers
                             .get(&job.level)
                             .is_some_and(|(source, _)| same_source(source, &job.source));
                         if !same {
-                            let main = job.source.clone().sampler();
-                            // A fork leaves out the client's chunk decoration threads.
-                            let sampler = main.fork().unwrap_or(main);
+                            // The sampler keeps its chunk decoration threads, for the near
+                            // tiles' real trees (`DETAIL_STRIDE`).
+                            let sampler = job.source.clone().sampler();
                             samplers.insert(job.level.clone(), (job.source.clone(), sampler));
+                            wanted.remove(&job.level);
                         }
                         let (_, sampler) = samplers.get_mut(&job.level).expect("inserted above");
                         sampler.set_approximate(r.approximate);
+                        if r.stride <= DETAIL_STRIDE && !r.approximate {
+                            let now = Instant::now();
+                            if waiting.len() > 4096 {
+                                // Players who left stop asking.
+                                waiting.retain(|_, since| now.duration_since(*since) < DETAIL_WAIT);
+                            }
+                            let key = (job.level.clone(), r.x, r.z, r.stride);
+                            let since = *waiting.entry(key.clone()).or_insert(now);
+                            let chunks = tile_chunks(&r);
+                            let level = wanted.entry(job.level.clone()).or_default();
+                            level.retain(|_, until| *until > now);
+                            for &chunk in &chunks {
+                                level.insert(chunk, now + DETAIL_KEEP);
+                            }
+                            let all: Vec<_> = level.keys().copied().collect();
+                            let center = [r.x + r.stride * 8, r.z + r.stride * 8];
+                            let ready = sampler.detail_ready(&chunks, &all, center);
+                            if ready == Some(false) && now.duration_since(since) < DETAIL_WAIT {
+                                refused = true;
+                                return Vec::new();
+                            }
+                            waiting.remove(&key);
+                            for chunk in &chunks {
+                                level.remove(chunk);
+                            }
+                        }
                         let columns = sampler.grid(r.x, r.z, r.stride, SIDE);
                         let tile = encode_tile(Some(&columns), &biome_names);
                         // Kept only once encoded: an unwind leaves `sampled` false.
                         sampled = true;
                         tile
                     }));
+                    if refused {
+                        // Not kept: the client asks again (`lod::RETRY`), and gets the
+                        // decorated tile once its chunks are in.
+                        lock(&worker.done).push(Completed {
+                            conn: job.conn,
+                            level: job.level,
+                            data: refusal(r.id),
+                        });
+                        continue;
+                    }
                     let tile = tile.unwrap_or_else(|_| {
                         log::warn!("Far terrain: sampling {} failed; tile refused", job.level);
                         samplers.remove(&job.level);
@@ -510,6 +573,70 @@ mod tests {
             columns.load(std::sync::atomic::Ordering::Relaxed),
             3 * SIDE * SIDE
         );
+    }
+
+    /// Far terrain whose decorated chunks come in after `pending` asks.
+    struct Decorating {
+        pending: Arc<std::sync::atomic::AtomicUsize>,
+        asked: Arc<Mutex<Vec<(i32, i32)>>>,
+    }
+    impl LodSampler for Decorating {
+        fn detail_ready(
+            &mut self,
+            ready: &[(i32, i32)],
+            wanted: &[(i32, i32)],
+            _center: [i32; 2],
+        ) -> Option<bool> {
+            *lock(&self.asked) = wanted.to_vec();
+            assert!(ready.iter().all(|chunk| wanted.contains(chunk)));
+            let left = self.pending.load(std::sync::atomic::Ordering::Relaxed);
+            self.pending
+                .store(left.saturating_sub(1), std::sync::atomic::Ordering::Relaxed);
+            Some(left == 0)
+        }
+        fn sample(&mut self, _x: i32, _z: i32) -> Option<crate::lod::Surface> {
+            None
+        }
+    }
+    impl LodSource for Decorating {
+        fn sampler(self: Arc<Self>) -> Box<dyn LodSampler> {
+            Box::new(Decorating {
+                pending: self.pending.clone(),
+                asked: self.asked.clone(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_near_tile_is_refused_until_its_chunks_are_decorated() {
+        let now = Instant::now();
+        let mut service = Service::new(64, Vec::new());
+        let pending = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+        let asked = Arc::default();
+        let source: Arc<dyn LodSource> = Arc::new(Decorating {
+            pending: pending.clone(),
+            asked: Arc::clone(&asked),
+        });
+        let mut got = Vec::new();
+        for id in [1, 2] {
+            let Verdict::Serve(request) = service.request(1, &request(id, -16), [0.0; 3], true, now)
+            else {
+                panic!("served");
+            };
+            service.push(Job {
+                conn: 1,
+                level: "minecraft:overworld".into(),
+                source: source.clone(),
+                request,
+            });
+            got.extend(replies(&mut service, 1));
+        }
+        assert_eq!(got.len(), 2);
+        // Refused while decorated (asked for again), then served.
+        assert_eq!(got[0].1, refusal(1));
+        assert_ne!(got[1].1, refusal(2));
+        // A tile of 16 one-block cells at x = -16 covers chunk (-1, 0).
+        assert_eq!(*lock(&asked), [(-1, 0)]);
     }
 
     #[test]
