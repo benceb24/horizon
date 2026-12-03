@@ -519,6 +519,7 @@ impl BlockPart for CreateBlock {
             "clutch"
                 | "gearshift"
                 | "adjustable_chain_gearshift"
+                | "smart_chute"
                 | "andesite_funnel"
                 | "brass_funnel"
                 | "andesite_belt_funnel"
@@ -590,6 +591,7 @@ impl BlockPart for CreateBlock {
                 | "gearshift"
                 | "encased_chain_drive"
                 | "adjustable_chain_gearshift"
+                | "smart_chute"
                 | "andesite_funnel"
                 | "brass_funnel"
                 | "andesite_belt_funnel"
@@ -684,12 +686,19 @@ impl BlockPart for CreateBlock {
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
-        if matches!(
+        if let Some(result) = encase(host, self.path, event.click) {
+            self.wheels.changed(event.click.dimension.key().id(), event.click.pos);
+            return Some(result);
+        }
+        let drain = self.path == "item_drain";
+        fluids::drain::ALLOW_INSERTION.store(drain, std::sync::atomic::Ordering::Relaxed);
+        let exchanged = if matches!(
             self.path,
             "fluid_tank" | "creative_fluid_tank" | "basin" | "spout" | "item_drain"
         ) && let Some(level) = host.level(event.click.dimension.key().id())
             && let Some(player) = host.player(event.click.player)
-            && mod_api::fluid_util::interact_with_fluid_handler(
+        {
+            mod_api::fluid_util::interact_with_fluid_handler(
                 host,
                 player,
                 event.click.hand,
@@ -699,7 +708,11 @@ impl BlockPart for CreateBlock {
                     .into_iter()
                     .find(|d| fluids::dir_vec(*d) == event.click.hit.face),
             )
-        {
+        } else {
+            false
+        };
+        fluids::drain::ALLOW_INSERTION.store(false, std::sync::atomic::Ordering::Relaxed);
+        if exchanged {
             return Some(InteractionResult::Success);
         }
         if let Some(result) = self.take_held(host, event.click) {
@@ -750,6 +763,55 @@ impl BlockPart for CreateBlock {
         }
         self.crank(host, event.click)
     }
+}
+
+/// `EncasedBlock.handleEncasing` from `ShaftBlock`/`CogWheelBlock.useItemOn`: a casing used on a
+/// shaft or cogwheel (not sneaking) encases it, an encased cogwheel keeping a shaft on the sides
+/// where a neighbour has one towards it (`EncasedCogwheelBlock.handleEncasing`).
+fn encase(
+    host: &mut dyn ServerHost,
+    path: &str,
+    click: &mod_api::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    let casing = match click.stack.map(|s| s.item().id(&*host)).as_deref() {
+        Some("create:andesite_casing") => "andesite",
+        Some("create:brass_casing") => "brass",
+        _ => return None,
+    };
+    let encased = match path {
+        "shaft" => "encased_shaft",
+        "cogwheel" => "encased_cogwheel",
+        "large_cogwheel" => "encased_large_cogwheel",
+        _ => return None,
+    };
+    if wrench::sneaking(&*host, click.player_entity_id) {
+        return None;
+    }
+    let level = host.level(click.dimension.key().id())?;
+    let axis = level.block_property(&*host, click.pos, "axis")?;
+    let mut props = format!("axis={axis}");
+    if path != "shaft" {
+        let a = kinetics::geometry::Axis::parse(&axis)?;
+        for (positive, key) in [(true, "top_shaft"), (false, "bottom_shaft")] {
+            let d = kinetics::geometry::Dir::of(a, positive);
+            let at = kinetics::geometry::add(click.pos, d.normal());
+            let shaft = level
+                .block_state(&*host, at)
+                .and_then(|s| kinetics::world::describe_state(&*host, s))
+                .is_some_and(|desc| desc.has_shaft(d.opposite()));
+            props.push_str(&format!(",{key}={shaft}"));
+        }
+    }
+    let state = host.block_state_id(&format!("create:{casing}_{encased}[{props}]"))?;
+    level
+        .set_block(
+            host,
+            click.pos,
+            state,
+            mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+        )
+        .ok()?;
+    Some(InteractionResult::Success)
 }
 
 impl CreateBlock {

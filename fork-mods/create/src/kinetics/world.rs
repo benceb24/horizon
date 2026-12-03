@@ -165,6 +165,7 @@ impl Kinetics {
                 Some(
                     "create:clutch"
                         | "create:gearshift"
+                        | "create:smart_chute"
                         | "create:andesite_funnel"
                         | "create:brass_funnel"
                         | "create:andesite_belt_funnel"

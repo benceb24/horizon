@@ -776,13 +776,15 @@ pub fn on_use(
     let level = host.level(click.dimension.key().id())?;
     let f = facing(&*host, level, click.pos);
     let n = f.normal();
-    let front = [
-        click.pos[0] as f64 + 0.5 + n[0] as f64 * 0.5,
-        click.pos[1] as f64 + 0.5 + n[1] as f64 * 0.5,
-        click.pos[2] as f64 + 0.5 + n[2] as f64 * 0.5,
+    // `DeployerBlock.useItemOn`/`onWrenched`: measured from the back face's centre, a click
+    // 0.75 or more along the facing is on the front (the hand's side).
+    let back = [
+        click.pos[0] as f64 + 0.5 - n[0] as f64 * 0.5,
+        click.pos[1] as f64 + 0.5 - n[1] as f64 * 0.5,
+        click.pos[2] as f64 + 0.5 - n[2] as f64 * 0.5,
     ];
     let along = (0..3)
-        .map(|i| (click.hit.point[i] - front[i]) * n[i] as f64)
+        .map(|i| (click.hit.point[i] - back[i]) * n[i] as f64)
         .sum::<f64>()
         .abs();
     if along < 0.75 {

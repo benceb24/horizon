@@ -78,6 +78,22 @@ pub fn on_use(
                 *v = if v == "true" { "false" } else { "true" }.to_owned();
                 changed = true;
             }
+            // `BeltFunnelBlock.onWrenched`: pulling and pushing swap, extended and retracted
+            // swap (a retracted one over a sloped belt stays).
+            if k == "shape" {
+                let sloped = level
+                    .block_property(&*host, [click.pos[0], click.pos[1] - 1, click.pos[2]], "slope")
+                    .is_some_and(|s| s != "horizontal");
+                let new = match v.as_str() {
+                    "pulling" => "pushing",
+                    "pushing" => "pulling",
+                    "extended" => "retracted",
+                    "retracted" if !sloped => "extended",
+                    other => other,
+                };
+                changed |= new != v;
+                *v = new.to_owned();
+            }
             continue;
         }
         match k.as_str() {

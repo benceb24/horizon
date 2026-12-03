@@ -67,6 +67,12 @@ pub fn answer(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -
         }
         // `BeltBlock.useItemOn`: casings go on (`BeltBlock` with a casing in hand).
         "belt" if matches!(held, Some("create:andesite_casing" | "create:brass_casing")) => success,
+        // `EncasedBlock.handleEncasing`: a casing on a shaft or cogwheel.
+        "shaft" | "cogwheel" | "large_cogwheel"
+            if !sneaking && matches!(held, Some("create:andesite_casing" | "create:brass_casing")) =>
+        {
+            success
+        }
         // `BeltConnectorItem.useOn` on a shaft.
         "shaft" if held == Some("create:belt_connector") => success,
         _ => None,
