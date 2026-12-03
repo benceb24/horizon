@@ -2812,9 +2812,13 @@ impl Game<'_> {
         self.ensure_stateful_entity_table();
         let darken = self.sky_darken();
         let (rain, thunder) = self.weather_levels(1.0);
-        // Spectators ignore block triggers (Entity.isIgnoringBlockTriggers).
+        // Spectators ignore block triggers (Entity.isIgnoringBlockTriggers). A connectionless
+        // (fake) player acting is in no level's entity list, as a Java `FakePlayer`: its body
+        // neither obstructs a placement (a down-facing deployer placing under itself) nor
+        // presses plates.
         let spectator = self.spectator();
-        let player_box = self.player.as_ref().filter(|_| !spectator).map(|p| {
+        let fake = self.lan_acting_fake;
+        let player_box = self.player.as_ref().filter(|_| !spectator && !fake).map(|p| {
             let w = f64::from(p.dimensions.width) / 2.0;
             (
                 [p.position.x - w, p.position.y, p.position.z - w],
