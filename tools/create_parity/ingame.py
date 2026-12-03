@@ -2167,6 +2167,165 @@ def cart_rolls(out):
     out.append(('screenshots (look at them)', shot.exists() and shot2.exists(), ' '.join([str(shot), str(shot2), *rolling])))
 
 
+def has_entity(x, y, z):
+    return 'not a block entity' not in nbt(x, y, z)
+
+
+def harvester_crops(cells):
+    """Ripe wheat on farmland in each (x, z) cell at Y + 1."""
+    for cx, cz in cells:
+        cmd(f'setblock {cx} {Y} {cz} minecraft:farmland[moisture=7]')
+        cmd(f'setblock {cx} {Y + 1} {cz} minecraft:wheat[age=7]')
+
+
+def check_harvester():
+    """Harvesters a player places against each side of a block (and on top) face away from it and
+    have a block entity, which draws the blade (they had none: no blade at all). Carried by a
+    bearing, a piston, a gantry and a cart the blade rolls with the move; the bearing's harvester
+    cuts ripe wheat and replants it."""
+    x, z = 480, 0
+    arena(x, z)
+    out = []
+    hold('create:mechanical_harvester', 16)
+    # One stone per side, the player south of them; the top one faces the player.
+    sides = {'north': (x + 1, z + 3), 'east': (x + 4, z + 3), 'west': (x + 11, z + 3), 'south': (x + 14, z + 3)}
+    step = {'north': (0, -1), 'south': (0, 1), 'east': (1, 0), 'west': (-1, 0)}
+    for face, (bx, bz) in sides.items():
+        cmd(f'setblock {bx} {Y} {bz} minecraft:stone')
+    for face, (bx, bz) in sides.items():
+        # The player stands off that side, 3 blocks out.
+        ctl('tp', bx + 0.5 + 3 * step[face][0], Y, bz + 0.5 + 3 * step[face][1])
+        time.sleep(0.5)
+        ctl('interact', bx, Y, bz, face)
+        wait_ticks(5)
+        hx, hz = bx + step[face][0], bz + step[face][1]
+        state = block(hx, Y, hz)
+        out.append((f'a harvester placed on a {face} side faces {face}',
+                    'mechanical_harvester' in state and f'facing={face}' in state, state))
+        out.append((f'the {face} harvester has a block entity (draws the blade)', has_entity(hx, Y, hz),
+                    nbt(hx, Y, hz)[:120]))
+    bx, bz = x + 7, z + 3
+    cmd(f'setblock {bx} {Y} {bz} minecraft:stone')
+    ctl('tp', bx + 0.5, Y, bz + 3.5)
+    time.sleep(0.5)
+    ctl('interact', bx, Y, bz, 'up')
+    wait_ticks(5)
+    state = block(bx, Y + 1, bz)
+    out.append(('one placed on top faces the player', 'facing=south' in state, state))
+    ctl('tp', x + 7.5, Y, z + 7.5)
+    ctl('look-at', x + 7.5, Y + 0.5, z + 3.5)
+    time.sleep(1)
+    standing = WORK / 'harvester_standing.png'
+    clean_shot(standing)
+
+    # A bearing turning a casing with a harvester on its west side over ripe wheat.
+    c = (x + 4, z + 9)
+    cmd(f'setblock {c[0]} {Y} {c[1]} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {c[0]} {Y + 1} {c[1]} create:andesite_casing')
+    cmd(f'setblock {c[0] - 1} {Y + 1} {c[1]} create:mechanical_harvester[facing=west]')
+    ring = [(c[0], c[1] - 1), (c[0] + 1, c[1]), (c[0], c[1] + 1)]
+    harvester_crops(ring)
+    cmd(f'setblock {c[0]} {Y - 1} {c[1]} create:creative_motor[facing=up]{{ScrollValue:16}}')
+    ctl('tp', c[0] + 0.5, Y, c[1] - 3.5)
+    ctl('look-at', c[0] + 0.5, Y + 1.5, c[1] + 0.5)
+    wait_ticks(40)
+    shots = []
+    for i in range(2):
+        shot = WORK / f'harvester_bearing_{i}.png'
+        clean_shot(shot)
+        shots.append(str(shot))
+        wait_ticks(7)
+    wait_ticks(160)
+    cut = [block(cx, Y + 1, cz) for cx, cz in ring]
+    out.append(('a bearing turns the harvester', bearing_state(c[0], Y, c[1])[0], ''))
+    out.append(('the bearing\'s harvester cuts the ripe wheat and replants it',
+                all('wheat' in b and 'age=7' not in b for b in cut), ' '.join(cut)))
+
+    # A piston pushes one east (`piston_harvester`), shot while it moves.
+    x = x + 20
+    arena(x, z)
+    r = z + 13
+    for i in range(3):
+        cmd(f'setblock {x + 1 + i} {Y} {r} create:piston_extension_pole[facing=east]')
+    cmd(f'setblock {x + 4} {Y} {r} create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
+    cmd(f'setblock {x + 5} {Y} {r} create:mechanical_harvester[facing=east]')
+    cmd(f'setblock {x + 4} {Y} {r + 1} create:shaft[axis=z]')
+    cmd(f'setblock {x + 4} {Y} {r + 2} create:creative_motor[facing=north]{{ScrollValue:8}}')
+    ctl('tp', x + 7.5, Y, r - 2.5)
+    ctl('look-at', x + 7, Y + 0.4, r + 0.5)
+    wait_ticks(10)
+    for i in range(2):
+        shot = WORK / f'harvester_piston_{i}.png'
+        clean_shot(shot)
+        shots.append(str(shot))
+        wait_ticks(5)
+
+    # A gantry carriage carries one on a slime block, facing north.
+    gx, gr = x + 1, z + 6
+    cmd(f'setblock {gx} {Y} {gr} create:creative_motor[facing=east]{{ScrollValue:8}}')
+    cmd(f'fill {gx + 1} {Y} {gr} {gx + 12} {Y} {gr} create:gantry_shaft[facing=east,part=middle,powered=false]')
+    cmd(f'setblock {gx + 1} {Y} {gr} create:gantry_shaft[facing=east,part=start,powered=false]')
+    cmd(f'setblock {gx + 12} {Y} {gr} create:gantry_shaft[facing=east,part=end,powered=false]')
+    cmd(f'setblock {gx + 3} {Y + 1} {gr} create:gantry_carriage[facing=up,axis_along_first=false]')
+    cmd(f'setblock {gx + 3} {Y + 2} {gr} minecraft:slime_block')
+    cmd(f'setblock {gx + 3} {Y + 2} {gr - 1} create:mechanical_harvester[facing=north]')
+    ctl('tp', gx + 5.5, Y, gr - 3.5)
+    ctl('look-at', gx + 5, Y + 2, gr)
+    wait_ticks(20)
+    for i in range(2):
+        shot = WORK / f'harvester_gantry_{i}.png'
+        clean_shot(shot)
+        shots.append(str(shot))
+        wait_ticks(5)
+    out.append(('screenshots: standing harvesters in every facing, then on a bearing, a piston and a gantry '
+                '(look at them: slim plate, arms, blade drum in front)',
+                standing.exists() and all(Path(p).exists() for p in shots), f'{standing} ' + ' '.join(shots)))
+    return out
+
+
+def check_harvester_upgrade():
+    """A world played with an older port (`--old-hmod`), whose harvesters had no block entity: a
+    standing one and one a running bearing carries when it was saved. Opened with this version both
+    get one, so their blades are drawn."""
+    if not OLD_HMOD[0]:
+        return [('needs --old-hmod (a create.hmod built before harvesters had block entities)', False, '')]
+    x, z = 500, 0
+    new = WORK / 'create-new.hmod'
+    shutil.copy2(WORK / 'game' / 'horizon-mods' / 'create.hmod', new)
+    ctl('quit', check=False)
+    time.sleep(5)
+    swap_mod(OLD_HMOD[0])
+    relaunch()
+    arena(x, z)
+    cmd(f'setblock {x + 3} {Y} {z + 4} minecraft:stone')
+    cmd(f'setblock {x + 3} {Y} {z + 5} create:mechanical_harvester[facing=south]')
+    c = (x + 8, z + 5)
+    cmd(f'setblock {c[0]} {Y} {c[1]} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {c[0]} {Y + 1} {c[1]} create:andesite_casing')
+    cmd(f'setblock {c[0] - 1} {Y + 1} {c[1]} create:mechanical_harvester[facing=west]')
+    cmd(f'setblock {c[0]} {Y - 1} {c[1]} create:creative_motor[facing=up]{{ScrollValue:4}}')
+    wait_ticks(20)
+    out = [('old version: the standing harvester has no block entity', not has_entity(x + 3, Y, z + 5),
+            nbt(x + 3, Y, z + 5)[:80]),
+           ('old version: the bearing runs', bearing_state(c[0], Y, c[1])[0], '')]
+    cmd('save-all flush')
+    wait_ticks(10)
+    ctl('quit', check=False)
+    time.sleep(5)
+    swap_mod(new)
+    relaunch()
+    ctl('tp', x + 5.5, Y, z + 9.5)
+    ctl('look-at', x + 5.5, Y + 0.5, z + 5.0)
+    time.sleep(2)
+    wait_ticks(40)
+    out.append(('upgraded: the standing harvester has a block entity', has_entity(x + 3, Y, z + 5),
+                nbt(x + 3, Y, z + 5)[:120]))
+    shot = WORK / 'harvester_upgrade.png'
+    clean_shot(shot)
+    out.append(('upgraded: screenshot of both blades (look at it)', shot.exists(), str(shot)))
+    return out
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
@@ -2180,7 +2339,8 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'cart_pickup': check_cart_pickup, 'cart_rolls': check_cart_rolls, 'bearing': check_bearing,
           'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
           'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover,
-          'bearing_user': check_bearing_user, 'bearing_upgrade': check_bearing_upgrade}
+          'bearing_user': check_bearing_user, 'bearing_upgrade': check_bearing_upgrade,
+          'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade}
 
 
 def main():

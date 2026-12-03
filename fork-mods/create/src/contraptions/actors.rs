@@ -208,12 +208,34 @@ impl Actor {
     }
 }
 
+const HARVESTER_ENTITIES: &str = "HorizonHarvesterEntities";
+
+/// Harvesters from a world saved before they had block entities ride without one, and only a
+/// carried block entity draws its blade: give them an empty one (`HarvesterBlockEntity` saves
+/// nothing).
+fn harvester_entities(host: &mut dyn ServerHost, id: MovingStructureId, blocks: &[mod_api::CarriedBlock]) {
+    for b in blocks {
+        if b.nbt.is_some()
+            || host
+                .block_state_string(b.state)
+                .is_none_or(|name| !name.starts_with("create:mechanical_harvester"))
+        {
+            continue;
+        }
+        let mut nbt = Compound::new();
+        nbt.insert("id".into(), Tag::String("create:harvester".into()));
+        let _ = host.set_structure_block_entity(id, b.pos, Some(nbt));
+    }
+}
+
 /// After assembly: the actors and inventories structure `id` carries, kept in the controller's
 /// data (`Contraption.addBlock`: `actors`, `storage`).
 pub fn start(host: &mut dyn ServerHost, id: MovingStructureId, nbt: &mut Compound) {
     let Some(blocks) = host.structure_blocks(id) else {
         return;
     };
+    harvester_entities(host, id, &blocks);
+    nbt.insert(HARVESTER_ENTITIES.into(), bool_tag(true));
     let states = host.block_states();
     let mut actors: Vec<Tag> = Vec::new();
     let mut storage = Vec::new();
@@ -388,6 +410,13 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
     let Some(info) = host.structure_info(sid) else {
         return false;
     };
+    // A structure assembled by an older build.
+    if !get_bool(nbt, HARVESTER_ENTITIES) {
+        if let Some(blocks) = host.structure_blocks(sid) {
+            harvester_entities(host, sid, &blocks);
+        }
+        nbt.insert(HARVESTER_ENTITIES.into(), bool_tag(true));
+    }
     let storage = match nbt.get(&STORAGE.into()) {
         Some(Tag::List(l)) => l
             .iter()

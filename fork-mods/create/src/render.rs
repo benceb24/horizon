@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 57] = [
+const PARTS: [(&str, &str, Dir); 56] = [
     ("boiler_gauge", "create:block/steam_engine/gauge", Dir::East),
     ("boiler_dial", "create:block/steam_engine/gauge_dial", Dir::East),
     ("steam_piston", "create:block/steam_engine/piston", Dir::Up),
@@ -147,8 +147,8 @@ const PARTS: [(&str, &str, Dir); 57] = [
     ("psi_top", "create:block/portable_storage_interface/block_top", Dir::Up),
     // Create's head model points south (`partialFacing`: `horizontalAngle` 0).
     ("drill_head", "create:block/mechanical_drill/head", Dir::South),
-    ("harvester_blade", "create:block/mechanical_harvester/blade", Dir::North),
-    ("harvester_block", "create:block/mechanical_harvester/block", Dir::North),
+    // `HarvesterRenderer.transform` turns the blade by `horizontalAngle`: it is drawn south.
+    ("harvester_blade", "create:block/mechanical_harvester/blade", Dir::South),
     (
         "belt_diagonal_start",
         "create:block/belt/diagonal_start",
@@ -803,9 +803,6 @@ pub fn draw(
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
                 if running {
-                    let n = facing.normal();
-                    let front = [n[0] as f32 + 0.5, n[1] as f32 + 0.5, n[2] as f32 + 0.5];
-                    draw_actors(host, models, pos, nbt, draw, Some((a, rpm * 0.3, front)));
                     // Drawn where the structure is this frame: never kept.
                     return;
                 }
@@ -850,9 +847,6 @@ pub fn draw(
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
                 if running {
-                    let n = facing.normal();
-                    let front = [n[0] as f32 + 0.5, n[1] as f32 + 0.5, n[2] as f32 + 0.5];
-                    draw_actors(host, models, pos, nbt, draw, Some((a, rate, front)));
                     return;
                 }
             }
@@ -897,7 +891,6 @@ pub fn draw(
                     draw.block(state.block(), &[("facing", facing.name())]);
                     draw.pop();
                 }
-                draw_actors(host, models, pos, nbt, draw, None);
                 return;
             }
         }
@@ -965,7 +958,6 @@ pub fn draw(
                     draw.block(m.block(), &[]);
                     draw.pop();
                 }
-                draw_actors(host, models, pos, nbt, draw, None);
                 return;
             }
         }
@@ -1630,109 +1622,109 @@ pub fn draw_carried_actor(
             crate::render_logistics::draw_deployer(host, models, pos, facing, false, &Compound::new(), draw);
         }
         Kind::Psi => draw_psi(models, draw, facing, false, 0.0),
+        Kind::Harvester => {
+            let angle = host
+                .client_structures()
+                .into_iter()
+                .find(|s| s.id.raw() == id)
+                .map(|info| harvester_roll(&info, pos, facing, draw.animation_time(), draw.partial()))
+                .unwrap_or(0.0);
+            draw_harvester_blade(models, draw, facing, angle);
+        }
         _ => {}
     }
 }
 
-/// The actors a running controller's structure carries, drawn where the structure is now
-/// (`DrillRenderer.renderInContraption`, `HarvesterRenderer.renderInContraption`): drill heads
-/// spin at the contraption's animation speed (700 while stalled), harvester blades turn while
-/// it moves. `back` turns the drawing back about a bearing's axis by what the structure turns
-/// in the rest of the tick, as the engine draws it between the last two poses.
-pub fn draw_actors(
-    host: &dyn mod_api::ClientHost,
-    models: &Models,
-    pos: [i32; 3],
-    nbt: &Compound,
-    draw: &mut dyn BlockEntityDrawContext,
-    back: Option<([f32; 3], f32, [f32; 3])>,
-) {
-    use crate::contraptions::actors::{Kind, shown};
-    let Some(id) = crate::contraptions::structure_id(nbt) else {
+/// The harvester's blade (`HarvesterRenderer.transform`, `HarvesterActorVisual.beginFrame`):
+/// the partial turned to the facing, rolled `angle` degrees about its axle, which runs across
+/// the harvester 6/16 up and 9/16 out from its back in the partial's own frame (x).
+pub fn draw_harvester_blade(models: &Models, draw: &mut dyn BlockEntityDrawContext, facing: Dir, angle: f32) {
+    let Some(model) = models.get("harvester_blade", facing) else {
         return;
     };
-    let Some(info) = host.client_structures().into_iter().find(|s| s.id == id) else {
-        return;
-    };
-    let shown = shown(&info.data);
-    if shown.actors.is_empty() {
-        return;
+    let f = facing.normal().map(|v| v as f32);
+    draw.push();
+    if angle != 0.0 {
+        // The partial's +x turned to the facing: `rotateYDegrees(horizontalAngle)`.
+        let axis = [f[2], 0.0, -f[0]];
+        let pivot = [0.5 + f[0] / 16.0, 0.375, 0.5 + f[2] / 16.0];
+        draw.rotate_about(axis, angle, pivot);
     }
-    let q = info.pose.rotation;
-    let half = q[3].clamp(-1.0, 1.0).acos();
-    let s = half.sin();
-    let (axis, degrees) = if s.abs() < 1e-6 {
-        ([0.0, 1.0, 0.0], 0.0)
-    } else {
-        (
-            [(q[0] / s) as f32, (q[1] / s) as f32, (q[2] / s) as f32],
-            (2.0 * half).to_degrees() as f32,
-        )
-    };
-    let centre = [0.5, 0.5, 0.5];
-    for (local, kind, facing) in shown.actors {
-        // Drills, deployers and interfaces have block entities: the engine has them draw
-        // themselves on the structure (`draw_carried_actor`).
-        if !matches!(kind, Kind::Harvester) {
-            continue;
-        }
-        let w = info.to_world(local.map(|v| v as f64 + 0.5));
-        draw.push();
-        if let Some((a, d, pivot)) = back {
-            draw.rotate_about(a, -d * (1.0 - draw.partial()), pivot);
-        }
-        draw.translate([
-            (w[0] - pos[0] as f64 - 0.5) as f32,
-            (w[1] - pos[1] as f64 - 0.5) as f32,
-            (w[2] - pos[2] as f64 - 0.5) as f32,
-        ]);
-        draw.rotate_about(axis, degrees, centre);
-        match kind {
-            Kind::Drill => {
-                if let Some(model) = models.get("drill_head", facing) {
-                    let speed = if shown.stalled { 700.0 } else { shown.anim };
-                    // `spin` turns about the block entity's own block whatever the pose: on a
-                    // moving structure the part turns by the animation clock in its own frame.
-                    let angle = (draw.animation_time() as f32 * speed / 20.0) % 360.0;
-                    draw.rotate_about(facing.normal().map(|v| v as f32), angle, centre);
-                    let _ = draw.terrain_model(model, TerrainModelOptions::default());
-                }
-            }
-            Kind::Harvester => {
-                if let Some(model) = models.get("harvester_blade", facing) {
-                    let speed = if shown.stalled { 0.0 } else { shown.anim };
-                    let f = facing.normal();
-                    // `up × facing`: WEST for a harvester facing north.
-                    let a = [-(f[2] as f32), 0.0, f[0] as f32];
-                    let pivot = [
-                        0.5 - f[0] as f32 * 0.0625,
-                        0.375,
-                        0.5 - f[2] as f32 * 0.0625,
-                    ];
-                    let angle = (draw.animation_time() as f32 * speed / 20.0) % 360.0;
-                    draw.rotate_about(a, angle, pivot);
-                    let _ = draw.terrain_model(model, TerrainModelOptions::default());
-                }
-            }
-            Kind::Deployer => {
-                // `DeployerRenderer.renderInContraption`: pole and hand, drawn back.
-                let at = w.map(|v| v.floor() as i32);
-                crate::render_logistics::draw_deployer(
-                    host,
-                    models,
-                    at,
-                    facing,
-                    false,
-                    &Compound::new(),
-                    draw,
-                );
-            }
-            Kind::Psi => {
-                // `renderInContraption`: drawn in, as the moving side shows it between stops.
-                draw_psi(models, draw, facing, false, 0.0);
-            }
-            _ => {}
-        }
-        draw.pop();
-    }
+    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+    draw.pop();
 }
+
+/// A carried harvester's blade roll this client has counted (`HarvesterActorVisual`): the
+/// last tick it counted, where the harvester was then, and its roll before and after.
+struct Roll {
+    tick: i64,
+    at: [f64; 3],
+    before: f32,
+    after: f32,
+}
+
+static ROLLS: std::sync::Mutex<Vec<((u64, [i32; 3]), Roll)>> = std::sync::Mutex::new(Vec::new());
+
+/// `HarvesterActorVisual.tick`: each tick the blade rolls by the distance the harvester moved
+/// (`motion.length() * 16 / 6.5` radians in whole degrees, times 1.25), unless the contraption
+/// stalls or the harvester moves backwards (`isVecPointingTowards(relativeMotion,
+/// facing.getOpposite())`); drawn between the last two ticks' rolls. `pos` is where the
+/// harvester was assembled.
+fn harvester_roll(
+    info: &mod_api::MovingStructureInfo,
+    pos: [i32; 3],
+    facing: Dir,
+    time: f64,
+    partial: f32,
+) -> f32 {
+    let local = [0, 1, 2].map(|i| (pos[i] - info.origin[i]) as f64 + 0.5);
+    let at = info.to_world(local);
+    let tick = time.floor() as i64;
+    let mut rolls = ROLLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let key = (info.id.raw(), pos);
+    let index = match rolls.iter().position(|(k, _)| *k == key) {
+        Some(i) => i,
+        None => {
+            // Forget harvesters no longer drawn.
+            rolls.retain(|(_, r)| (tick - r.tick).abs() < 200);
+            rolls.push((
+                key,
+                Roll {
+                    tick,
+                    at,
+                    before: 0.0,
+                    after: 0.0,
+                },
+            ));
+            rolls.len() - 1
+        }
+    };
+    let roll = &mut rolls[index].1;
+    if roll.tick != tick {
+        roll.before = roll.after;
+        // How far it moved since, in the structure's own frame now (`relativeMotion`).
+        let back = info.to_local(roll.at);
+        let rel = [0, 1, 2].map(|i| local[i] - back[i]);
+        let length = (rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2]).sqrt();
+        let n = facing.normal();
+        let backwards = length > 0.0
+            && -(n[0] as f64 * rel[0] + n[1] as f64 * rel[1] + n[2] as f64 * rel[2]) / length > 0.125;
+        let stalled = crate::contraptions::actors::shown(&info.data).stalled;
+        if !stalled && !backwards {
+            // `(int) (deg * 3000) / 3000`: whole degrees.
+            let degrees = ((length * 16.0 / 6.5).to_degrees() * 3000.0) as i64 / 3000;
+            roll.after = (roll.after + degrees as f32 * 1.25) % 360.0;
+        }
+        roll.tick = tick;
+        roll.at = at;
+    }
+    // `AngleHelper.angleLerp`: the short way round.
+    let mut d = (roll.after - roll.before) % 360.0;
+    if d > 180.0 {
+        d -= 360.0;
+    } else if d < -180.0 {
+        d += 360.0;
+    }
+    roll.before + d * partial
+}
+

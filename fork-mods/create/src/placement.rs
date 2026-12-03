@@ -88,6 +88,10 @@ pub enum Rule {
     /// `SpeedControllerBlock`: across a horizontal large cogwheel above it, else as a
     /// `HorizontalAxisKineticBlock`.
     SpeedController,
+    /// `AttachedActorBlock` (harvesters, ploughs): facing away from the side it is placed on,
+    /// as the harvester or plough it is placed against faces, or towards the player when placed
+    /// on a top or bottom.
+    AttachedActor,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -135,6 +139,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
             Rule::Directional
         }
         "gantry_carriage" => Rule::DirectionalAxis,
+        "mechanical_harvester" | "mechanical_plough" => Rule::AttachedActor,
         "rope_pulley" => Rule::HorizontalAxisKinetic,
         "rotation_speed_controller" => Rule::SpeedController,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
@@ -425,6 +430,24 @@ pub fn place(
             let empty = ctx.item.is_some() && ctx.item == EMPTY_BURNER.get().copied();
             set.push(("blaze", if empty { "none" } else { "smouldering" }));
             set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()));
+        }
+        Rule::AttachedActor => {
+            let facing = if face.axis() == Axis::Y {
+                horizontal_looking(ctx.yaw).opposite()
+            } else {
+                let behind = level.block_state(add(pos, face.opposite().normal()));
+                let actor = behind.filter(|&b| {
+                    matches!(
+                        level.state_block(b),
+                        Some("create:mechanical_harvester" | "create:mechanical_plough")
+                    )
+                });
+                actor
+                    .and_then(|b| level.state_property(b, "facing"))
+                    .and_then(Dir::parse)
+                    .unwrap_or(face)
+            };
+            set.push(("facing", facing.name()));
         }
         Rule::Crank => {
             let facing = match preferred_facing(level, pos, false) {
