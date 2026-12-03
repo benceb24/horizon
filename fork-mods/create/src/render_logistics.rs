@@ -12,7 +12,7 @@ use crate::logistics::{arm, deployer};
 use crate::render::Models;
 
 /// The arm's and deployer's parts, all drawn as their files lie (`Dir::Up` forms).
-pub const PARTS: [(&str, &str); 19] = [
+pub const PARTS: [(&str, &str); 23] = [
     ("belt_casing_brass_start", "create:block/belt_casing/horizontal_start"),
     ("belt_casing_brass_middle", "create:block/belt_casing/horizontal_middle"),
     ("belt_casing_brass_end", "create:block/belt_casing/horizontal_end"),
@@ -32,6 +32,10 @@ pub const PARTS: [(&str, &str); 19] = [
     ("deployer_hand_pointing", "create:block/deployer/hand_pointing"),
     ("deployer_hand_holding", "create:block/deployer/hand_holding"),
     ("deployer_hand_punching", "create:block/deployer/hand_punching"),
+    ("crafter_lid", "create:block/mechanical_crafter/lid"),
+    ("crafter_arrow", "create:block/mechanical_crafter/arrow"),
+    ("crafter_belt_frame", "create:block/mechanical_crafter/belt"),
+    ("crafter_belt", "create:block/mechanical_crafter/belt_animated"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -653,6 +657,83 @@ pub fn draw_crafter_items(host: &dyn mod_api::ClientHost, event: &mut mod_api::B
         draw.scale([0.5, 0.5, 0.5]);
         draw.item(stack, ItemDisplayContext::Fixed, None, 0);
         draw.pop();
+    }
+    draw.pop();
+}
+
+/// `Pointing.getXRotation`.
+fn pointing_x_rotation(pointing: &str) -> f32 {
+    match pointing {
+        "left" => 270.0,
+        "down" => 180.0,
+        "right" => 90.0,
+        _ => 0.0,
+    }
+}
+
+/// `AngleHelper.horizontalAngle`.
+fn horizontal_angle(facing: Dir) -> f32 {
+    match facing {
+        Dir::South => 0.0,
+        Dir::North => 180.0,
+        Dir::West => -90.0,
+        Dir::East => 90.0,
+        _ => 0.0,
+    }
+}
+
+fn prop<'a>(state: &'a str, key: &str) -> Option<&'a str> {
+    state.split(['[', ',', ']']).find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
+}
+
+/// `MechanicalCrafterRenderer.renderFast`'s parts: the lid while it is covered or busy, the belt
+/// towards a crafter it hands its items to (`isValidTarget`), else the arrow; each turned to the
+/// facing and the arrow's pointing (`renderAndTransform`). The cog is drawn with the kinetic parts.
+pub fn draw_crafter_parts(host: &dyn mod_api::ClientHost, models: &Models, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+    use crate::processing::crafter::{self, Phase};
+    let Some(state) = host.block_state_string(event.state) else { return };
+    if !state.starts_with("create:mechanical_crafter") {
+        return;
+    }
+    let facing = prop(&state, "facing").and_then(Dir::parse).unwrap_or(Dir::North);
+    let pointing = prop(&state, "pointing").unwrap_or("up");
+    let phase = Phase::of(&event.entity.nbt);
+    let covered = crate::kinetics::world::get_bool(&event.entity.nbt, crafter::COVER);
+    let lid = covered || !matches!(phase, Phase::Idle | Phase::Crafting | Phase::Inserting);
+    // `isValidTarget`: a crafter facing the same way whose arrow doesn't point back.
+    let target = crafter::target_dir(facing, pointing);
+    let n = target.normal();
+    let at = [event.pos[0] + n[0], event.pos[1] + n[1], event.pos[2] + n[2]];
+    let belt = host
+        .local_player()
+        .and_then(|p| p.level(host))
+        .and_then(|level| level.block_state(host, at))
+        .and_then(|s| host.block_state_string(s))
+        .is_some_and(|other| {
+            other.starts_with("create:mechanical_crafter[")
+                && prop(&other, "facing").and_then(Dir::parse) == Some(facing)
+                && (pointing_x_rotation(prop(&other, "pointing").unwrap_or("up")) - pointing_x_rotation(pointing)).abs()
+                    != 180.0
+        });
+    let c = [0.5, 0.5, 0.5];
+    let draw = &mut *event.draw;
+    draw.push();
+    front_light(host, event.pos, facing, draw);
+    draw.rotate_about([0.0, 1.0, 0.0], horizontal_angle(facing) + 90.0, c);
+    draw.rotate_about([1.0, 0.0, 0.0], pointing_x_rotation(pointing), c);
+    let mut parts = Vec::new();
+    if lid {
+        parts.push("crafter_lid");
+    }
+    if belt {
+        parts.extend(["crafter_belt", "crafter_belt_frame"]);
+    } else {
+        parts.push("crafter_arrow");
+    }
+    for part in parts {
+        if let Some(m) = models.get(part, Dir::Up) {
+            let _ = draw.terrain_model(m, TerrainModelOptions::default());
+        }
     }
     draw.pop();
 }

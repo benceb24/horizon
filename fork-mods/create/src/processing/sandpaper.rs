@@ -1,7 +1,9 @@
 //! Sand paper (`SandPaperItem`): held use polishes the item in the other hand, or one lying where
 //! the player looks (`create:sandpaper_polishing`), over 32 ticks with the eating animation;
 //! letting go early hands the item back; each polish wears the paper by one (durability 8).
-//! Deployers holding it polish what is under them (`DeployerBlockEntity.getRecipe`).
+//! Deployers holding it polish what is under them (`DeployerBlockEntity.getRecipe`). Used on a
+//! block (`useOn`), it scrapes a stage of oxidation off copper (`AXE_SCRAPE`), else its wax
+//! (`AXE_WAX_OFF`), as an axe would.
 //!
 //! Create keeps the item being polished in the paper's `SAND_PAPER_POLISHING` component; the port
 //! keeps it on the server by player, which a server restart in the middle of a use loses.
@@ -141,8 +143,68 @@ pub fn release(host: &mut dyn ServerHost, player: u128) {
     }
 }
 
+/// The block an axe's scrape or wax-off makes of `block` (`WeatheringCopper.getPrevious`,
+/// `HoneycombItem.WAX_OFF_BY_BLOCK`), named as vanilla and Create name their copper: one stage
+/// of oxidation less, else the wax gone; and whether it was the wax.
+pub fn scraped(block: &str) -> Option<(String, bool)> {
+    let (ns, path) = block.split_once(':')?;
+    for (from, to) in [("oxidized_", "weathered_"), ("weathered_", "exposed_"), ("exposed_", "")] {
+        if let Some(rest) = path.strip_prefix(from) {
+            // The plain block is `copper_block`, not `copper`.
+            let base = if to.is_empty() && rest == "copper" { "copper_block".to_owned() } else { format!("{to}{rest}") };
+            return Some((format!("{ns}:{base}"), false));
+        }
+    }
+    let rest = path.strip_prefix("waxed_")?;
+    let base = if rest == "copper" { "copper_block" } else { rest };
+    Some((format!("{ns}:{base}"), true))
+}
+
+/// The state `scraped` turns the block at `pos` into, its properties kept, and whether it was
+/// the wax.
+fn scraped_state(host: &dyn Host, level: mod_api::LevelRef, pos: [i32; 3]) -> Option<(mod_api::BlockState, bool)> {
+    let state = level.block_state(host, pos)?;
+    let name = host.block_state_string(state)?;
+    let (block, props) = match name.split_once('[') {
+        Some((b, p)) => (b, format!("[{p}")),
+        None => (name.as_str(), String::new()),
+    };
+    let (to, wax) = scraped(block)?;
+    let new = host.block_state_id(&format!("{to}{props}")).or_else(|| host.block_state_id(&to))?;
+    Some((new, wax))
+}
+
+/// `SandPaperItem.useOn`: scrapes the block, the paper worn by one outside creative.
+fn use_on_block(host: &mut dyn ServerHost, event: &mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
+    let player = host.player(event.player)?;
+    let level = player.level(&*host)?;
+    let (state, wax) = scraped_state(&*host, level, event.pos)?;
+    let at = event.pos.map(|c| c as f64 + 0.5);
+    let seed = level.game_time(&*host).unwrap_or(0) as u64 ^ (event.pos[0] as u64).rotate_left(20) ^ event.pos[2] as u64;
+    let pitch = 1.0 + (items::Rng::new(seed).next_f32() * 0.5 - 1.0) / 5.0;
+    level.play_sound(host, "create:sanding_long", at, mod_api::SoundSource::Players, 1.0, pitch);
+    // `LevelEvent.PARTICLES_SCRAPE` (3005) or `PARTICLES_WAX_OFF` (3004).
+    let _ = level.level_event(host, if wax { 3004 } else { 3005 }, event.pos, 0);
+    let flags = mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS;
+    let _ = level.set_block(host, event.pos, state, flags);
+    if !player.is_creative(&*host).unwrap_or(false) {
+        super::application::use_up(host, event.player, event.hand, event.stack);
+    }
+    Some(InteractionResult::Success)
+}
+
 #[mod_api::horizon_part]
 impl ItemPart for SandPaperItem {
+    fn use_on(&self, host: HostSide<'_>, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
+        match host {
+            HostSide::Client(host) => {
+                let level = host.local_player().and_then(|p| p.level(&*host))?;
+                scraped_state(&*host, level, event.pos).map(|_| InteractionResult::Success)
+            }
+            HostSide::Server(host) => use_on_block(host, event),
+        }
+    }
+
     fn use_item(&self, host: HostSide<'_>, event: &mut mod_api::UseItemEvent<'_>) -> Option<InteractionResult> {
         match host {
             // The client can't tell what the server will find: it starts the use, which the
@@ -166,5 +228,20 @@ impl ItemPart for SandPaperItem {
         {
             release(host, player.uuid());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scraped;
+
+    #[test]
+    fn sand_paper_scrapes_one_stage_then_the_wax() {
+        assert_eq!(scraped("minecraft:oxidized_cut_copper"), Some(("minecraft:weathered_cut_copper".into(), false)));
+        assert_eq!(scraped("minecraft:exposed_copper"), Some(("minecraft:copper_block".into(), false)));
+        assert_eq!(scraped("minecraft:waxed_copper"), Some(("minecraft:copper_block".into(), true)));
+        assert_eq!(scraped("minecraft:waxed_exposed_copper_door"), Some(("minecraft:exposed_copper_door".into(), true)));
+        assert_eq!(scraped("create:weathered_copper_shingles"), Some(("create:exposed_copper_shingles".into(), false)));
+        assert_eq!(scraped("minecraft:copper_block"), None);
     }
 }

@@ -223,10 +223,25 @@ pub fn on_use(
         .block_property(&*host, click.pos, "blaze")
         .map(|b| HeatLevel::parse(&b))
         .unwrap_or(HeatLevel::None);
-    if heat == HeatLevel::None {
-        return None;
-    }
     let id = items::item_id(&*host, stack);
+    if heat == HeatLevel::None {
+        // Flint and steel lights an empty burner: a lit burner (`LIT_BLAZE_BURNER`), the
+        // flint and steel worn by one outside creative.
+        if id != "minecraft:flint_and_steel" {
+            return None;
+        }
+        let at = click.pos.map(|c| c as f64 + 0.5);
+        let seed = level.game_time(&*host).unwrap_or(0) as u64;
+        let pitch = 0.8 + 0.4 * super::items::Rng::new(seed).next_f32();
+        level.play_sound(host, "minecraft:item.flintandsteel.use", at, mod_api::SoundSource::Blocks, 1.0, pitch);
+        if !player.is_creative(&*host).unwrap_or(false) {
+            super::application::use_up(host, click.player, click.hand, stack);
+        }
+        let state = host.block_state_id("create:lit_blaze_burner")?;
+        let flags = mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS;
+        let _ = level.set_block(host, click.pos, state, flags);
+        return Some(InteractionResult::Success);
+    }
     let new = fuel_of(&id, &HostTags(&*host))?;
     let entity = host.block_entity(level, click.pos)?;
     let data = entity.data(&*host).unwrap_or_default();
