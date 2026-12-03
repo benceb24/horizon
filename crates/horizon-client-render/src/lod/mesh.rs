@@ -116,9 +116,21 @@ impl Mesher {
                     Canopy::of(registry.state(state).map_or("", |s| s.name.as_str()))
                 })
             };
-            columns
+            let crowned: Vec<Option<Spans>> = columns
                 .iter()
                 .map(|spans| skirt_crowns(spans, &mut class))
+                .collect();
+            let current: Vec<&[Span]> = columns
+                .iter()
+                .zip(&crowned)
+                .map(|(spans, crowned)| crowned.as_deref().unwrap_or(spans))
+                .collect();
+            let band = key.size() / CELLS as i32 * SLOPE_BAND;
+            let grounded = skirt_ground(&current, band, &mut class);
+            crowned
+                .into_iter()
+                .zip(grounded)
+                .map(|(crowned, grounded)| grounded.or(crowned))
                 .collect()
         } else {
             Vec::new()
@@ -134,13 +146,14 @@ impl Mesher {
         } else {
             columns
         };
+        let coarse = key.level > 0;
         match self.looks != 0 {
             false => {
-                let material = |s: &Span, d, at| self.material(s, d, at, context);
+                let material = |s: &Span, d, at| self.material(s, d, at, coarse, context);
                 mesh_columns_with_edges::<()>(key, columns, c, b, neighbors, finer, material)
             }
             true => {
-                let material = |s: &Span, d, at| self.material(s, d, at, context);
+                let material = |s: &Span, d, at| self.material(s, d, at, coarse, context);
                 mesh_columns_with_edges::<[u32; 2]>(key, columns, c, b, neighbors, finer, material)
             }
         }
@@ -152,11 +165,13 @@ impl Mesher {
         span: &Span,
         direction: Direction,
         at: [i32; 2],
+        coarse: bool,
         context: &WorkerContext,
     ) -> Material<L> {
+        let side = !matches!(direction, Direction::Up | Direction::Down);
         let styles = *self
             .styles
-            .entry((span.state, direction as u8))
+            .entry((span.state, direction as u8 | u8::from(coarse && side) << 4))
             .or_insert_with(|| {
                 let assets = &context.assets;
                 let name = assets
@@ -219,11 +234,22 @@ impl Mesher {
                         .flatten()
                         .flat_map(|(_, model)| &model.faces)
                         .any(|face| !face.translucent);
+                // Cells wider than a block: a covered block's sides (grass, mycelium...) show its
+                // top, as a hillside of such blocks is seen mostly from above; the side texture's
+                // band of dirt drew every far slope brown.
+                let facing = match name.strip_prefix("minecraft:").unwrap_or(name) {
+                    "grass_block" | "mycelium" | "podzol" | "crimson_nylium" | "warped_nylium"
+                        if coarse && side =>
+                    {
+                        Direction::Up
+                    }
+                    _ => direction,
+                };
                 let mut matching = models
                     .iter()
                     .flatten()
                     .flat_map(|(_, model)| &model.faces)
-                    .filter(|face| face.quad.facing == direction);
+                    .filter(|face| face.quad.facing == facing);
                 let mut faces = [None; 2];
                 for slot in &mut faces {
                     let Some(face) = matching.next() else { break };
@@ -245,7 +271,7 @@ impl Mesher {
                     });
                     // Grass's tinted side overlay must follow its untinted base.
                     if name != "minecraft:grass_block"
-                        || matches!(direction, Direction::Up | Direction::Down)
+                        || matches!(facing, Direction::Up | Direction::Down)
                     {
                         break;
                     }
@@ -309,6 +335,8 @@ enum Canopy {
     Other,
     Trunk,
     Crown,
+    /// Water, lava: never ground.
+    Fluid,
 }
 impl Canopy {
     fn of(name: &str) -> Self {
@@ -317,6 +345,8 @@ impl Canopy {
             Self::Crown
         } else if name.ends_with("_log") || name.ends_with("_wood") || name.ends_with("_stem") {
             Self::Trunk
+        } else if matches!(name, "water" | "lava" | "bubble_column") {
+            Self::Fluid
         } else {
             Self::Other
         }
@@ -343,6 +373,81 @@ fn skirt_crowns(spans: &[Span], class: &mut impl FnMut(BlockStateId) -> Canopy) 
         }
     }
     out
+}
+
+/// How far down a coarse column's side, in cells, its ground's surface block is carried
+/// (`skirt_ground`): a slope up to twice as steep as a cell is wide reads as its cover.
+const SLOPE_BAND: i32 = 2;
+
+/// The ground's index in `spans`: the topmost span that is not a tree or a fluid.
+fn ground(spans: &[Span], class: &mut impl FnMut(BlockStateId) -> Canopy) -> Option<usize> {
+    spans
+        .iter()
+        .rposition(|span| class(span.state) == Canopy::Other)
+}
+
+/// Coarse cells on a hillside: the side a column shows above its lowest neighbour (in the tile)
+/// takes the surface block on its ground, and its light, for up to `band` blocks down. Each
+/// cell is the highest block of a footprint whose ground climbs across it, so its sides stand
+/// where the world has a slope of grass or sand; drawn with the strata under the surface (dirt,
+/// stone), far hills read as grey and brown walls under green lids. A taller drop keeps its
+/// strata below the band, as a cliff does. `None` where nothing changes.
+fn skirt_ground(
+    columns: &[&[Span]],
+    band: i32,
+    class: &mut impl FnMut(BlockStateId) -> Canopy,
+) -> Vec<Option<Spans>> {
+    let grounds: Vec<Option<usize>> = columns.iter().map(|spans| ground(spans, class)).collect();
+    let height = |i: usize| grounds[i].map(|g| i32::from(columns[i][g].max));
+    (0..columns.len())
+        .map(|i| {
+            let g = grounds[i]?;
+            let spans = columns[i];
+            let surface = spans[g];
+            let top = i32::from(surface.max);
+            let (x, z) = (i % CELLS, i / CELLS);
+            let low = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < CELLS).then(|| i + 1),
+                (z > 0).then(|| i - CELLS),
+                (z + 1 < CELLS).then(|| i + CELLS),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(height)
+            .min()?;
+            let floor = low.max(top - band);
+            if floor >= i32::from(surface.min) {
+                // The surface span covers what shows already.
+                return None;
+            }
+            // Spans of ground below the surface span, from `floor` up, take its block and light.
+            let mut out: Spans = Spans::new();
+            let mut changed = false;
+            for (j, span) in spans.iter().enumerate() {
+                let (min, max) = (i32::from(span.min), i32::from(span.max));
+                if j >= g || max <= floor || class(span.state) != Canopy::Other {
+                    out.push(*span);
+                    continue;
+                }
+                if min < floor {
+                    out.push(Span {
+                        max: floor as i16,
+                        ..*span
+                    });
+                }
+                out.push(Span {
+                    min: min.max(floor) as i16,
+                    state: surface.state,
+                    biome: surface.biome,
+                    light: surface.light,
+                    ..*span
+                });
+                changed = true;
+            }
+            changed.then_some(out)
+        })
+        .collect()
 }
 
 /// A far face's vertex colour: tint 0xRRGGBB times `shade`, with its block's HDR tier and light
@@ -1511,6 +1616,50 @@ mod tests {
         // A stump and a trunk under a gap keep their bark; nothing changes, nothing is copied.
         assert!(skirt_crowns(&[span(0, 4, 1), span(4, 6, 2)], &mut class).is_none());
         assert!(skirt_crowns(&[span(4, 6, 2), span(7, 9, 3)], &mut class).is_none());
+    }
+    #[test]
+    fn coarse_slopes_show_their_cover_and_cliffs_their_strata() {
+        // 1 stone, 2 dirt, 3 grass, 4 water.
+        let mut class = |s: BlockStateId| match s.0 {
+            4 => Canopy::Fluid,
+            _ => Canopy::Other,
+        };
+        let ground = |top: i16| {
+            vec![
+                span(0, top - 4, 1),
+                span(top - 4, top - 1, 2),
+                span(top - 1, top, 3),
+            ]
+        };
+        // A hill of 20 rising 4 blocks a cell, beside a lake, and a cliff of 40.
+        let mut tile: Vec<Vec<Span>> = vec![ground(10); CELLS * CELLS];
+        tile[1] = ground(14);
+        tile[2] = ground(18);
+        tile[3] = vec![span(0, 6, 1), span(6, 9, 4)];
+        tile[4] = ground(50);
+        let refs: Vec<&[Span]> = tile.iter().map(Vec::as_slice).collect();
+        let out = skirt_ground(&refs, 8, &mut class);
+        // Above its lower neighbour, a slope's side is grass, the strata below as they were.
+        let hill = out[1].as_ref().unwrap();
+        assert_eq!(
+            hill.iter()
+                .filter(|s| s.state.0 == 3)
+                .map(|s| s.max - s.min)
+                .sum::<i16>(),
+            4
+        );
+        assert!(hill.iter().any(|s| s.state.0 == 3 && s.min == 10));
+        assert!(hill.iter().any(|s| s.state.0 == 1 && s.max == 10));
+        // Water is not ground: beside the lake (its floor at 6) the hill's top takes its
+        // cover down by the band only.
+        let top = out[2].as_ref().unwrap();
+        assert!(top.iter().any(|s| s.state.0 == 3 && s.min == 10));
+        // A 40-block cliff takes the cover only for the band, its stone below.
+        let cliff = out[4].as_ref().unwrap();
+        assert!(cliff.iter().any(|s| s.state.0 == 3 && s.min == 42));
+        assert!(cliff.iter().any(|s| s.state.0 == 1 && s.max == 42));
+        // The flat ground and the lake change nothing.
+        assert!(out[CELLS * 3].is_none() && out[3].is_none());
     }
     #[test]
     fn wide_faces_split_and_keep_their_texture_phase() {

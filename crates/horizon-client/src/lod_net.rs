@@ -267,6 +267,23 @@ pub fn reply(id: u32, tile: &[u8]) -> Vec<u8> {
     w.data
 }
 
+/// `tile` ([`encode_tile`]) marked provisional: the generator's stand-ins served while the
+/// tile's chunks are still decorated. The client draws it and asks again later
+/// (`LodSampler::provisional`). An older client reads it as a refusal and asks again too.
+pub fn provisional(tile: &[u8]) -> Vec<u8> {
+    let mut tile = tile.to_vec();
+    if tile.first() == Some(&0) {
+        tile[0] = 2;
+    }
+    tile
+}
+
+/// Whether a reply is a provisional tile ([`provisional`]).
+pub fn reply_is_provisional(data: &[u8]) -> bool {
+    let mut r = Reader::new(data);
+    r.varint().is_ok() && r.u8().is_ok_and(|kind| kind == 2)
+}
+
 /// A refusal's payload: the tile isn't served.
 pub fn refusal(id: u32) -> Vec<u8> {
     reply(id, &[1])
@@ -291,7 +308,8 @@ pub fn decode_reply(
     }
     let mut r = Reader::new(data);
     r.varint()?;
-    if r.u8()? != 0 {
+    // 0: a tile, 2: a provisional one (`provisional`), anything else refused.
+    if !matches!(r.u8()?, 0 | 2) {
         return Ok(None);
     }
     let count = r.varint()?;
@@ -427,6 +445,25 @@ mod tests {
                 }]),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_provisional_tile_is_drawn_and_flagged() {
+        let names: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
+        let client: HashMap<String, u16> = [("a", 0), ("b", 1), ("c", 2), ("d", 3)]
+            .map(|(n, i)| (n.to_owned(), i))
+            .into();
+        let tile_bytes = encode_tile(Some(&tile()), &names);
+        let marked = reply(4, &provisional(&tile_bytes));
+        let plain = reply(4, &tile_bytes);
+        assert!(reply_is_provisional(&marked) && !reply_is_provisional(&plain));
+        assert_eq!(
+            decode_reply(&marked, &client, 100).unwrap(),
+            decode_reply(&plain, &client, 100).unwrap()
+        );
+        // A refusal stays one.
+        assert_eq!(provisional(&[1]), vec![1]);
+        assert!(!reply_is_provisional(&refusal(4)));
     }
 
     #[test]

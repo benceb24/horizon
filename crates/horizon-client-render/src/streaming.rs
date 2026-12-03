@@ -188,6 +188,12 @@ pub trait LodSampler: Send {
         None
     }
     fn request_detail(&mut self, _chunks: &[(i32, i32)], _center: [i32; 2]) {}
+    /// Whether the last `grid` was stand-ins its source will replace (a server served the
+    /// generator's trees while the tile's chunks were still being decorated): drawn, and
+    /// sampled again a while later.
+    fn provisional(&mut self) -> bool {
+        false
+    }
     fn drain_details(&mut self) -> Vec<LodDetail> {
         Vec::new()
     }
