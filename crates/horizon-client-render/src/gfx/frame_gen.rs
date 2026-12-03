@@ -12,6 +12,7 @@
 //! own passes, the tone curve, the HUD's layer and `Hdr::present`, as the real frame's
 //! does (`Renderer::draw_generated`).
 
+mod fake_display;
 #[cfg(test)]
 mod hdr_tests;
 mod interpolation;
@@ -95,6 +96,13 @@ pub struct FrameGen {
     made: u32,
     shown_since: Instant,
     pub made_share: Option<f32>,
+    /// This frame's waits for the present thread (its frames, its handing over, the pair
+    /// channel), and the renderer's own time per real frame without them, smoothed.
+    waited: Duration,
+    own: Option<Duration>,
+    /// With VSync, the renderer's own frames already reach the refresh rate: made frames are
+    /// neither drawn nor shown, as they would only halve the real ones (`idle_at`).
+    pub idle: bool,
 }
 
 /// What runs on the GPU for one screen size.
@@ -152,6 +160,9 @@ impl FrameGen {
             made: 0,
             shown_since: Instant::now(),
             made_share: None,
+            waited: Duration::ZERO,
+            own: None,
+            idle: false,
         }
     }
 
@@ -176,6 +187,7 @@ impl FrameGen {
     /// reconfigured or the renderer acquires from it itself.
     pub fn stop(&mut self) {
         self.presenter = None;
+        (self.waited, self.own, self.idle) = (Duration::ZERO, None, false);
         self.made_share = None;
         (self.real, self.made) = (0, 0);
         self.last = None;
@@ -261,29 +273,52 @@ impl FrameGen {
         window: &Arc<winit::window::Window>,
         config: &wgpu::SurfaceConfiguration,
     ) -> Option<(wgpu::Texture, wgpu::Texture)> {
-        let Some(surface) = surface else {
-            let real = offscreen.cloned().unwrap_or_else(|| frame(device, config));
-            if self
-                .offscreen_generated
-                .as_ref()
-                .is_none_or(|t| t.size() != real.size())
-            {
-                self.offscreen_generated = Some(frame(device, config));
+        let surface = match (surface, fake_display::rate()) {
+            (Some(surface), _) => Some(surface),
+            (None, Some(_)) => None,
+            (None, None) => {
+                let real = offscreen.cloned().unwrap_or_else(|| frame(device, config));
+                if self
+                    .offscreen_generated
+                    .as_ref()
+                    .is_none_or(|t| t.size() != real.size())
+                {
+                    self.offscreen_generated = Some(frame(device, config));
+                }
+                let generated = self.offscreen_generated.clone().expect("made above");
+                return Some((real, generated));
             }
-            let generated = self.offscreen_generated.clone().expect("made above");
-            return Some((real, generated));
         };
         if self.presenter.as_ref().is_some_and(|p| p.config != *config) {
             self.presenter = None;
         }
-        let presenter = self.presenter.get_or_insert_with(|| {
-            Presenter::start(device, queue, surface.clone(), window.clone(), config)
+        let presenter = self.presenter.get_or_insert_with(|| match surface {
+            Some(surface) => Presenter::start(
+                device,
+                config,
+                vsync_refresh(window, config),
+                |failed, shown| Surface {
+                    surface: surface.clone(),
+                    window: window.clone(),
+                    device: device.clone(),
+                    queue: queue.clone(),
+                    vsync: config.present_mode == wgpu::PresentMode::Fifo,
+                    failed,
+                    shown,
+                },
+            ),
+            None => Presenter::start(device, config, fake_display::refresh(), |_, shown| {
+                fake_display::FakeDisplay::new(device, queue, offscreen, config, shown)
+            }),
         });
         // A closed channel: the thread died.
         let pair = if presenter.failed() {
             None
         } else {
-            presenter.free.recv().ok().zip(presenter.free.recv().ok())
+            let waiting = Instant::now();
+            let pair = presenter.free.recv().ok().zip(presenter.free.recv().ok());
+            self.waited += waiting.elapsed();
+            pair
         };
         if pair.is_none() {
             self.stop();
@@ -375,6 +410,10 @@ impl FrameGen {
         peak: Option<f32>,
     ) -> bool {
         let gpu = self.gpu.as_mut().expect("world() ran this frame");
+        if self.idle {
+            gpu.reset = true;
+            return false;
+        }
         let reset = gpu.reset || camera.reproject.is_none();
         let reproject = camera.reproject.unwrap_or(Mat4::IDENTITY);
         let motion = self
@@ -438,12 +477,36 @@ impl FrameGen {
     /// made frame (when `made`) goes first.
     pub fn present(&mut self, real: wgpu::Texture, generated: wgpu::Texture, made: bool) {
         let now = Instant::now();
+        let waited = std::mem::take(&mut self.waited);
         if let Some(last) = self.last {
             // A real frame's time, smoothed: the made frame shows for half of it.
             let dt = (now - last).min(Duration::from_millis(250));
             self.interval = self.interval.mul_f32(0.9) + dt.mul_f32(0.1);
+            // Over about fifty frames: whether frame generation idles shouldn't follow one.
+            let own = dt.saturating_sub(waited);
+            self.own = Some(
+                self.own
+                    .map_or(own, |o| o.mul_f32(0.98) + own.mul_f32(0.02)),
+            );
         }
         self.last = Some(now);
+        let refresh = self.presenter.as_ref().and_then(|p| p.refresh);
+        if let (Some(own), Some(refresh)) = (self.own, refresh) {
+            let idle = idle_at(self.idle, own, refresh);
+            if idle != self.idle {
+                log::info!(
+                    "Horizon renderer: frame generation {} (real frames take {:.2} ms, a refresh {:.2} ms)",
+                    if idle {
+                        "idle: real frames already reach the refresh rate"
+                    } else {
+                        "making frames again"
+                    },
+                    own.as_secs_f64() * 1000.0,
+                    refresh.as_secs_f64() * 1000.0,
+                );
+                self.idle = idle;
+            }
+        }
         self.real += 1;
         self.made += u32::from(made && !generated_only());
         if now - self.shown_since >= Duration::from_millis(500) {
@@ -462,6 +525,7 @@ impl FrameGen {
                 second: generated,
                 spare: Some(real),
                 interval: self.interval,
+                sent: now,
             }
         } else if made {
             Pair {
@@ -469,6 +533,7 @@ impl FrameGen {
                 second: real,
                 spare: None,
                 interval: self.interval,
+                sent: now,
             }
         } else {
             Pair {
@@ -476,11 +541,14 @@ impl FrameGen {
                 second: real,
                 spare: Some(generated),
                 interval: self.interval,
+                sent: now,
             }
         };
+        let sending = Instant::now();
         if send.send(pair).is_ok() {
             presenter.awaiting += 1;
         }
+        self.waited += sending.elapsed();
     }
 
     /// Before the renderer submits its next frame: waits until the present thread has queued
@@ -492,6 +560,7 @@ impl FrameGen {
         let Some(presenter) = self.presenter.as_mut() else {
             return;
         };
+        let waiting = Instant::now();
         while presenter.awaiting > 0 {
             // A closed channel: the thread died, and `frames` stops it.
             if presenter.handed.recv().is_err() {
@@ -500,6 +569,7 @@ impl FrameGen {
             }
             presenter.awaiting -= 1;
         }
+        self.waited += waiting.elapsed();
     }
 }
 
@@ -588,15 +658,27 @@ impl super::Renderer {
                 (&generated_view, generated)
             }
         };
+        // Timed as one span each in F3's pass list (`gpu-passes`): the made frame's motion,
+        // optical flow and interpolation, then its hand and HUD.
+        let generating =
+            (self.own_timing.as_mut()).and_then(|t| t.encoder_begin(encoder, "frame generation"));
         let (device, queue) = (&self.device, &self.queue);
         let made = self
             .frame_gen
             .generate(device, queue, encoder, made_onto.0, camera, peak);
+        if let Some(t) = self.own_timing.as_mut() {
+            t.encoder_end(encoder, generating);
+        }
         // With HDR output, a reset's world too under the debug view, which shows `generated`.
         if made || peak.is_some() && generated_only() {
+            let overlaying = (self.own_timing.as_mut())
+                .and_then(|t| t.encoder_begin(encoder, "frame generation overlay"));
             self.draw_overlay(encoder, frame, made_onto.0, made_onto.1, overlay);
             if let Some(hdr) = &self.hdr {
                 hdr.present_staged(&mut self.uploads, encoder, generated, None);
+            }
+            if let Some(t) = self.own_timing.as_mut() {
+                t.encoder_end(encoder, overlaying);
             }
         }
         if peak.is_some() {
@@ -653,13 +735,43 @@ fn frame(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Te
     })
 }
 
-/// One real frame's frames for the present thread: `first` (the made frame) now,
-/// `second` (the real one) half an `interval` later; `spare` goes straight back.
+/// One real frame's frames for the present thread: `first` (the made frame), then `second`
+/// (the real one) about half an `interval` later (`present_pairs`); `spare` goes straight
+/// back.
 struct Pair<T = wgpu::Texture> {
     first: Option<T>,
     second: T,
     spare: Option<T>,
     interval: Duration,
+    /// When the renderer handed it over.
+    sent: Instant,
+}
+
+/// The refresh period of the window's display while VSync (FIFO) paces the swapchain, when
+/// the system reports it.
+fn vsync_refresh(
+    window: &winit::window::Window,
+    config: &wgpu::SurfaceConfiguration,
+) -> Option<Duration> {
+    if config.present_mode != wgpu::PresentMode::Fifo {
+        return None;
+    }
+    let millihertz = window.current_monitor()?.refresh_rate_millihertz()?;
+    (millihertz >= 1000).then(|| Duration::from_secs_f64(1000.0 / f64::from(millihertz)))
+}
+
+/// Whether frame generation idles (`FrameGen::idle`), from the renderer's own time per real
+/// frame and the display's refresh period with VSync. Each real frame takes two presents, one
+/// per refresh, so made frames cap real ones at half the refresh rate: where the renderer
+/// already reaches the refresh rate they only halve its frames. It idles once its own time
+/// is under 85% of a refresh and makes frames again once it is over one, so a renderer near
+/// the line doesn't switch back and forth.
+fn idle_at(idle: bool, own: Duration, refresh: Duration) -> bool {
+    if idle {
+        own <= refresh
+    } else {
+        own < refresh.mul_f32(0.85)
+    }
 }
 
 /// Whether the present thread may call `Window::pre_present_notify`.
@@ -688,40 +800,106 @@ trait Screen {
     fn wait(&mut self, copy: &Self::Copy);
 }
 
-/// One pair on the present thread. Both copies are queued before the renderer hears of it
-/// (`handed`), so its next frame runs on the GPU after them (`FrameGen::wait_handed`). The
-/// made frame is presented at once and the real one half an interval after the made one's
-/// copy has run, when it can show: timed from before its acquire, which waits while the GPU
-/// is behind, the two were presented back to back and the made frame hardly showed.
-fn show_pair<S: Screen>(
+/// What the present thread's wait for the next pair gave.
+enum Next<T> {
+    Pair(Pair<T>),
+    /// None came before the deadline.
+    Late,
+    /// The renderer stopped the thread.
+    Closed,
+}
+
+/// The present thread: each pair's made frame, then its real one, evenly spaced.
+///
+/// Both copies are queued before the renderer hears of a pair (`handed`), so its next frame
+/// runs on the GPU after them (`FrameGen::wait_handed`). wgpu keeps one swapchain image
+/// acquired at a time, so the next pair's copies wait until this pair's real frame is
+/// presented: holding it any longer than the pacing needs holds the renderer too. The made
+/// frame is presented at once, and shows once its copy has run (behind the frame that made
+/// it). The real frame is due half a real interval after that, or halfway to the next made
+/// frame once the next pair has come, whichever is first: the next made frame shows about as
+/// long after its pair came as this one did. Held for a fixed half of the smoothed interval,
+/// a real frame after a short frame kept the next pair waiting, the renderer waited for it,
+/// and the next made frame, its copy long run, showed straight after the real one.
+///
+/// `refresh`: with VSync, FIFO shows each frame at least a refresh after the one before. A
+/// real frame due within a refresh of its made one is then presented at once, without
+/// waiting for either copy: the swapchain spaces them, and the renderer waits only for its
+/// images, as without frame generation. One due later is presented a refresh early.
+fn present_pairs<S: Screen>(
     screen: &mut S,
-    pair: Pair<S::Texture>,
-    handed: impl FnOnce(),
+    refresh: Option<Duration>,
+    mut next: impl FnMut(Option<Instant>) -> Next<S::Texture>,
+    mut handed: impl FnMut(),
     mut give: impl FnMut(S::Texture),
 ) {
-    let made = pair.first.and_then(|texture| {
-        let copied = screen.copy(&texture);
-        give(texture);
-        let (frame, copy) = copied?;
-        screen.present(frame);
-        Some(copy)
-    });
-    let real = screen.copy(&pair.second);
-    give(pair.second);
-    if let Some(spare) = pair.spare {
-        give(spare);
-    }
-    handed();
-    let Some((frame, _)) = real else {
-        return;
-    };
-    if let Some(made) = made {
-        // ponytail: sleep pacing; a spin for the last half millisecond if it shows uneven
-        // on some systems.
+    let slack = refresh.unwrap_or_default();
+    // From a pair's handing over to its made frame's copy having run, smoothed.
+    let mut latency: Option<Duration> = None;
+    let mut waiting = None;
+    loop {
+        let pair = match waiting.take() {
+            Some(pair) => pair,
+            None => match next(None) {
+                Next::Pair(pair) => pair,
+                Next::Late | Next::Closed => return,
+            },
+        };
+        let made = pair.first.and_then(|texture| {
+            let copied = screen.copy(&texture);
+            give(texture);
+            let (frame, copy) = copied?;
+            screen.present(frame);
+            Some(copy)
+        });
+        let real = screen.copy(&pair.second);
+        give(pair.second);
+        if let Some(spare) = pair.spare {
+            give(spare);
+        }
+        handed();
+        let Some((frame, _)) = real else {
+            continue;
+        };
+        let half = pair.interval / 2;
+        let Some(made) = made.filter(|_| half > slack) else {
+            screen.present(frame);
+            continue;
+        };
         screen.wait(&made);
-        thread::sleep(pair.interval / 2);
+        let shown = Instant::now();
+        let took = shown.saturating_duration_since(pair.sent);
+        let latency = *latency.insert(latency.map_or(took, |l| l.mul_f32(0.75) + took / 4));
+        let mut due = shown + (half - slack);
+        let mut closed = false;
+        loop {
+            let now = Instant::now();
+            if now >= due {
+                break;
+            }
+            if waiting.is_some() {
+                thread::sleep(due - now);
+                break;
+            }
+            match next(Some(due)) {
+                Next::Pair(pair) => {
+                    let then = pair.sent + latency;
+                    let halfway = shown + then.saturating_duration_since(shown) / 2;
+                    due = due.min(halfway.checked_sub(slack).unwrap_or(halfway));
+                    waiting = Some(pair);
+                }
+                Next::Late => break,
+                Next::Closed => {
+                    closed = true;
+                    break;
+                }
+            }
+        }
+        screen.present(frame);
+        if closed {
+            return;
+        }
     }
-    screen.present(frame);
 }
 
 /// The window's swapchain, from the present thread.
@@ -795,6 +973,8 @@ struct Presenter {
     handed: mpsc::Receiver<()>,
     /// Pairs sent whose copies the renderer has not waited for (`FrameGen::wait_handed`).
     awaiting: usize,
+    /// The display's refresh period with VSync (`present_pairs`).
+    refresh: Option<Duration>,
     /// The surface gave something other than a frame: the renderer takes it back.
     failed: Arc<AtomicBool>,
     /// A frame was presented.
@@ -803,12 +983,14 @@ struct Presenter {
 }
 
 impl Presenter {
-    fn start(
+    /// Starts the present thread on the screen `screen` makes from the `failed` and `shown`
+    /// flags it is to set; `refresh`: the display's refresh period with VSync
+    /// (`present_pairs`).
+    fn start<S: Screen<Texture = wgpu::Texture> + Send + 'static>(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        surface: Arc<wgpu::Surface<'static>>,
-        window: Arc<winit::window::Window>,
         config: &wgpu::SurfaceConfiguration,
+        refresh: Option<Duration>,
+        screen: impl FnOnce(Arc<AtomicBool>, Arc<AtomicBool>) -> S,
     ) -> Self {
         // One pair waiting at most: the renderer then waits as for a swapchain image.
         let (send, receive) = mpsc::sync_channel::<Pair>(1);
@@ -819,30 +1001,32 @@ impl Presenter {
         }
         let failed = Arc::new(AtomicBool::new(false));
         let shown = Arc::new(AtomicBool::new(false));
-        let mut screen = Surface {
-            surface,
-            window,
-            device: device.clone(),
-            queue: queue.clone(),
-            vsync: config.present_mode == wgpu::PresentMode::Fifo,
-            failed: failed.clone(),
-            shown: shown.clone(),
-        };
+        let mut screen = screen(failed.clone(), shown.clone());
         let thread = thread::Builder::new()
             .name("Frame generation present".into())
             .spawn(move || {
-                while let Ok(pair) = receive.recv() {
-                    show_pair(
-                        &mut screen,
-                        pair,
-                        || {
-                            let _ = hand.send(());
-                        },
-                        |texture| {
-                            let _ = give.send(texture);
-                        },
-                    );
-                }
+                present_pairs(
+                    &mut screen,
+                    refresh,
+                    |deadline| match deadline {
+                        None => receive.recv().map_or(Next::Closed, Next::Pair),
+                        Some(deadline) => {
+                            match receive
+                                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                            {
+                                Ok(pair) => Next::Pair(pair),
+                                Err(mpsc::RecvTimeoutError::Timeout) => Next::Late,
+                                Err(mpsc::RecvTimeoutError::Disconnected) => Next::Closed,
+                            }
+                        }
+                    },
+                    || {
+                        let _ = hand.send(());
+                    },
+                    |texture| {
+                        let _ = give.send(texture);
+                    },
+                );
             })
             .expect("spawn the frame generation present thread");
         Self {
@@ -851,6 +1035,7 @@ impl Presenter {
             free,
             handed,
             awaiting: 0,
+            refresh,
             failed,
             shown,
             thread: Some(thread),
@@ -893,76 +1078,121 @@ mod tests {
         assert_eq!(notify_before_present(true), cfg!(not(target_os = "macos")));
     }
 
-    /// A screen whose GPU is behind: a copy runs `gpu` after it is queued.
-    struct Behind {
-        start: Instant,
-        gpu: Duration,
-        /// What happened, in order, with the time since `start`.
-        events: Vec<(&'static str, Duration)>,
+    /// A window on a GPU that runs each real frame for `gpu` once the renderer submits it, a
+    /// copy after what was queued before it, and shows a presented frame once its copy ran.
+    struct Gpu {
+        free: Arc<std::sync::Mutex<Instant>>,
+        shown: Vec<(&'static str, Instant)>,
     }
 
-    impl Screen for Behind {
+    impl Screen for Gpu {
         type Texture = &'static str;
-        type Frame = &'static str;
+        type Frame = (&'static str, Instant);
         type Copy = Instant;
-        fn copy(&mut self, texture: &&'static str) -> Option<(&'static str, Instant)> {
-            self.events.push((texture, self.start.elapsed()));
-            Some((texture, Instant::now() + self.gpu))
+        fn copy(&mut self, texture: &&'static str) -> Option<(Self::Frame, Instant)> {
+            let mut free = self.free.lock().unwrap();
+            *free = (*free).max(Instant::now());
+            Some(((texture, *free), *free))
         }
-        fn present(&mut self, frame: &'static str) {
-            let what = if frame == "made" {
-                "present made"
-            } else {
-                "present real"
-            };
-            self.events.push((what, self.start.elapsed()));
+        fn present(&mut self, (texture, copied): Self::Frame) {
+            self.shown.push((texture, copied.max(Instant::now())));
         }
         fn wait(&mut self, copy: &Instant) {
-            if let Some(left) = copy.checked_duration_since(Instant::now()) {
-                thread::sleep(left);
-            }
-            self.events.push(("made ran", self.start.elapsed()));
+            thread::sleep(copy.saturating_duration_since(Instant::now()));
         }
     }
 
-    /// With the GPU behind, both copies are queued before the renderer may submit its next
-    /// frame, and the real frame shows half an interval after the made one's copy has run,
-    /// not straight after the made one.
+    /// A renderer whose frames take 12 and 28 ms by turns on the CPU, and 14 ms on the GPU,
+    /// keeps its pace with frame generation, waiting for the present thread as the renderer
+    /// does (`wait_handed`), and no frame reaches the screen within 4 ms of the one before.
+    /// Held half the smoothed interval (10 ms) after its made frame had run, a real frame
+    /// showed 2 ms before the next made one after each short frame; it now goes halfway to it.
     #[test]
-    fn the_real_frame_shows_half_a_frame_after_the_made_one_runs() {
-        let mut screen = Behind {
-            start: Instant::now(),
-            gpu: Duration::from_millis(30),
-            events: Vec::new(),
+    fn the_renderer_keeps_its_pace_and_frames_show_evenly() {
+        const PACE: Duration = Duration::from_millis(20);
+        const SWING: Duration = Duration::from_millis(8);
+        const GPU: Duration = Duration::from_millis(14);
+        let free = Arc::new(std::sync::Mutex::new(Instant::now()));
+        let (send, receive) = mpsc::sync_channel::<Pair<&'static str>>(1);
+        let (hand, handed) = mpsc::channel();
+        let mut screen = Gpu {
+            free: free.clone(),
+            shown: Vec::new(),
         };
-        let pair = Pair {
-            first: Some("made"),
-            second: "real",
-            spare: None,
-            interval: Duration::from_millis(40),
-        };
-        let mut handed = None;
-        let mut given = Vec::new();
-        let start = screen.start;
-        show_pair(
-            &mut screen,
-            pair,
-            || handed = Some(start.elapsed()),
-            |t| given.push(t),
+        let presenter = thread::spawn(move || {
+            let next = |deadline: Option<Instant>| match deadline {
+                None => receive.recv().map_or(Next::Closed, Next::Pair),
+                Some(at) => {
+                    match receive.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                        Ok(pair) => Next::Pair(pair),
+                        Err(mpsc::RecvTimeoutError::Timeout) => Next::Late,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => Next::Closed,
+                    }
+                }
+            };
+            present_pairs(&mut screen, None, next, || hand.send(()).unwrap(), |_| {});
+            screen.shown
+        });
+        let (mut submitted, mut awaiting, mut interval) = (Vec::<Instant>::new(), 0, PACE);
+        for frame in 0..30 {
+            thread::sleep(if frame % 2 == 0 {
+                PACE - SWING
+            } else {
+                PACE + SWING
+            });
+            for _ in 0..std::mem::take(&mut awaiting) {
+                handed.recv().unwrap();
+            }
+            let now = Instant::now();
+            let mut gpu = free.lock().unwrap();
+            *gpu = (*gpu).max(now) + GPU;
+            drop(gpu);
+            if let Some(last) = submitted.last() {
+                interval = interval.mul_f32(0.9) + (now - *last).mul_f32(0.1);
+            }
+            submitted.push(now);
+            let pair = Pair {
+                first: Some("made"),
+                second: "real",
+                spare: None,
+                interval,
+                sent: now,
+            };
+            send.send(pair).unwrap();
+            awaiting += 1;
+        }
+        drop(send);
+        let shown = presenter.join().unwrap();
+        let pace = (submitted[29] - submitted[9]) / 20;
+        assert!(
+            pace < PACE + PACE / 10,
+            "the renderer slowed to {pace:?} a frame"
         );
-        let at = |what| {
-            let found = screen.events.iter().find(|(e, _)| *e == what);
-            found.expect("happened").1
-        };
-        let order: Vec<_> = screen.events.iter().map(|(e, _)| *e).collect();
-        assert_eq!(
-            order,
-            ["made", "present made", "real", "made ran", "present real"]
+        let order: Vec<_> = shown.iter().map(|(what, _)| *what).collect();
+        assert!(
+            order.chunks(2).all(|pair| pair == ["made", "real"]),
+            "{order:?}"
         );
-        assert_eq!(given, ["made", "real"]);
-        let handed = handed.expect("handed");
-        assert!(at("real") <= handed && handed <= at("made ran"));
-        assert!(at("present real") >= at("made ran") + Duration::from_millis(20));
+        // Past the first frames, no frame follows the one before within a quarter of a pair.
+        for window in shown[20..shown.len() - 2].windows(2) {
+            let gap = window[1].1 - window[0].1;
+            assert!(
+                gap > PACE / 4,
+                "{} {gap:?} after the one before",
+                window[1].0
+            );
+        }
+    }
+
+    /// With VSync, frame generation idles under 85% of a refresh and makes frames again over a
+    /// whole one.
+    #[test]
+    fn frame_generation_idles_while_real_frames_reach_the_refresh_rate() {
+        let refresh = Duration::from_micros(3333);
+        assert!(idle_at(false, Duration::from_micros(2700), refresh));
+        assert!(!idle_at(false, Duration::from_micros(3100), refresh));
+        assert!(idle_at(true, Duration::from_micros(3100), refresh));
+        assert!(!idle_at(true, Duration::from_micros(3500), refresh));
     }
 
     /// A swing lands halfway; a hand still on screen while the camera turns stays still;

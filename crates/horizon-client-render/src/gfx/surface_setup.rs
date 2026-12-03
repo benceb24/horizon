@@ -65,7 +65,8 @@ pub(super) fn set_up_surface(
                 wgpu::PresentMode::Fifo
             }
         });
-    config.desired_maximum_frame_latency = super::output_apply::frame_latency(config.present_mode);
+    config.desired_maximum_frame_latency =
+        super::output_apply::frame_latency(config.present_mode, false);
     if log_step {
         log_configured(&config, Some("device ready; "));
     }

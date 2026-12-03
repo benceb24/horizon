@@ -5834,6 +5834,8 @@ impl Renderer {
         };
         if self.config.present_mode != mode && self.surface.is_some() {
             self.config.present_mode = mode;
+            self.config.desired_maximum_frame_latency =
+                output_apply::frame_latency(mode, self.frame_gen.on);
             self.configure_surface();
         }
     }
@@ -7135,9 +7137,11 @@ impl Renderer {
         hdr: Option<&hdr::Hdr>,
         device_lost: &std::sync::atomic::AtomicBool,
     ) -> std::result::Result<(), String> {
-        // Every configuration goes through here, so the frames ahead always follow the mode.
+        // Every configuration goes through here, so the frames ahead always follow the mode;
+        // frame generation asks for more under Fifo (`set_frame_generation`).
         let config = &wgpu::SurfaceConfiguration {
-            desired_maximum_frame_latency: output_apply::frame_latency(config.present_mode),
+            desired_maximum_frame_latency: (config.desired_maximum_frame_latency)
+                .max(output_apply::frame_latency(config.present_mode, false)),
             ..config.clone()
         };
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -7315,6 +7319,11 @@ impl Renderer {
     pub fn frame_generation_share(&self) -> Option<f32> {
         self.frame_gen.made_share
     }
+    /// Frame generation runs but makes no frames: with VSync, real frames already reach the
+    /// refresh rate (`frame_gen::idle_at`).
+    pub fn frame_generation_idle(&self) -> bool {
+        self.frame_gen.made_share.is_some() && self.frame_gen.idle
+    }
     /// FSR 3.1 upscales in TAA's place while TAA is on (Anti-aliasing's FSR 3.1). Returns
     /// whether it will: where the device can't build it, TAA stays.
     pub fn set_upscaler(&mut self, fsr: bool) -> bool {
@@ -7326,6 +7335,14 @@ impl Renderer {
             self.frame_gen.stop();
         }
         self.frame_gen.on = on;
+        // Fifo keeps a frame more for its two presents per real frame (`frame_latency`).
+        let latency = output_apply::frame_latency(self.config.present_mode, on);
+        if self.config.desired_maximum_frame_latency != latency {
+            self.config.desired_maximum_frame_latency = latency;
+            if self.surface.is_some() {
+                self.configure_surface();
+            }
+        }
     }
     /// `upscale`: output pixels per rendered pixel, for TAA to rebuild (1: native).
     /// `sharpness`: how much TAA's upscaled picture is sharpened, 0..=1.
