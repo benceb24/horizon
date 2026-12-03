@@ -12,7 +12,15 @@ use crate::logistics::{arm, deployer};
 use crate::render::Models;
 
 /// The arm's and deployer's parts, all drawn as their files lie (`Dir::Up` forms).
-pub const PARTS: [(&str, &str); 11] = [
+pub const PARTS: [(&str, &str); 19] = [
+    ("belt_casing_brass_start", "create:block/belt_casing/horizontal_start"),
+    ("belt_casing_brass_middle", "create:block/belt_casing/horizontal_middle"),
+    ("belt_casing_brass_end", "create:block/belt_casing/horizontal_end"),
+    ("belt_casing_brass_pulley", "create:block/belt_casing/horizontal_pulley"),
+    ("belt_casing_andesite_start", "create:block/port/andesite_belt_casing/horizontal_start"),
+    ("belt_casing_andesite_middle", "create:block/port/andesite_belt_casing/horizontal_middle"),
+    ("belt_casing_andesite_end", "create:block/port/andesite_belt_casing/horizontal_end"),
+    ("belt_casing_andesite_pulley", "create:block/port/andesite_belt_casing/horizontal_pulley"),
     ("arm_cog", "create:block/mechanical_arm/cog"),
     ("arm_base", "create:block/mechanical_arm/base"),
     ("arm_lower_body", "create:block/mechanical_arm/lower_body"),
@@ -448,4 +456,42 @@ pub fn draw_deployer(
     if state == deployer::State::Waiting {
         draw.keep();
     }
+}
+
+/// `BeltModel` with a casing: the horizontal casing models, andesite retextured as Create's sprite
+/// shift does; other slopes draw the block's own (brass) casing model.
+pub fn draw_belt_casing(
+    models: &Models,
+    state: mod_api::BlockState,
+    props: &[(&str, String)],
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let get = |k: &str| props.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
+    let andesite = matches!(nbt.get(&crate::logistics::belt::CASING.into()),
+        Some(mod_api::Tag::String(s)) if s.to_string_lossy() == "ANDESITE");
+    let facing = get("facing").and_then(Dir::parse).unwrap_or(Dir::North);
+    if get("slope") == Some("horizontal") {
+        let part = get("part").unwrap_or("middle");
+        let name = format!(
+            "belt_casing_{}_{part}",
+            if andesite { "andesite" } else { "brass" }
+        );
+        // The blockstate turns these from south (`y` 270 for east).
+        let turn = match facing {
+            Dir::South => 0.0,
+            Dir::West => 270.0,
+            Dir::North => 180.0,
+            _ => 90.0,
+        };
+        if let Some(m) = models.get(&name, Dir::Up) {
+            draw.push();
+            draw.rotate_about([0.0, 1.0, 0.0], turn, [0.5, 0.5, 0.5]);
+            let _ = draw.terrain_model(m, TerrainModelOptions::default());
+            draw.pop();
+        }
+        return;
+    }
+    let owned: Vec<(&str, &str)> = props.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    draw.block(state.block(), &owned);
 }

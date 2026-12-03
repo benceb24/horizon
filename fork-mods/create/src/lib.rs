@@ -604,6 +604,24 @@ impl BlockPart for CreateBlock {
         {
             return Some(result);
         }
+        if self.path == "belt"
+            && let Some(level) = host.level(event.click.dimension.key().id())
+        {
+            let held = event.click.stack.map(|s| s.item().id(&*host));
+            let cased = level.block_property(&*host, event.click.pos, "casing").as_deref() == Some("true");
+            let casing = match held.as_deref() {
+                Some("create:andesite_casing") => Some(Some("ANDESITE")),
+                Some("create:brass_casing") => Some(Some("BRASS")),
+                Some("create:wrench") if cased => Some(None),
+                _ => None,
+            };
+            if let Some(c) = casing
+                && logistics::belt::set_casing(host, level, event.click.pos, c)
+            {
+                self.wheels.sync(level.dimension_id(), event.click.pos);
+                return Some(InteractionResult::Success);
+            }
+        }
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
@@ -972,6 +990,17 @@ impl BlockEntityPart for KineticEntity {
             _ => {}
         }
         if path_of(&*host, state) == Some("mechanical_saw") {
+            let facing = level
+                .block_property(&*host, pos, "facing")
+                .and_then(|f| kinetics::geometry::Dir::parse(&f))
+                .unwrap_or(kinetics::geometry::Dir::Up);
+            if facing.axis() != kinetics::geometry::Axis::Y {
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                if !processing::tree_saw::tick(host, level, pos, facing, speed, &mut event.entity.nbt) {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
             if !processing::saw::tick(host, &self.book, level, pos, &mut event.entity.nbt) {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
@@ -1089,6 +1118,7 @@ impl BlockEntityPart for KineticEntity {
             processing::mixer::RUNNING_TICKS,
             processing::mixer::RESUME,
             logistics::belt::INVENTORY,
+            logistics::belt::CASING,
             logistics::arm::POINTS,
             logistics::arm::PHASE,
             logistics::arm::HELD,

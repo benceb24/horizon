@@ -3,7 +3,7 @@
 //! recipes (with the wood recipes Create makes at start, `tools/prepare.py`) (cycling through them when several
 //! fit, `recipeIndex`) in `processing_time` times the stack's fifths, sped up by `|rpm| / 24`
 //! (1 to 128), and its results leave the way the blade turns: into a depot, belt or drain there,
-//! else thrown out. Sideways saws breaking blocks (tree felling) aren't ported.
+//! else thrown out. Sideways saws cut blocks (`tree_saw`).
 
 use mod_api::{Compound, Host, ItemStack, LevelRef, ServerHost, Tag};
 

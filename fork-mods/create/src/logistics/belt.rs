@@ -316,6 +316,44 @@ pub fn connector_click(
 
 /// Create's NBT keys for the belt's inventory (`BeltInventory.write`), kept by the start part.
 pub const INVENTORY: &str = "Inventory";
+/// `BeltBlockEntity.casing`: `NONE`, `ANDESITE` or `BRASS`.
+pub const CASING: &str = "Casing";
+
+/// `BeltBlock.useItemOn` with a casing, `onWrenched` on a cased part: the part's casing.
+pub fn set_casing(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    casing: Option<&str>,
+) -> bool {
+    if id_at(&*host, level, pos).as_deref() != Some("create:belt") {
+        return false;
+    }
+    let cased = casing.is_some();
+    let now = level.block_property(&*host, pos, "casing").as_deref() == Some("true");
+    if now != cased {
+        let props: Vec<String> = ["facing", "part", "slope", "waterlogged"]
+            .into_iter()
+            .filter_map(|k| level.block_property(&*host, pos, k).map(|v| format!("{k}={v}")))
+            .collect();
+        let text = format!("create:belt[casing={cased},{}]", props.join(","));
+        let Some(next) = host.block_state_id(&text) else {
+            return false;
+        };
+        let _ = level.set_block(
+            host,
+            pos,
+            next,
+            mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+        );
+    }
+    if let Some(entity) = host.block_entity(level, pos) {
+        let mut c = Compound::new();
+        c.insert(CASING.into(), Tag::String(casing.unwrap_or("NONE").into()));
+        let _ = entity.merge_data(host, c);
+    }
+    true
+}
 
 /// `TransportedItemStack`: a stack lying on a belt, `pos` blocks from the start edge.
 #[derive(Clone, Debug, PartialEq)]

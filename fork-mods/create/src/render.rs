@@ -579,6 +579,13 @@ pub fn draw(
                 }
             }
             draw.pop();
+            if prop("casing").as_deref() == Some("true") {
+                let props: Vec<(&str, String)> = ["casing", "facing", "part", "slope", "waterlogged"]
+                    .into_iter()
+                    .filter_map(|k| prop(k).map(|v| (k, v)))
+                    .collect();
+                crate::render_logistics::draw_belt_casing(models, state, &props, nbt, draw);
+            }
             // The pulley (`BELT_PULLEY`) at either end, turning with the network.
             if part != "middle"
                 && let Some(pulley) = models.get(

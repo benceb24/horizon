@@ -318,6 +318,15 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         }
         // `SawBlock` (`DirectionalAxisKineticBlock`): the axis off its facing that
         // `axis_along_first` picks, a shaft both ways, 4 su per rpm.
+        // `SawBlock.getRotationAxis`: a sideways saw turns about its facing.
+        "mechanical_saw" if facing()?.axis() != Axis::Y => {
+            let a = facing()?.axis();
+            Desc {
+                impact: 4.0,
+                look: Look::None,
+                ..Desc::new(a, both(a))
+            }
+        }
         "mechanical_saw" | "deployer" => {
             let f = facing()?;
             let first = flag("axis_along_first");
