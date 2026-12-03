@@ -144,7 +144,14 @@ pub fn connector_click(
 }
 
 /// Move what lies on the belt whose start is at `pos`.
-pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], facing: Dir, speed: f32) {
+pub fn tick(
+    host: &mut dyn ServerHost,
+    book: &crate::processing::recipes::Book,
+    level: LevelRef,
+    pos: [i32; 3],
+    facing: Dir,
+    speed: f32,
+) {
     if speed == 0.0 {
         return;
     }
@@ -220,6 +227,17 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], facing: D
                 let _ = entity.discard(host);
                 continue;
             }
+            vel = [0.0, 0.0, 0.0];
+        }
+        // Under a press: a stack it can press waits in the middle of the belt block.
+        let above = [block[0], block[1] + 2, block[2]];
+        if edge > -0.05
+            && level.block(&*host, above).map(|b| b.id(&*host)).as_deref()
+                == Some("create:mechanical_press")
+            && let Some(stack) = item.stack(&*host)
+            && crate::processing::press::pressing_for(&*host, book, &items::item_id(&*host, &stack))
+                .is_some()
+        {
             vel = [0.0, 0.0, 0.0];
         }
         let _ = entity.set_velocity(host, [vel[0], 0.0, vel[2]]);

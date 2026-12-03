@@ -112,6 +112,10 @@ pub fn tick(
         nbt.insert(SCAN.into(), Tag::Int(10));
         let mode = if is_block(&*host, level, below(pos, 2), "create:depot") {
             depot_work(&*host, book, level, below(pos, 2)).then_some(Mode::Belt)
+        } else if is_block(&*host, level, below(pos, 2), "create:belt") {
+            // Items held still on the belt below (`BeltPressingCallbacks`).
+            world_work(host, book, level, below(pos, 2), false, &mut Rng::new(0))
+                .map(|_| Mode::Belt)
         } else if is_block(&*host, level, below(pos, 2), "create:basin") {
             super::basin::process(
                 host,
@@ -164,7 +168,11 @@ pub fn tick(
         let mut rng = Rng::new(seed);
         match Mode::from(get_i32(nbt, MODE)) {
             Mode::Belt => {
-                press_depot(host, book, level, below(pos, 2), &mut rng);
+                if is_block(&*host, level, below(pos, 2), "create:belt") {
+                    world_work(host, book, level, below(pos, 2), true, &mut rng);
+                } else {
+                    press_depot(host, book, level, below(pos, 2), &mut rng);
+                }
             }
             Mode::World => {
                 world_work(host, book, level, below(pos, 1), true, &mut rng);
@@ -192,7 +200,7 @@ pub fn tick(
     out
 }
 
-fn pressing_for(
+pub fn pressing_for(
     host: &dyn mod_api::Host,
     book: &Book,
     item: &str,

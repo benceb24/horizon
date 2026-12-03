@@ -192,7 +192,7 @@ impl BlockEntityPart for KineticEntity {
                     .block_property(&*host, pos, "facing")
                     .and_then(|f| kinetics::geometry::Dir::parse(&f))
                     .unwrap_or(kinetics::geometry::Dir::North);
-                logistics::belt::tick(host, level, pos, facing, speed);
+                logistics::belt::tick(host, &self.book, level, pos, facing, speed);
                 return;
             }
             kinetics::kinds::Look::Fan => {

@@ -111,8 +111,11 @@ aren't pushed out of a basin's side (only taken by hand or hopper).
   Dropped items on the belt move `|rpm|/480` blocks a tick along `getMovementFacing`, kept on the
   middle line; at the end they go onto an empty depot, or roll off. Belt parts and pulley shafts
   drawn (the belt texture doesn't scroll).
+- A press two blocks above a belt stops each stack it can press in the middle of that belt block
+  and presses it one item a cycle (`BeltPressingCallbacks`); the results ride on.
 - Checked in the game: two shafts 5 apart become a 6-block belt turning at 16 rpm; an iron ingot
-  rides it onto the depot at its end.
+  rides it onto the depot at its end; two iron ingots stop under a press, become iron sheets one
+  by one and ride on to the depot.
 
 Gaps of slice 4: sloped and vertical belts, belts carrying entities other than items, belt
 casings, items placed on belts by hand, funnels, chutes, tunnels, the mechanical arm and the
