@@ -260,7 +260,7 @@ SPECIAL_TEMPLATES = {
 }
 
 # Default values of declared properties (the first value otherwise).
-PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "axis_along_first": "false",
+PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "axis_along_first": "true",
                       "powered": "false", "waterlogged": "false", "part": "single", "shape": "straight",
                       "flame_type": "none", "type": "default", "state": "retracted", "size": "small",
                       "casing": "false", "slope": "horizontal", "attachment": "floor", "face": "floor",
@@ -268,7 +268,9 @@ PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "a
 
 # Defaults Create gives particular blocks.
 DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "shape": "normal"},
-                     "smart_chute": {"facing": "down"}}
+                     "smart_chute": {"facing": "down"},
+                     # `PulleyBlock`'s `HORIZONTAL_AXIS` ("axis", x or z): x first.
+                     "rope_pulley": {"axis": "x"}, "hose_pulley": {"axis": "x"}}
 
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {

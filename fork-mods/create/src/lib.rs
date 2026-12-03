@@ -15,6 +15,7 @@ use mod_api::{
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
+pub mod contraptions;
 pub mod fluids;
 pub mod kinetics;
 pub mod logistics;
@@ -29,6 +30,10 @@ use kinetics::world::{self as kw, Kinetics};
 
 /// A valve handle's ticks before it can be used again (`ValveHandleBlockEntity.cooldown`).
 const VALVE_COOLDOWN: &str = "Cooldown";
+
+/// Glued areas (super glue), by level.
+pub(crate) static GLUE: std::sync::LazyLock<contraptions::glue::Glues> =
+    std::sync::LazyLock::new(Default::default);
 
 /// Players' first belt connector clicks.
 static BELT_CLICKS: std::sync::LazyLock<logistics::belt::Pending> =
@@ -434,7 +439,12 @@ impl BlockPart for CreateBlock {
         }
         if matches!(
             self.path,
-            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+            "clutch"
+                | "gearshift"
+                | "andesite_funnel"
+                | "brass_funnel"
+                | "andesite_belt_funnel"
+                | "brass_belt_funnel"
         ) && event.state == event.new
         {
             // `getStateForPlacement`: placed powered when it has a signal.
@@ -498,7 +508,12 @@ impl BlockPart for CreateBlock {
     ) {
         if matches!(
             self.path,
-            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+            "clutch"
+                | "gearshift"
+                | "andesite_funnel"
+                | "brass_funnel"
+                | "andesite_belt_funnel"
+                | "brass_belt_funnel"
         ) {
             self.wheels.redstone_changed(
                 event.dimension.key().id(),
@@ -596,6 +611,15 @@ impl BlockPart for CreateBlock {
             }
             return Some(InteractionResult::Success);
         }
+        if self.path == "windmill_bearing" {
+            // `WindmillBearingBlock.useWithoutItem`: toggles the next tick.
+            let level = host.level(event.click.dimension.key().id())?;
+            let entity = host.block_entity(level, event.click.pos)?;
+            let mut data = Compound::new();
+            contraptions::bearing::use_windmill(&mut data);
+            let _ = entity.merge_data(host, data);
+            return Some(InteractionResult::Success);
+        }
         match self.path {
             "depot" => return processing::depot::on_use(host, event.click),
             "millstone" => return processing::millstone::on_use(host, event.click),
@@ -681,6 +705,11 @@ impl BlockEntityPart for KineticEntity {
                 | "crushing_wheel"
                 | "mechanical_pump"
                 | "mechanical_saw"
+                | "mechanical_bearing"
+                | "windmill_bearing"
+                | "mechanical_piston"
+                | "sticky_mechanical_piston"
+                | "rope_pulley"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -723,6 +752,64 @@ impl BlockEntityPart for KineticEntity {
                 }
                 return;
             }
+            kinetics::kinds::Look::Bearing => {
+                let windmill = matches!(desc.generator, Generator::Windmill);
+                let glue = GLUE.of(&*host, level.dimension_id());
+                let out = contraptions::bearing::tick(
+                    host,
+                    level,
+                    pos,
+                    &mut event.entity.nbt,
+                    windmill,
+                    &glue,
+                );
+                if out.toggled {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                    if windmill {
+                        self.kinetics.changed(level.dimension_id(), pos);
+                    }
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Piston => {
+                let glue = GLUE.of(&*host, level.dimension_id());
+                let out =
+                    contraptions::piston::tick(host, level, pos, &mut event.entity.nbt, &glue);
+                if out.sync {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Pulley => {
+                let glue = GLUE.of(&*host, level.dimension_id());
+                // The level's bottom: the overworld's, else 0.
+                let min_y = if level.dimension_id() == "minecraft:overworld" {
+                    -64
+                } else {
+                    0
+                };
+                let out = contraptions::pulley::tick(
+                    host,
+                    level,
+                    pos,
+                    min_y,
+                    &mut event.entity.nbt,
+                    &glue,
+                );
+                if out.sync {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
             kinetics::kinds::Look::Belt => {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                 let start = level.block_property(&*host, pos, "part").as_deref() == Some("start");
@@ -730,19 +817,8 @@ impl BlockEntityPart for KineticEntity {
                     return;
                 }
                 let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
-                let facing = level
-                    .block_property(&*host, pos, "facing")
-                    .and_then(|f| kinetics::geometry::Dir::parse(&f))
-                    .unwrap_or(kinetics::geometry::Dir::North);
-                if logistics::belt::tick(
-                    host,
-                    &self.book,
-                    level,
-                    pos,
-                    facing,
-                    speed,
-                    &mut event.entity.nbt,
-                ) {
+                if logistics::belt::tick(host, &self.book, level, pos, speed, &mut event.entity.nbt)
+                {
                     *event.reply = mod_api::BlockEntityTickReply::default();
                     self.kinetics.sync(level.dimension_id(), pos);
                 }
@@ -1123,6 +1199,8 @@ impl Hooks for Mod {
         );
         let wrench = registrar.item_key("create:wrench");
         registrar.item_part(wrench, wrench::WrenchItem);
+        let glue = registrar.item_key("create:super_glue");
+        registrar.item_part(glue, contraptions::glue::GlueItem);
         let chutes = registrar
             .block_entity_type("chute")
             .blocks(&["chute"])
@@ -1139,7 +1217,12 @@ impl Hooks for Mod {
         );
         let funnels = registrar
             .block_entity_type("funnel")
-            .blocks(&["andesite_funnel", "brass_funnel"])
+            .blocks(&[
+                "andesite_funnel",
+                "brass_funnel",
+                "andesite_belt_funnel",
+                "brass_belt_funnel",
+            ])
             .build();
         let attached = registrar.block_entity_part(&funnels, FunnelEntity);
         debug_assert!(
@@ -1260,6 +1343,8 @@ impl Hooks for Mod {
         paths.push("chute");
         paths.push("andesite_funnel");
         paths.push("brass_funnel");
+        paths.push("andesite_belt_funnel");
+        paths.push("brass_belt_funnel");
         for p in [
             "fluid_pipe",
             "encased_fluid_pipe",

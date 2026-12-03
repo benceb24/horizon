@@ -128,9 +128,9 @@ pub fn modifier(
 ) -> f32 {
     let unit = Dir::from_offset(diff);
     // Belt parts in a row turn together.
-    if let (Some(a), Some(b), Some(d)) = (from.belt, to.belt, unit)
+    if let (Some(a), Some(b)) = (from.belt, to.belt)
         && a == b
-        && d.axis() == a.axis()
+        && (diff == a || diff == [-a[0], -a[1], -a[2]])
     {
         return 1.0;
     }

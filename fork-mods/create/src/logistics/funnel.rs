@@ -7,7 +7,14 @@
 //! - not extracting: an item entering the funnel's front goes into the inventory
 //!   (`entityInside`, `tryInsert`).
 //!
-//! A powered funnel does neither. Not ported: belt funnels, filters, the flap's animation.
+//! A powered funnel does neither.
+//!
+//! Belt funnels (`BeltFunnelBlock`): a funnel placed against an inventory over a belt or depot.
+//! `pushing` (or `retracted`/`extended` facing the way the belt moves) puts one item every 8
+//! ticks onto the part under it, from the side it faces (`activateExtractingBeltFunnel`);
+//! otherwise items crossing the middle of the part under it go into the inventory, the whole
+//! stack, what doesn't fit staying on the belt (`BeltFunnelInteractionHandler`); one facing
+//! against the belt's movement holds items it can't take. Not ported: filters, the flap's animation.
 
 use mod_api::{Compound, Direction, LevelRef, ServerHost, Tag};
 
@@ -53,8 +60,215 @@ pub fn output_at(pos: [i32; 3], facing: Dir) -> ([f64; 3], [f64; 3]) {
     (at, motion)
 }
 
+/// Whether `id` is a belt funnel.
+pub fn is_belt_funnel(id: &str) -> bool {
+    matches!(
+        id,
+        "create:andesite_belt_funnel" | "create:brass_belt_funnel"
+    )
+}
+
+/// `BeltFunnelBlock.getShapeForPosition`: the shape a belt funnel facing `facing` takes over the
+/// block below (`below_facing`: a belt part's facing, None for a depot).
+pub fn belt_funnel_shape(below_facing: Option<Dir>, facing: Dir, extracting: bool) -> &'static str {
+    let perpendicular = if extracting { "pushing" } else { "pulling" };
+    match below_facing {
+        Some(f) if f.axis() == facing.axis() => "retracted",
+        _ => perpendicular,
+    }
+}
+
+/// What a belt funnel does with an item moving along the belt under it.
+pub enum OnBelt {
+    /// Not taken: it moves on.
+    Pass,
+    /// Held where it is this tick.
+    Stop,
+    /// Taken entirely.
+    Gone,
+}
+
+/// `BeltFunnelInteractionHandler.checkForFunnels` for one item about to move to `next`.
+pub fn belt_funnels(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    line: &crate::logistics::belt::Line,
+    positive: bool,
+    moving: Dir,
+    t: &mut crate::logistics::belt::Transported,
+    next: f32,
+) -> OnBelt {
+    let first = (t.pos.floor() as i32).clamp(0, line.len - 1);
+    let step = if positive { 1 } else { -1 };
+    let mut segment = first;
+    while if positive {
+        segment as f32 <= next
+    } else {
+        segment as f32 + 1.0 >= next
+    } {
+        if segment < 0 || segment >= line.len {
+            break;
+        }
+        let at = line.segment(segment);
+        let funnel = [at[0], at[1] + 1, at[2]];
+        let id = level
+            .block(&*host, funnel)
+            .map(|b| b.id(&*host))
+            .unwrap_or_default();
+        segment += step;
+        if !is_belt_funnel(&id) {
+            continue;
+        }
+        let prop = |host: &dyn mod_api::Host, k: &str| level.block_property(host, funnel, k);
+        let Some(facing) = prop(&*host, "facing").and_then(|f| Dir::parse(&f)) else {
+            continue;
+        };
+        let shape = prop(&*host, "shape").unwrap_or_default();
+        let blocking = facing == moving.opposite();
+        if facing == moving || shape == "pushing" {
+            continue;
+        }
+        let mut entry = (segment - step) as f32 + 0.5;
+        if shape == "extended" {
+            entry += 0.499 * if positive { -1.0 } else { 1.0 };
+        }
+        let crossed = (next > entry && positive) || (next < entry && !positive);
+        if !crossed {
+            return OnBelt::Pass;
+        }
+        if blocking {
+            t.pos = entry;
+        }
+        let hold = if blocking { OnBelt::Stop } else { OnBelt::Pass };
+        if prop(&*host, "powered").as_deref() == Some("true") {
+            if blocking {
+                return OnBelt::Stop;
+            }
+            continue;
+        }
+        let behind = add(funnel, facing.opposite().normal());
+        let side = Some(api_dir(facing));
+        let before = t.stack.count();
+        match inventory::insert(host, level, behind, side, t.stack.clone()) {
+            None => return OnBelt::Gone,
+            Some(rest) if rest.count() < before => t.stack = rest,
+            Some(_) => {}
+        }
+        if blocking {
+            return hold;
+        }
+    }
+    OnBelt::Pass
+}
+
+/// A belt funnel's tick: `PUSHING_TO_BELT` puts an item from the inventory onto the belt.
+fn belt_funnel_tick(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+) -> bool {
+    let prop = |host: &dyn mod_api::Host, k: &str| level.block_property(host, pos, k);
+    let Some(facing) = prop(&*host, "facing").and_then(|f| Dir::parse(&f)) else {
+        return false;
+    };
+    let below = [pos[0], pos[1] - 1, pos[2]];
+    if prop(&*host, "powered").as_deref() == Some("true") {
+        if get_i32(nbt, COOLDOWN) != 0 {
+            nbt.insert(COOLDOWN.into(), Tag::Int(0));
+            return true;
+        }
+        return false;
+    }
+    let shape = prop(&*host, "shape").unwrap_or_default();
+    let below_id = level
+        .block(&*host, below)
+        .map(|b| b.id(&*host))
+        .unwrap_or_default();
+    let pushing = match shape.as_str() {
+        "pushing" => true,
+        "pulling" => false,
+        _ => {
+            if below_id != "create:belt" {
+                return false;
+            }
+            let speed = crate::kinetics::world::block_data(&*host, level, below).map_or(0.0, |d| {
+                crate::kinetics::world::get_f32(&d, crate::kinetics::world::SPEED)
+            });
+            let f = level
+                .block_property(&*host, below, "facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::North);
+            crate::logistics::belt::movement(f, speed) == facing
+        }
+    };
+    if !pushing {
+        return false;
+    }
+    let cooldown = get_i32(nbt, COOLDOWN);
+    if cooldown > 0 {
+        nbt.insert(COOLDOWN.into(), Tag::Int(cooldown - 1));
+        return true;
+    }
+    let behind = add(pos, facing.opposite().normal());
+    let side = Some(api_dir(facing));
+    // The part below must take an item from this side.
+    let probe =
+        |host: &mut dyn ServerHost, stack: mod_api::ItemStack| -> Option<mod_api::ItemStack> {
+            match below_id.as_str() {
+                "create:belt" => crate::logistics::belt::insert_from_side(
+                    host, level, below, facing, stack, 0.0, true,
+                ),
+                "create:depot" => {
+                    let slots = crate::processing::depot::read_slots(
+                        &*host,
+                        level,
+                        below,
+                        crate::processing::depot::SLOTS,
+                    )?;
+                    if slots[crate::processing::depot::HELD].is_some() {
+                        Some(stack)
+                    } else {
+                        None
+                    }
+                }
+                _ => Some(stack),
+            }
+        };
+    let Some(sample) = crate::processing::items::stack_of(&*host, "minecraft:stone", 1) else {
+        return false;
+    };
+    if probe(host, sample).is_some() {
+        return false;
+    }
+    let Some(stack) = inventory::extract(host, level, behind, side, 1, |_| true) else {
+        return false;
+    };
+    let rest = match below_id.as_str() {
+        "create:belt" => {
+            crate::logistics::belt::insert_from_side(host, level, below, facing, stack, 0.0, false)
+        }
+        _ => {
+            let book = crate::processing::recipes::Book::default();
+            crate::logistics::belt::insert_into(host, &book, level, below, facing.normal(), stack)
+        }
+    };
+    if let Some(rest) = rest {
+        let _ = inventory::insert(host, level, behind, side, rest);
+    }
+    nbt.insert(COOLDOWN.into(), Tag::Int(EXTRACTION_TIMER));
+    true
+}
+
 /// One server tick; true when the block entity changed.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut Compound) -> bool {
+    let id = level
+        .block(&*host, pos)
+        .map(|b| b.id(&*host))
+        .unwrap_or_default();
+    if is_belt_funnel(&id) {
+        return belt_funnel_tick(host, level, pos, nbt);
+    }
     let prop = |host: &dyn mod_api::Host, k: &str| level.block_property(host, pos, k);
     let Some(facing) = prop(&*host, "facing").and_then(|f| Dir::parse(&f)) else {
         return false;

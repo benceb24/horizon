@@ -1,0 +1,1941 @@
+{
+ "feature": "contraptions",
+ "scenarios": [
+  {
+   "name": "piston_motor_north",
+   "what": "Mechanical piston (3 poles behind, retracted) driven from the north side: what it does with the stone, planks and torch in front.",
+   "setup": [
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(3,0,0) minecraft:stone",
+    "setblock @(4,0,0) minecraft:oak_planks",
+    "setblock @(4,1,0) minecraft:torch",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 120
+    },
+    {
+     "probe": "offset +130",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running +130",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "block x=-1",
+     "block": [
+      -1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=0",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=1",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=2",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=5",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=7",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=8",
+     "block": [
+      8,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=4",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=5",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=6",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=7",
+     "block": [
+      7,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "piston_motor_south",
+   "what": "The same piston driven from the south side (the other way round).",
+   "setup": [
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(3,0,0) minecraft:stone",
+    "setblock @(4,0,0) minecraft:oak_planks",
+    "setblock @(4,1,0) minecraft:torch",
+    "setblock @(2,0,-1) create:shaft[axis=z]",
+    "setblock @(2,0,-2) create:creative_motor[facing=south]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 120
+    },
+    {
+     "probe": "offset +130",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running +130",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "block x=-1",
+     "block": [
+      -1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=0",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=1",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=2",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=5",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=7",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=8",
+     "block": [
+      8,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=4",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=5",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=6",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch x=7",
+     "block": [
+      7,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "piston_stopped_midway",
+   "what": "The piston loses its motor after 40 ticks: it puts everything down where it got to.",
+   "setup": [
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(3,0,0) minecraft:stone",
+    "setblock @(4,0,0) minecraft:oak_planks",
+    "setblock @(4,1,0) minecraft:torch",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "setblock @(2,0,2) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "block x=-1",
+     "block": [
+      -1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=0",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=1",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=2",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=5",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=7",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=8",
+     "block": [
+      8,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:mechanical_piston",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bearing_turns_and_places",
+   "what": "Mechanical bearing facing up under planks with a torch on top and a wall torch on the side: it turns at 16 rpm and puts them down turned a quarter when its motor goes.",
+   "setup": [
+    "setblock @(2,-1,0) create:creative_motor[facing=up]",
+    "setblock @(2,0,0) create:shaft[axis=y]",
+    "setblock @(2,1,0) create:mechanical_bearing[facing=up]",
+    "setblock @(2,2,0) minecraft:oak_planks",
+    "setblock @(2,3,0) minecraft:torch",
+    "setblock @(3,2,0) minecraft:wall_torch[facing=east]",
+    "setblock @(1,2,0) minecraft:stone"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      1,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "angle +10",
+     "nbt": [
+      2,
+      1,
+      0
+     ],
+     "key": "Angle",
+     "tol": 5.0
+    },
+    {
+     "probe": "planks taken",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone stays",
+     "block": [
+      1,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "setblock @(2,-1,0) minecraft:air"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "running after",
+     "nbt": [
+      2,
+      1,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "planks",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "wall torch at (3, 2, 0)",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:wall_torch[facing=east]",
+      "minecraft:wall_torch[facing=north]",
+      "minecraft:wall_torch[facing=south]",
+      "minecraft:wall_torch[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "wall torch at (2, 2, -1)",
+     "block": [
+      2,
+      2,
+      -1
+     ],
+     "is": [
+      "minecraft:wall_torch[facing=east]",
+      "minecraft:wall_torch[facing=north]",
+      "minecraft:wall_torch[facing=south]",
+      "minecraft:wall_torch[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "wall torch at (2, 2, 1)",
+     "block": [
+      2,
+      2,
+      1
+     ],
+     "is": [
+      "minecraft:wall_torch[facing=east]",
+      "minecraft:wall_torch[facing=north]",
+      "minecraft:wall_torch[facing=south]",
+      "minecraft:wall_torch[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "wall torch at (1, 2, 0)",
+     "block": [
+      1,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:wall_torch[facing=east]",
+      "minecraft:wall_torch[facing=north]",
+      "minecraft:wall_torch[facing=south]",
+      "minecraft:wall_torch[facing=west]",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "piston_blocked",
+   "what": "A piston pushing stone towards obsidian stops when the stone reaches it and puts everything down.",
+   "setup": [
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(-2,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(3,0,0) minecraft:stone",
+    "setblock @(6,0,0) minecraft:obsidian",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "block x=-2",
+     "block": [
+      -2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=-1",
+     "block": [
+      -1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=0",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=1",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=2",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=5",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=7",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:obsidian",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "create:mechanical_piston[state=extended]",
+      "create:mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sticky_piston_pulls_back",
+   "what": "A sticky piston pushes stone out, loses its motor, then turns the other way: it pulls the stone back (a piston placed extended can't start pulling: Create clamps by its stored offset).",
+   "setup": [
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:sticky_mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(3,0,0) minecraft:stone",
+    "setblock @(4,0,0) minecraft:oak_planks",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 120
+    },
+    {
+     "probe": "offset out",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "block x=0",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=1",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=2",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=5",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=7",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "setblock @(2,0,2) minecraft:air"
+    },
+    {
+     "cmd": "setblock @(2,0,1) minecraft:air"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "setblock @(2,0,-1) create:shaft[axis=z]"
+    },
+    {
+     "cmd": "setblock @(2,0,-2) create:creative_motor[facing=south]"
+    },
+    {
+     "tick": 120
+    },
+    {
+     "probe": "offset back",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "block x=0 back",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=1 back",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=2 back",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=3 back",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=4 back",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=5 back",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=6 back",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block x=7 back",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "create:sticky_mechanical_piston[state=extended]",
+      "create:sticky_mechanical_piston[state=retracted]",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pulley_motor_west",
+   "what": "Rope pulley with stone hanging under its magnet, driven from the west.",
+   "setup": [
+    "setblock @(2,4,0) create:rope_pulley[axis=x]",
+    "setblock @(2,3,0) create:pulley_magnet",
+    "setblock @(2,2,0) minecraft:stone",
+    "setblock @(3,2,0) minecraft:oak_planks",
+    "setblock @(1,4,0) create:shaft[axis=x]",
+    "setblock @(0,4,0) create:creative_motor[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "y=0",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=4",
+     "block": [
+      2,
+      4,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pulley_motor_east",
+   "what": "The same pulley driven from the east (the other way round).",
+   "setup": [
+    "setblock @(2,4,0) create:rope_pulley[axis=x]",
+    "setblock @(2,3,0) create:pulley_magnet",
+    "setblock @(2,2,0) minecraft:stone",
+    "setblock @(3,2,0) minecraft:oak_planks",
+    "setblock @(3,4,0) create:shaft[axis=x]",
+    "setblock @(4,4,0) create:creative_motor[facing=west]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "y=0",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=4",
+     "block": [
+      2,
+      4,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pulley_bare_rope",
+   "what": "A rope pulley with nothing hanging, over stone on the ground: the rope goes down to the stone.",
+   "setup": [
+    "setblock @(2,4,0) create:rope_pulley[axis=x]",
+    "setblock @(2,0,0) minecraft:stone",
+    "setblock @(1,4,0) create:shaft[axis=x]",
+    "setblock @(0,4,0) create:creative_motor[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "y=0",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=4",
+     "block": [
+      2,
+      4,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  }
+ ]
+}

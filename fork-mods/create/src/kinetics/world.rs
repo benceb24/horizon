@@ -161,6 +161,8 @@ impl Kinetics {
                         | "create:gearshift"
                         | "create:andesite_funnel"
                         | "create:brass_funnel"
+                        | "create:andesite_belt_funnel"
+                        | "create:brass_belt_funnel"
                 )
             ) {
                 continue;
@@ -208,6 +210,8 @@ impl Kinetics {
             let old_axis = prop(old, "axis").and_then(|a| super::geometry::Axis::parse(&a));
             let new_axis = prop(new, "axis").and_then(|a| super::geometry::Axis::parse(&a));
             let old_facing = prop(old, "facing").and_then(|f| Dir::parse(&f));
+            let old_slope =
+                crate::logistics::belt::Slope::parse(&prop(old, "slope").unwrap_or_default());
             if new_name == WHEEL
                 && let Some(axis) = new_axis
             {
@@ -223,7 +227,7 @@ impl Kinetics {
                 && new_name != "create:belt"
                 && let Some(facing) = old_facing
             {
-                remove_belt(host, level, pos, facing);
+                remove_belt(host, level, pos, facing, old_slope);
             }
             if old_name == STRUCTURE
                 && new_name != STRUCTURE
@@ -388,8 +392,17 @@ impl Kinetics {
 
 /// `BeltBlock.onRemove`: the belt parts on either side of a removed one go too, a pulley end
 /// (`start`, `end`) back to the shaft it was laid on, a middle part to air, without drops.
-pub fn remove_belt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, facing: Dir) {
-    let axis = if facing.axis() == super::geometry::Axis::X {
+pub fn remove_belt(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    facing: Dir,
+    slope: crate::logistics::belt::Slope,
+) {
+    use crate::logistics::belt::{self, Slope};
+    let axis = if slope == Slope::Sideways {
+        "y"
+    } else if facing.axis() == super::geometry::Axis::X {
         "z"
     } else {
         "x"
@@ -400,27 +413,31 @@ pub fn remove_belt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, facing:
     ) else {
         return;
     };
-    for d in [facing, facing.opposite()] {
-        let mut at = add(pos, d.normal());
-        for _ in 0..crate::logistics::belt::MAX_LENGTH {
-            if level.block(&*host, at).map(|b| b.id(&*host)).as_deref() != Some("create:belt") {
+    let s = belt::step(
+        facing,
+        if slope == Slope::Sideways {
+            Slope::Horizontal
+        } else {
+            slope
+        },
+    );
+    for k in [1, -1] {
+        let d = [s[0] * k, s[1] * k, s[2] * k];
+        let mut at = add(pos, d);
+        for _ in 0..belt::MAX_LENGTH {
+            let Some((f, sl, part)) = belt::shape(&*host, level, at) else {
+                break;
+            };
+            if f != facing || sl != slope {
                 break;
             }
-            let same_line = level
-                .block_property(&*host, at, "facing")
-                .and_then(|f| Dir::parse(&f))
-                .is_some_and(|f| f.axis() == facing.axis());
-            if !same_line {
-                break;
-            }
-            let pulley = level.block_property(&*host, at, "part").as_deref() != Some("middle");
             let _ = level.set_block(
                 host,
                 at,
-                if pulley { shaft } else { air },
+                if part != "middle" { shaft } else { air },
                 mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
             );
-            at = add(at, d.normal());
+            at = add(at, d);
         }
     }
 }
@@ -488,6 +505,16 @@ pub fn generated_speed(desc: &Desc, nbt: &Compound) -> f32 {
         }
         Generator::WaterWheel { size } => {
             get_i32(nbt, FLOW).clamp(-1, 1) as f32 * 8.0 / size as f32
+        }
+        Generator::Windmill => {
+            if get_bool(nbt, crate::contraptions::bearing::RUNNING) {
+                crate::contraptions::bearing::windmill_speed(get_i32(
+                    nbt,
+                    crate::contraptions::bearing::SAILS,
+                ))
+            } else {
+                0.0
+            }
         }
         Generator::Motor { facing } => {
             // Create's `ScrollValue` (an int), else the port's older `MotorSpeed` (an int or a

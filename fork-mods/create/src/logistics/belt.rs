@@ -35,43 +35,198 @@ pub fn movement(facing: Dir, speed: f32) -> Dir {
     Dir::of(axis, !negative)
 }
 
-/// The belt laid from `a` to `b`: each position, its facing and part; None when they don't line up.
+/// `BeltSlope`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slope {
+    Horizontal,
+    Upward,
+    Downward,
+    Vertical,
+    Sideways,
+}
+
+impl Slope {
+    pub fn parse(s: &str) -> Slope {
+        match s {
+            "upward" => Slope::Upward,
+            "downward" => Slope::Downward,
+            "vertical" => Slope::Vertical,
+            "sideways" => Slope::Sideways,
+            _ => Slope::Horizontal,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Slope::Horizontal => "horizontal",
+            Slope::Upward => "upward",
+            Slope::Downward => "downward",
+            Slope::Vertical => "vertical",
+            Slope::Sideways => "sideways",
+        }
+    }
+
+    pub fn diagonal(self) -> bool {
+        matches!(self, Slope::Upward | Slope::Downward)
+    }
+
+    /// `BeltBlock.canTransportObjects`.
+    pub fn carries(self) -> bool {
+        !matches!(self, Slope::Vertical | Slope::Sideways)
+    }
+
+    fn verticality(self) -> i32 {
+        match self {
+            Slope::Upward => 1,
+            Slope::Downward => -1,
+            _ => 0,
+        }
+    }
+}
+
+/// `BeltBlock.nextSegmentPosition(forward)`: the step from one part to the next.
+pub fn step(facing: Dir, slope: Slope) -> [i32; 3] {
+    if slope == Slope::Vertical {
+        return [0, if facing.positive() { 1 } else { -1 }, 0];
+    }
+    let n = facing.normal();
+    [n[0], slope.verticality(), n[2]]
+}
+
+/// A whole belt: its start part (the controller), facing, slope and length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    pub start: [i32; 3],
+    pub facing: Dir,
+    pub slope: Slope,
+    pub len: i32,
+}
+
+impl Line {
+    /// `BeltHelper.getPositionForOffset` (offsets past either end stay at that end's height).
+    pub fn segment(&self, offset: i32) -> [i32; 3] {
+        if self.slope == Slope::Vertical {
+            let s = step(self.facing, self.slope);
+            return add(self.start, Dir::Up, s[1] * offset);
+        }
+        let n = self.facing.normal();
+        let v = self.slope.verticality();
+        [
+            self.start[0] + offset * n[0],
+            self.start[1] + offset.clamp(0, self.len - 1) * v,
+            self.start[2] + offset * n[2],
+        ]
+    }
+
+    /// `BeltHelper.getVectorForOffset`: the world point `offset` along the belt.
+    pub fn point(&self, offset: f32) -> [f64; 3] {
+        let v = self.slope.verticality() as f32;
+        let vertical = if offset < 0.5 {
+            0.0
+        } else {
+            v * (offset.min(self.len as f32 - 0.5) - 0.5)
+        };
+        let n = self.facing.normal();
+        let h = if self.slope == Slope::Vertical {
+            0.0
+        } else {
+            offset - 0.5
+        };
+        [
+            self.start[0] as f64 + 0.5 + (n[0] as f32 * h) as f64,
+            self.start[1] as f64 + 0.5 + vertical as f64,
+            self.start[2] as f64 + 0.5 + (n[2] as f32 * h) as f64,
+        ]
+    }
+
+    /// `getBeltChainDirection` for items moving forward (`positive`) or back.
+    pub fn chain_direction(&self, positive: bool) -> [f64; 3] {
+        let s = step(self.facing, self.slope);
+        let k = if positive { 1.0 } else { -1.0 };
+        [s[0] as f64 * k, s[1] as f64 * k, s[2] as f64 * k]
+    }
+}
+
+/// `BeltConnectorItem.canConnect`'s shape rules (both shafts on one axis, a straight, diagonal
+/// or vertical run across it, at most `MAX_LENGTH` apart).
+pub fn can_connect(a: [i32; 3], a_axis: Axis, b: [i32; 3], b_axis: Axis) -> bool {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let dist2 = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) as f64;
+    if dist2 >= (MAX_LENGTH as f64).powi(2) {
+        return false;
+    }
+    let (x, y, z) = (d[0].abs(), d[1].abs(), d[2].abs());
+    let sames = (x == y) as i32 + (y == z) as i32 + (z == x) as i32;
+    a_axis == b_axis
+        && a_axis.choose(d) == 0
+        && sames == 1
+        && !(a_axis == Axis::Y && d[0] != 0 && d[2] != 0)
+}
+
+/// The belt laid from `a` to `b` (`createBelts`): each position, its slope and part, and the
+/// facing; None when they don't line up. `shaft_at` says which positions hold a shaft on the
+/// belt's axis (they become `pulley` parts), `a_axis` is the first shaft's axis.
 pub fn plan(
     a: [i32; 3],
     a_axis: Axis,
     b: [i32; 3],
     b_axis: Axis,
-) -> Option<Vec<([i32; 3], Dir, &'static str)>> {
-    if a_axis != b_axis || a_axis == Axis::Y || a[1] != b[1] || a == b {
+) -> Option<(Dir, Vec<([i32; 3], Slope, &'static str)>)> {
+    if !can_connect(a, a_axis, b, b_axis) {
         return None;
     }
-    // The belt runs across the shafts' axis.
-    let run = if a_axis == Axis::X { Axis::Z } else { Axis::X };
-    if a_axis.choose(a) != a_axis.choose(b) {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    // `getSlopeBetween`, `getFacingFromTo`.
+    let mut slope = if d[1] != 0 {
+        if d[0] != 0 || d[2] != 0 {
+            if d[1] > 0 {
+                Slope::Upward
+            } else {
+                Slope::Downward
+            }
+        } else {
+            Slope::Vertical
+        }
+    } else {
+        Slope::Horizontal
+    };
+    let belt_axis = if a[0] == b[0] { Axis::Z } else { Axis::X };
+    let positive = if d[0] == 0 && d[2] == 0 {
+        d[1] > 0
+    } else {
+        belt_axis.choose(d) > 0
+    };
+    let mut facing = Dir::of(belt_axis, positive);
+    if d[0] == d[2] {
+        let across = if a_axis == Axis::X { Axis::Z } else { Axis::X };
+        facing = Dir::of(across, positive);
+    }
+    if a_axis == Axis::Y {
+        slope = Slope::Sideways;
+    }
+    let s = step(
+        facing,
+        if slope == Slope::Sideways {
+            Slope::Horizontal
+        } else {
+            slope
+        },
+    );
+    let mut out = Vec::new();
+    let mut p = a;
+    for _ in 0..1000 {
+        let part = if p == a { "start" } else { "middle" };
+        out.push((p, slope, part));
+        p = [p[0] + s[0], p[1] + s[1], p[2] + s[2]];
+        if p == b {
+            break;
+        }
+    }
+    if p != b {
         return None;
     }
-    let delta = run.choose(b) - run.choose(a);
-    let length = delta.abs() + 1;
-    if length > MAX_LENGTH {
-        return None;
-    }
-    let facing = Dir::of(run, delta > 0);
-    let step = facing.normal();
-    Some(
-        (0..length)
-            .map(|i| {
-                let p = [a[0] + step[0] * i, a[1], a[2] + step[2] * i];
-                let part = if i == 0 {
-                    "start"
-                } else if i == length - 1 {
-                    "end"
-                } else {
-                    "middle"
-                };
-                (p, facing, part)
-            })
-            .collect(),
-    )
+    out.push((b, slope, "end"));
+    Some((facing, out))
 }
 
 fn shaft_axis(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Option<Axis> {
@@ -111,25 +266,35 @@ pub fn connector_click(
     let Some(from_axis) = shaft_axis(&*host, level, from) else {
         return Some(InteractionResult::Fail);
     };
-    let Some(parts) = plan(from, from_axis, click.pos, axis) else {
+    let Some((facing, parts)) = plan(from, from_axis, click.pos, axis) else {
         return Some(InteractionResult::Fail);
     };
-    // Every block between the shafts must be free.
+    // Every block between the shafts must be free or a shaft on the same axis.
+    let mut kinds = Vec::new();
     for (p, _, part) in &parts {
+        let mut kind = *part;
         if *part == "middle" {
-            let free = level
-                .block(&*host, *p)
-                .is_some_and(|b| b.id(&*host) == "minecraft:air");
-            if !free {
+            let id = id_at(&*host, level, *p).unwrap_or_default();
+            if shaft_axis(&*host, level, *p) == Some(axis) {
+                kind = "pulley";
+            } else if !matches!(
+                id.as_str(),
+                "minecraft:air"
+                    | "minecraft:cave_air"
+                    | "minecraft:water"
+                    | "minecraft:short_grass"
+            ) {
                 return Some(InteractionResult::Fail);
             }
         }
+        kinds.push(kind);
     }
-    for (p, facing, part) in parts {
+    for ((p, slope, _), part) in parts.into_iter().zip(kinds) {
         let text = format!(
-            "create:belt[facing={},part={},slope=horizontal,casing=false,waterlogged=false]",
+            "create:belt[facing={},part={},slope={},casing=false,waterlogged=false]",
             facing.name(),
-            part
+            part,
+            slope.name()
         );
         if let Some(state) = host.block_state_id(&text) {
             let _ = level.set_block(
@@ -165,6 +330,36 @@ pub struct Transported {
     /// Ticks of fan processing left, and the kind (`processingTime`, `processedBy`).
     pub processing: i32,
     pub processed_by: String,
+    /// The part it went in at and the way it came (`insertedAt`, `insertedFrom`).
+    pub inserted_at: i32,
+    pub inserted_from: Dir,
+}
+
+impl Transported {
+    /// A new stack on the belt (`new TransportedItemStack`): a random angle, from above.
+    pub fn new(stack: ItemStack, pos: f32, angle: i32) -> Transported {
+        let t = Transported {
+            stack,
+            pos,
+            prev: pos,
+            side: 0.0,
+            angle,
+            locked: false,
+            processing: 0,
+            processed_by: String::new(),
+            inserted_at: pos as i32,
+            inserted_from: Dir::Up,
+        };
+        Transported {
+            side: t.target_side(),
+            ..t
+        }
+    }
+
+    /// `getTargetSideOffset`.
+    pub fn target_side(&self) -> f32 {
+        (self.angle as f32 - 180.0) / (360.0 * 3.0)
+    }
 }
 
 fn f32_of(c: &Compound, k: &str) -> f32 {
@@ -203,6 +398,15 @@ pub fn read_items(host: &dyn Host, nbt: &Compound) -> Vec<Transported> {
                     Some(Tag::String(s)) => s.to_string_lossy(),
                     _ => String::new(),
                 },
+                inserted_at: crate::kinetics::world::get_i32(c, "InSegment"),
+                inserted_from: Dir::ALL
+                    .get(if c.get(&"InDirection".into()).is_some() {
+                        crate::kinetics::world::get_i32(c, "InDirection") as usize
+                    } else {
+                        1
+                    })
+                    .copied()
+                    .unwrap_or(Dir::Up),
             })
         })
         .collect()
@@ -218,6 +422,11 @@ pub fn items_tag(host: &dyn Host, items: &[Transported]) -> Tag {
             c.insert("PrevPos".into(), crate::kinetics::world::f32_tag(t.prev));
             c.insert("Offset".into(), crate::kinetics::world::f32_tag(t.side));
             c.insert("Angle".into(), Tag::Int(t.angle));
+            c.insert("InSegment".into(), Tag::Int(t.inserted_at));
+            c.insert(
+                "InDirection".into(),
+                Tag::Int(t.inserted_from.index() as i32),
+            );
             if t.locked {
                 c.insert("Locked".into(), crate::kinetics::world::bool_tag(true));
             }
@@ -242,49 +451,70 @@ fn add(pos: [i32; 3], d: Dir, n: i32) -> [i32; 3] {
     [pos[0] + s[0] * n, pos[1] + s[1] * n, pos[2] + s[2] * n]
 }
 
-/// The belt's length from its start part at `pos`.
-pub fn length(host: &dyn Host, level: LevelRef, pos: [i32; 3], facing: Dir) -> i32 {
-    let mut length = 1;
-    while length < MAX_LENGTH
-        && id_at(host, level, add(pos, facing, length)).as_deref() == Some("create:belt")
-    {
-        length += 1;
-    }
-    length
-}
-
-/// The start part, facing and index of the belt part at `pos` (`getControllerBE`).
-pub fn controller_of(
-    host: &dyn Host,
-    level: LevelRef,
-    pos: [i32; 3],
-) -> Option<([i32; 3], Dir, i32)> {
+/// A belt part's facing, slope and part.
+pub fn shape(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<(Dir, Slope, String)> {
     if id_at(host, level, pos).as_deref() != Some("create:belt") {
         return None;
     }
     let facing = level
         .block_property(host, pos, "facing")
         .and_then(|f| Dir::parse(&f))?;
-    for i in 0..MAX_LENGTH {
-        let p = add(pos, facing.opposite(), i);
-        if id_at(host, level, p).as_deref() != Some("create:belt") {
-            return None;
-        }
-        if level.block_property(host, p, "part").as_deref() == Some("start") {
-            return Some((p, facing, i));
-        }
-    }
-    None
+    let slope = Slope::parse(&level.block_property(host, pos, "slope").unwrap_or_default());
+    let part = level.block_property(host, pos, "part").unwrap_or_default();
+    Some((facing, slope, part))
 }
 
-/// `BeltHelper.getVectorForOffset`: the world point `offset` along the belt from `start`.
-pub fn point(start: [i32; 3], facing: Dir, offset: f32) -> [f64; 3] {
-    let n = facing.normal();
-    [
-        start[0] as f64 + 0.5 + n[0] as f64 * (offset as f64 - 0.5),
-        start[1] as f64 + 0.5,
-        start[2] as f64 + 0.5 + n[2] as f64 * (offset as f64 - 0.5),
-    ]
+/// The belt whose part is at `pos`, and that part's index (`getControllerBE`): found by walking
+/// back to the start part and on to the end part.
+pub fn line_of(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<(Line, i32)> {
+    let (facing, slope, mut part) = shape(host, level, pos)?;
+    let s = step(facing, slope);
+    let mut start = pos;
+    let mut index = 0;
+    while part != "start" {
+        if index >= MAX_LENGTH {
+            return None;
+        }
+        start = [start[0] - s[0], start[1] - s[1], start[2] - s[2]];
+        let (f, sl, p) = shape(host, level, start)?;
+        if f != facing || sl != slope {
+            return None;
+        }
+        part = p;
+        index += 1;
+    }
+    let mut len = index + 1;
+    let mut at = pos;
+    let mut here = shape(host, level, pos)?.2;
+    while here != "end" && len < MAX_LENGTH + 1 {
+        at = [at[0] + s[0], at[1] + s[1], at[2] + s[2]];
+        let Some((f, sl, p)) = shape(host, level, at) else {
+            break;
+        };
+        if f != facing || sl != slope {
+            break;
+        }
+        here = p;
+        len += 1;
+    }
+    Some((
+        Line {
+            start,
+            facing,
+            slope,
+            len,
+        },
+        index,
+    ))
+}
+
+/// The start part, facing and index of the belt part at `pos`.
+pub fn controller_of(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> Option<([i32; 3], Dir, i32)> {
+    line_of(host, level, pos).map(|(l, i)| (l.start, l.facing, i))
 }
 
 /// The belt's speed in blocks a tick along its own facing: negative runs back to the start
@@ -299,9 +529,133 @@ pub fn chain_speed(facing: Dir, speed: f32) -> f32 {
 }
 
 /// What holds items still on a belt segment: a press or a spout two blocks over it.
-fn processor_above(host: &dyn Host, level: LevelRef, segment: [i32; 3]) -> Option<String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Processor {
+    Press,
+    Spout,
+}
+
+pub fn processor_above(host: &dyn Host, level: LevelRef, segment: [i32; 3]) -> Option<Processor> {
     let above = [segment[0], segment[1] + 2, segment[2]];
-    id_at(host, level, above).filter(|id| matches!(id.as_str(), "create:mechanical_press"))
+    match id_at(host, level, above).as_deref() {
+        Some("create:mechanical_press") => Some(Processor::Press),
+        Some("create:spout") => Some(Processor::Spout),
+        _ => None,
+    }
+}
+
+/// `onItemReceived` returning HOLD: the processor over `segment` holds `stack` for work.
+fn takes(
+    host: &dyn Host,
+    book: &Book,
+    level: LevelRef,
+    segment: [i32; 3],
+    stack: &ItemStack,
+) -> bool {
+    match processor_above(host, level, segment) {
+        Some(Processor::Press) => press_takes(host, book, level, segment, stack),
+        Some(Processor::Spout) => spout_takes(host, book, level, segment, stack),
+        None => false,
+    }
+}
+
+/// `whenItemHeld` not returning PASS: the processor keeps holding a held stack.
+fn holds(
+    host: &dyn Host,
+    book: &Book,
+    level: LevelRef,
+    segment: [i32; 3],
+    stack: &ItemStack,
+) -> bool {
+    let above = [segment[0], segment[1] + 2, segment[2]];
+    match processor_above(host, level, segment) {
+        Some(Processor::Press) => {
+            let running = crate::kinetics::world::block_data(host, level, above).is_some_and(|d| {
+                crate::kinetics::world::get_bool(&d, crate::processing::press::RUNNING)
+            });
+            running || press_takes(host, book, level, segment, stack)
+        }
+        Some(Processor::Spout) => spout_takes(host, book, level, segment, stack),
+        None => false,
+    }
+}
+
+/// `SpoutBlockEntity.onItemReceived`/`whenItemHeld`: an item it can fill, unless the fluid it has
+/// doesn't fill it.
+fn spout_takes(
+    host: &dyn Host,
+    book: &Book,
+    level: LevelRef,
+    segment: [i32; 3],
+    stack: &ItemStack,
+) -> bool {
+    use crate::fluids::spout;
+    if !spout::can_be_filled(host, book, stack) {
+        return false;
+    }
+    let above = [segment[0], segment[1] + 2, segment[2]];
+    let data = crate::kinetics::world::block_data(host, level, above).unwrap_or_default();
+    match spout::tank(host, &data) {
+        None => true,
+        Some(fluid) => spout::filling(host, book, stack, &fluid, &mut items::Rng::new(0)).is_some(),
+    }
+}
+
+/// The stack held still on the belt part `segment` (by a processor over it), if any.
+pub fn held_stack(host: &dyn Host, level: LevelRef, segment: [i32; 3]) -> Option<ItemStack> {
+    let (start, _, index) = controller_of(host, level, segment)?;
+    let data = crate::kinetics::world::block_data(host, level, start)?;
+    read_items(host, &data)
+        .into_iter()
+        .find(|t| t.locked && t.pos as i32 == index)
+        .map(|t| t.stack)
+}
+
+/// `handleProcessingOnItem` with `convertToAndLeaveHeld`: the held stack on `segment` becomes
+/// `held` (None: gone), with `outputs` lying where it lay, moving on.
+pub fn convert_held(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    segment: [i32; 3],
+    held: Option<ItemStack>,
+    outputs: Vec<ItemStack>,
+) -> bool {
+    let Some((start, facing, index)) = controller_of(&*host, level, segment) else {
+        return false;
+    };
+    let Some(entity) = host.block_entity(level, start) else {
+        return false;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        return false;
+    };
+    let mut list = read_items(&*host, &data);
+    let Some(i) = list.iter().position(|t| t.locked && t.pos as i32 == index) else {
+        return false;
+    };
+    let t = list.remove(i);
+    let ahead = chain_speed(
+        facing,
+        crate::kinetics::world::get_f32(&data, crate::kinetics::world::SPEED),
+    )
+    .signum()
+        / 1024.0;
+    for o in outputs {
+        list.push(Transported {
+            stack: o,
+            pos: t.pos + ahead,
+            prev: t.prev + ahead,
+            locked: false,
+            processing: 0,
+            processed_by: String::new(),
+            ..t.clone()
+        });
+    }
+    if let Some(h) = held {
+        list.push(Transported { stack: h, ..t });
+    }
+    data.insert(INVENTORY.into(), items_tag(&*host, &list));
+    entity.merge_data(host, data).is_ok()
 }
 
 /// `BeltProcessingBehaviour.isBlocked`: something solid between the belt and the press.
@@ -353,17 +707,23 @@ pub fn tick(
     book: &Book,
     level: LevelRef,
     pos: [i32; 3],
-    facing: Dir,
     speed: f32,
     nbt: &mut Compound,
 ) -> bool {
-    let len = length(&*host, level, pos, facing);
+    let Some((line, _)) = line_of(&*host, level, pos) else {
+        return false;
+    };
+    if !line.slope.carries() {
+        return false;
+    }
+    let (facing, len) = (line.facing, line.len);
+    let horizontal = line.slope == Slope::Horizontal;
     let mut items = read_items(&*host, nbt);
     let before = items.clone();
     for t in items.iter_mut() {
         t.prev = t.pos;
     }
-    let landed = take_landed(host, level, pos, facing, len, &mut items);
+    let landed = take_landed(host, level, &line, speed, &mut items);
     let v = chain_speed(facing, speed);
     if v != 0.0 {
         let positive = v > 0.0;
@@ -379,7 +739,7 @@ pub fn tick(
         let mut ending: Option<Ending> = None;
         let mut out: Vec<Transported> = Vec::new();
         let mut front: Option<f32> = None;
-        let next_pos = add(pos, facing, if positive { len } else { -1 });
+        let next_pos = line.segment(if positive { len } else { -1 });
         for mut t in std::mem::take(&mut items) {
             let mut movement = v;
             let mut no_movement = false;
@@ -410,23 +770,14 @@ pub fn tick(
             // `handleBeltProcessingAndCheckIfRemoved`.
             let segment = t.pos as i32;
             if t.locked {
-                let seg_pos = add(pos, facing, segment);
-                let running = crate::kinetics::world::block_data(
-                    &*host,
-                    level,
-                    [seg_pos[0], seg_pos[1] + 2, seg_pos[2]],
-                )
-                .is_some_and(|d| {
-                    crate::kinetics::world::get_bool(&d, crate::processing::press::RUNNING)
-                });
-                let pressable = press_takes(&*host, book, level, seg_pos, &t.stack);
-                if processor_above(&*host, level, seg_pos).is_some() && (running || pressable) {
+                let seg_pos = line.segment(segment);
+                if holds(&*host, book, level, seg_pos, &t.stack) {
                     front = Some(t.pos);
                     out.push(t);
                     continue;
                 }
                 t.locked = false;
-            } else if !no_movement && (t.pos > 0.5 || positive) {
+            } else if horizontal && !no_movement && (t.pos > 0.5 || positive) {
                 let first = (t.pos + if positive { 0.5 } else { -0.5 }) as i32;
                 let step = if positive { 1 } else { -1 };
                 let mut s = first;
@@ -436,12 +787,11 @@ pub fn tick(
                 } else {
                     s as f32 + 0.5 >= next
                 } {
-                    let seg_pos = add(pos, facing, s);
+                    let seg_pos = line.segment(s);
                     if s >= 0
                         && s < len
-                        && processor_above(&*host, level, seg_pos).is_some()
                         && !blocked(&*host, level, seg_pos)
-                        && press_takes(&*host, book, level, seg_pos, &t.stack)
+                        && takes(&*host, book, level, seg_pos, &t.stack)
                     {
                         t.pos = s as f32 + 0.5 + if positive { 1.0 / 512.0 } else { -1.0 / 512.0 };
                         t.locked = true;
@@ -456,14 +806,35 @@ pub fn tick(
                     continue;
                 }
             }
+            // `BeltFunnelInteractionHandler.checkForFunnels`.
+            let moving = self::movement(facing, speed);
+            match crate::logistics::funnel::belt_funnels(
+                host, level, &line, positive, moving, &mut t, next,
+            ) {
+                crate::logistics::funnel::OnBelt::Gone => continue,
+                crate::logistics::funnel::OnBelt::Stop => {
+                    front = Some(t.pos);
+                    out.push(t);
+                    continue;
+                }
+                crate::logistics::funnel::OnBelt::Pass => {}
+            }
             if no_movement {
                 front = Some(t.pos);
                 out.push(t);
                 continue;
             }
+            // `BeltTunnelInteractionHandler.flapTunnelsAndCheckIfStuck`.
+            if let crate::logistics::tunnel::Through::Stuck = crate::logistics::tunnel::check(
+                host, book, level, &line, positive, moving, &mut t, next,
+            ) {
+                front = Some(t.pos);
+                out.push(t);
+                continue;
+            }
             t.pos += limited;
-            t.side +=
-                (-t.side).clamp(-(t.side.abs()), t.side.abs()) * (limited.abs() * 6.0).min(1.0);
+            let to_middle = t.target_side() - t.side;
+            t.side += (to_middle * limited.abs() * 6.0).clamp(-to_middle.abs(), to_middle.abs());
             if limited == movement {
                 front = Some(t.pos);
                 out.push(t);
@@ -486,7 +857,7 @@ pub fn tick(
                     }
                 }
                 Some(Ending::Eject) => {
-                    eject(host, level, pos, facing, positive, speed, &t);
+                    eject(host, level, &line, positive, speed, &t);
                     continue;
                 }
                 _ => {}
@@ -558,37 +929,7 @@ fn insert_next(
             let _ = entity.merge_data(host, data);
             rest
         }
-        Some("create:belt") => {
-            let (start, f, index) = controller_of(&*host, level, next)?;
-            let entity = host.block_entity(level, start)?;
-            let mut data = entity.data(&*host)?;
-            let mut items = read_items(&*host, &data);
-            // Entering from the side or an end: at that end of the segment.
-            let along = if f == moving {
-                0.0
-            } else if f == moving.opposite() {
-                1.0
-            } else {
-                0.5
-            };
-            let at = index as f32 + along;
-            if items.iter().any(|t| (t.pos - at).abs() < 1.0) {
-                return Some(stack);
-            }
-            items.push(Transported {
-                stack,
-                pos: at,
-                prev: at,
-                side: 0.0,
-                angle: 0,
-                locked: false,
-                processing: 0,
-                processed_by: String::new(),
-            });
-            data.insert(INVENTORY.into(), items_tag(&*host, &items));
-            let _ = entity.merge_data(host, data);
-            None
-        }
+        Some("create:belt") => insert_from_side(host, level, next, moving, stack, 1.0, false),
         _ => Some(stack),
     }
 }
@@ -622,17 +963,15 @@ pub fn insert_into(
 fn eject(
     host: &mut dyn ServerHost,
     level: LevelRef,
-    start: [i32; 3],
-    facing: Dir,
+    line: &Line,
     positive: bool,
     speed: f32,
     t: &Transported,
 ) {
-    let p = point(start, facing, t.pos);
-    let moving = if positive { facing } else { facing.opposite() };
-    let n = moving.normal();
+    let p = line.point(t.pos);
+    let n = line.chain_direction(positive);
     let out = (speed.abs() / 480.0).max(1.0 / 8.0) as f64;
-    let motion = [n[0] as f64 * out, 1.0 / 8.0, n[2] as f64 * out];
+    let motion = [n[0] * out, n[1] * out + 1.0 / 8.0, n[2] * out];
     let len = (motion[0].powi(2) + motion[1].powi(2) + motion[2].powi(2)).sqrt();
     let at = [
         p[0] + motion[0] / len * 0.001,
@@ -644,31 +983,31 @@ fn eject(
     }
 }
 
-/// `BeltBlock.updateEntityAfterFallOn`: items that land on the belt go into its inventory where
-/// they lie, when there is room (no item within a block of them).
+/// `BeltBlock.updateEntityAfterFallOn` / `entityInside`: items that land on a part of the belt
+/// (in it or on top of it) go into its inventory at that part (`ItemHandlerBeltSegment`), when
+/// there is room (no item within a block of the spot).
 fn take_landed(
     host: &mut dyn ServerHost,
     level: LevelRef,
-    start: [i32; 3],
-    facing: Dir,
-    len: i32,
+    line: &Line,
+    speed: f32,
     items: &mut Vec<Transported>,
 ) -> bool {
-    let far = add(start, facing, len - 1);
+    let a = line.segment(0);
+    let b = line.segment(line.len - 1);
     let lo = [
-        start[0].min(far[0]) as f64,
-        start[1] as f64 + 0.5,
-        start[2].min(far[2]) as f64,
+        a[0].min(b[0]) as f64,
+        a[1].min(b[1]) as f64,
+        a[2].min(b[2]) as f64,
     ];
     let hi = [
-        start[0].max(far[0]) as f64 + 1.0,
-        start[1] as f64 + 1.5,
-        start[2].max(far[2]) as f64 + 1.0,
+        a[0].max(b[0]) as f64 + 1.0,
+        a[1].max(b[1]) as f64 + 2.0,
+        a[2].max(b[2]) as f64 + 1.0,
     ];
     let Some(entities) = level.entities_in(&*host, lo, hi) else {
         return false;
     };
-    let n = facing.normal();
     let mut any = false;
     for entity in entities {
         let Some(item) = host.item_entity(entity) else {
@@ -680,32 +1019,150 @@ fn take_landed(
         let (Some(at), Some(stack)) = (entity.position(&*host), item.stack(&*host)) else {
             continue;
         };
-        let c = point(start, facing, 0.0);
-        let along = ((at[0] - c[0]) * n[0] as f64 + (at[2] - c[2]) * n[2] as f64) as f32;
-        let pos = along.clamp(0.0, len as f32);
-        let across = if n[0] != 0 {
-            at[2] - (start[2] as f64 + 0.5)
-        } else {
-            at[0] - (start[0] as f64 + 0.5)
-        } as f32;
-        if items.iter().any(|t| (t.pos - pos).abs() < 1.0) {
+        if entity.velocity(&*host).is_some_and(|v| v[1] > 0.0) {
             continue;
         }
+        let block = [
+            at[0].floor() as i32,
+            at[1].floor() as i32,
+            at[2].floor() as i32,
+        ];
+        let below = [block[0], block[1] - 1, block[2]];
+        let Some(index) = (0..line.len)
+            .find(|i| line.segment(*i) == block)
+            .or_else(|| (0..line.len).find(|i| line.segment(*i) == below))
+        else {
+            continue;
+        };
+        let positive = chain_speed(line.facing, speed) > 0.0;
+        let pos = index as f32 + 0.5 + if positive { -1.0 } else { 1.0 } / 16.0;
+        if !can_insert_at(
+            items,
+            line,
+            positive,
+            index,
+            Dir::Up,
+            movement(line.facing, speed),
+        ) {
+            continue;
+        }
+        let n = line.facing.normal();
+        let centre = line.segment(index);
+        let across = if n[0] != 0 {
+            at[2] - (centre[2] as f64 + 0.5)
+        } else {
+            at[0] - (centre[0] as f64 + 0.5)
+        } as f32;
+        let _ = across;
         let seed = (at[0] * 31.0 + at[2] * 17.0) as i64;
-        items.push(Transported {
-            stack,
-            pos,
-            prev: pos,
-            side: across.clamp(-0.4, 0.4),
-            angle: seed.rem_euclid(360) as i32,
-            locked: false,
-            processing: 0,
-            processed_by: String::new(),
-        });
+        let mut t = Transported::new(stack, pos, seed.rem_euclid(360) as i32);
+        t.inserted_at = index;
+        items.push(t);
         let _ = entity.discard(host);
         any = true;
     }
     any
+}
+
+/// `BeltInventory.canInsertAtFromSide`: no item put in at that part from that side is still
+/// within a block of where it went in.
+pub fn can_insert_at(
+    items: &[Transported],
+    _line: &Line,
+    positive: bool,
+    segment: i32,
+    side: Dir,
+    movement: Dir,
+) -> bool {
+    if movement == side.opposite() {
+        return false;
+    }
+    let mut at = segment as f32;
+    if movement != side {
+        at += 0.5;
+    } else if !positive {
+        at += 1.0;
+    }
+    !items.iter().any(|t| {
+        t.inserted_at == segment
+            && t.inserted_from == side
+            && if positive {
+                t.pos <= at + 1.0
+            } else {
+                t.pos >= at - 1.0
+            }
+    })
+}
+
+/// `BeltBlockEntity.tryInsertingFromSide`: `stack`, moving `side`-wards, onto the belt part at
+/// `pos`; what is left. `prev` is where it was on the belt it came from (0 if none).
+pub fn insert_from_side(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    side: Dir,
+    stack: ItemStack,
+    prev: f32,
+    simulate: bool,
+) -> Option<ItemStack> {
+    let Some((line, index)) = line_of(&*host, level, pos) else {
+        return Some(stack);
+    };
+    if !line.slope.carries() {
+        return Some(stack);
+    }
+    let Some(entity) = host.block_entity(level, line.start) else {
+        return Some(stack);
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        return Some(stack);
+    };
+    let speed = crate::kinetics::world::get_f32(&data, crate::kinetics::world::SPEED);
+    let mut items = read_items(&*host, &data);
+    let moving = movement(line.facing, speed);
+    let v = chain_speed(line.facing, speed);
+    let positive = v > 0.0;
+    // `isOccupied`.
+    if speed == 0.0 || !can_insert_at(&items, &line, positive, index, side, moving) {
+        return Some(stack);
+    }
+    if simulate {
+        return None;
+    }
+    let angle = {
+        let p = line.segment(index);
+        ((p[0] * 31 + p[2] * 17 + items.len() as i32 * 7).rem_euclid(360)) as i32
+    };
+    let mut t = Transported::new(stack, index as f32 + 0.5 - v.signum() / 16.0, angle);
+    if side.axis() != Axis::Y {
+        if moving != side {
+            let mut off = if side.positive() { 0.675 } else { -0.675 };
+            if side.axis() == Axis::X {
+                off = -off;
+            }
+            t.side = off;
+        } else {
+            let behind = add(pos, moving.opposite(), 1);
+            let extra =
+                if prev != 0.0 && id_at(&*host, level, behind).as_deref() == Some("create:belt") {
+                    0.26
+                } else {
+                    0.0
+                };
+            t.pos = if v > 0.0 {
+                index as f32 - extra
+            } else {
+                index as f32 + 1.0 + extra
+            };
+        }
+    }
+    t.prev = t.pos;
+    t.inserted_at = index;
+    t.inserted_from = side;
+    items.push(t);
+    data.insert(INVENTORY.into(), items_tag(&*host, &items));
+    let _ = entity.merge_data(host, data);
+    None
 }
 
 /// The press over the belt part `segment` presses the item held under it
@@ -794,15 +1251,16 @@ mod tests {
 
     #[test]
     fn a_belt_runs_across_its_shafts() {
-        let parts = plan([0, 64, 0], Axis::X, [0, 64, 3], Axis::X).unwrap();
-        let kinds: Vec<_> = parts.iter().map(|(_, f, p)| (*f, *p)).collect();
+        let (facing, parts) = plan([0, 64, 0], Axis::X, [0, 64, 3], Axis::X).unwrap();
+        assert_eq!(facing, Dir::South);
+        let kinds: Vec<_> = parts.iter().map(|(_, s, p)| (*s, *p)).collect();
         assert_eq!(
             kinds,
             vec![
-                (Dir::South, "start"),
-                (Dir::South, "middle"),
-                (Dir::South, "middle"),
-                (Dir::South, "end")
+                (Slope::Horizontal, "start"),
+                (Slope::Horizontal, "middle"),
+                (Slope::Horizontal, "middle"),
+                (Slope::Horizontal, "end")
             ]
         );
         assert!(
@@ -811,12 +1269,48 @@ mod tests {
         );
         assert!(
             plan([0, 64, 0], Axis::X, [0, 65, 3], Axis::X).is_none(),
-            "another height"
+            "neither level nor diagonal"
         );
         assert!(
             plan([0, 64, 0], Axis::Z, [0, 64, 30], Axis::Z).is_none(),
             "the wrong axis"
         );
+    }
+
+    #[test]
+    fn diagonal_and_vertical_belts_follow_create() {
+        let (facing, parts) = plan([0, 64, 0], Axis::Z, [3, 61, 0], Axis::Z).unwrap();
+        assert_eq!(facing, Dir::East);
+        assert_eq!(parts[1].0, [1, 63, 0]);
+        assert!(parts.iter().all(|p| p.1 == Slope::Downward));
+        // Straight up on an x shaft: facing south (positive), stepping up.
+        let (facing, parts) = plan([0, 64, 0], Axis::X, [0, 67, 0], Axis::X).unwrap();
+        assert_eq!(facing, Dir::South);
+        assert_eq!(parts.len(), 4);
+        assert_eq!(step(facing, Slope::Vertical), [0, 1, 0]);
+        // Downward: facing north.
+        let (facing, _) = plan([0, 64, 0], Axis::X, [0, 61, 0], Axis::X).unwrap();
+        assert_eq!(facing, Dir::North);
+        // Vertical shafts make a sideways belt.
+        let (_, parts) = plan([0, 64, 0], Axis::Y, [3, 64, 0], Axis::Y).unwrap();
+        assert!(parts.iter().all(|p| p.1 == Slope::Sideways));
+    }
+
+    #[test]
+    fn positions_on_a_slope_stay_level_past_the_ends() {
+        let line = Line {
+            start: [0, 0, 0],
+            facing: Dir::East,
+            slope: Slope::Upward,
+            len: 4,
+        };
+        assert_eq!(line.segment(-1), [-1, 0, 0]);
+        assert_eq!(line.segment(2), [2, 2, 0]);
+        assert_eq!(line.segment(4), [4, 3, 0]);
+        // `getVectorForOffset`: flat for the first half block, then up one per block.
+        assert_eq!(line.point(0.25)[1], 0.5);
+        assert_eq!(line.point(2.5)[1], 2.5);
+        assert_eq!(line.point(4.0)[1], 3.5);
     }
 
     #[test]

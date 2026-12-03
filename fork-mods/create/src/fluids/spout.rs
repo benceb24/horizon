@@ -145,8 +145,46 @@ pub fn tick(
         ticks -= 1;
     }
     let below = [pos[0], pos[1] - 2, pos[2]];
-    let depot = level.block(&*host, below).map(|b| b.id(&*host)).as_deref() == Some("create:depot");
+    let below_id = level.block(&*host, below).map(|b| b.id(&*host));
+    let depot = below_id.as_deref() == Some("create:depot");
     let mut changed = false;
+    // On a belt: the stack the belt holds still under the spout.
+    if below_id.as_deref() == Some("create:belt")
+        && (ticks == -1 || ticks == 5)
+        && let Some(fluid) = tank(&*host, nbt)
+        && let Some(held) = crate::logistics::belt::held_stack(&*host, level, below)
+        && can_be_filled(&*host, book, &held)
+    {
+        let seed =
+            level.game_time(&*host).unwrap_or(0) as u64 ^ ((pos[0] as u64) << 20) ^ pos[2] as u64;
+        if let Some((need, out)) = filling(&*host, book, &held, &fluid, &mut Rng::new(seed))
+            && need <= fluid.amount
+        {
+            if ticks == -1 {
+                ticks = FILLING_TIME;
+            } else {
+                let rest = held.count() - 1;
+                let left_stack = (rest > 0).then(|| {
+                    let mut l = held.clone();
+                    let _ = l.set_count(rest);
+                    l
+                });
+                crate::logistics::belt::convert_held(
+                    host,
+                    level,
+                    below,
+                    left_stack,
+                    out.into_iter().collect(),
+                );
+                let left = fluid.amount - need;
+                nbt.insert(
+                    FLUIDS.into(),
+                    tanks::tag(&*host, &[(left > 0).then(|| fluid.with_amount(left))]),
+                );
+                changed = true;
+            }
+        }
+    }
     if depot
         && (ticks == -1 || ticks == 5)
         && let Some(fluid) = tank(&*host, nbt)

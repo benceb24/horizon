@@ -35,6 +35,8 @@ pub use generated::DECLARED;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Generic(Placement),
+    /// `BeltTunnelBlock.getTunnelState`: along the belt below, open towards outputs beside it.
+    Tunnel,
     /// `RotatedPillarKineticBlock`: line up with a neighbour's shaft.
     Pillar,
     /// `GearboxBlock`: always axis Y.
@@ -99,6 +101,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         // `ChuteBlock`: straight down (diagonal chutes aren't ported).
         "chute" => Rule::Down,
         "andesite_funnel" | "brass_funnel" => Rule::Funnel,
+        "andesite_tunnel" | "brass_tunnel" => Rule::Tunnel,
         "mechanical_press" => Rule::HorizontalKinetic,
         "item_vault" => Rule::Vault,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
@@ -262,6 +265,42 @@ pub fn place(
         }
         Rule::Gearbox => set.push(("axis", "y")),
         Rule::Down => set.push(("facing", "down")),
+        Rule::Tunnel => {
+            let below = [pos[0], pos[1] - 1, pos[2]];
+            let belt_facing = level.block_state(below).and_then(|st| {
+                (level.state_block(st)? == "create:belt")
+                    .then(|| level.state_property(st, "facing").and_then(Dir::parse))
+                    .flatten()
+            });
+            let axis = belt_facing.map_or(crate::kinetics::geometry::Axis::Z, |f| f.axis());
+            let left = if axis == crate::kinetics::geometry::Axis::X {
+                Dir::South
+            } else {
+                Dir::West
+            };
+            let output = |side: Dir| {
+                let p = add(below, side.normal());
+                let Some(st) = level.block_state(p) else {
+                    return false;
+                };
+                match level.state_block(st) {
+                    Some("create:belt") => level
+                        .state_property(st, "facing")
+                        .and_then(Dir::parse)
+                        .is_some_and(|f| f.axis() == side.axis()),
+                    Some("create:depot" | "create:item_drain") => true,
+                    _ => false,
+                }
+            };
+            let shape = match (output(left), output(left.opposite())) {
+                (true, true) => "cross",
+                (true, false) => "t_left",
+                (false, true) => "t_right",
+                _ => "straight",
+            };
+            set.push(("axis", axis.name()));
+            set.push(("shape", shape));
+        }
         Rule::Vault => {
             let against = add(pos, face.opposite().normal());
             let neighbour = level
@@ -275,7 +314,15 @@ pub fn place(
             set.push(("axis", axis));
         }
         Rule::Funnel => {
-            set.push(("facing", looking.opposite().name()));
+            let facing = looking.opposite();
+            // `FunnelItem.getPlacementState`: facing sideways over a belt that carries items
+            // or a depot, it becomes the belt funnel.
+            if facing.axis() != crate::kinetics::geometry::Axis::Y
+                && let Some(state) = belt_funnel(level, event.state, pos, facing, !sneaking)
+            {
+                return Some(Some(state));
+            }
+            set.push(("facing", facing.name()));
             set.push(("extracting", if sneaking { "false" } else { "true" }));
         }
         Rule::BlazeBurner => {
@@ -324,6 +371,44 @@ pub fn place(
         Rule::Generic(Placement::None) => return None,
     }
     with_properties(level, event.state, &set).map(Some)
+}
+
+/// The belt funnel a funnel placed at `pos` facing `facing` becomes, if the block below holds it.
+fn belt_funnel(
+    level: &dyn LevelHost,
+    state: BlockState,
+    pos: [i32; 3],
+    facing: Dir,
+    extracting: bool,
+) -> Option<BlockState> {
+    let full = level.state_string(state)?;
+    let name = full.split('[').next()?;
+    let belt_name = match name {
+        "create:andesite_funnel" => "create:andesite_belt_funnel",
+        "create:brass_funnel" => "create:brass_belt_funnel",
+        _ => return None,
+    };
+    let below = [pos[0], pos[1] - 1, pos[2]];
+    let below_state = level.block_state(below)?;
+    let below_name = level.state_block(below_state)?;
+    let below_facing = match below_name {
+        "create:belt" => {
+            let slope = level
+                .state_property(below_state, "slope")
+                .unwrap_or("horizontal");
+            if !crate::logistics::belt::Slope::parse(slope).carries() {
+                return None;
+            }
+            Some(Dir::parse(level.state_property(below_state, "facing")?)?)
+        }
+        "create:depot" => None,
+        _ => return None,
+    };
+    let shape = crate::logistics::funnel::belt_funnel_shape(below_facing, facing, extracting);
+    level.block_state_id(&format!(
+        "{belt_name}[facing={},powered=false,shape={shape},waterlogged=false]",
+        facing.name()
+    ))
 }
 
 /// `BlockState.canBeReplaced` for the blocks a large wheel's 3x3 may take.

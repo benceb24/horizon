@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 28] = [
+const PARTS: [(&str, &str, Dir); 32] = [
     ("pump_cog", "create:block/mechanical_pump/cog", Dir::Up),
     (
         "blaze_inert",
@@ -115,6 +115,22 @@ const PARTS: [(&str, &str, Dir); 28] = [
         Dir::South,
     ),
     ("belt_pulley", "create:block/belt_pulley", Dir::Up),
+    ("bearing_top", "create:block/bearing/top", Dir::Up),
+    (
+        "belt_diagonal_start",
+        "create:block/belt/diagonal_start",
+        Dir::South,
+    ),
+    (
+        "belt_diagonal_middle",
+        "create:block/belt/diagonal_middle",
+        Dir::South,
+    ),
+    (
+        "belt_diagonal_end",
+        "create:block/belt/diagonal_end",
+        Dir::South,
+    ),
     (
         "water_wheel",
         "create:block/water_wheel/wheel_spruce",
@@ -509,24 +525,68 @@ pub fn draw(
             }
         }
         Look::Belt => {
+            use crate::logistics::belt::{Line, Slope};
             let facing = prop("facing")
                 .and_then(|f| Dir::parse(&f))
                 .unwrap_or(Dir::North);
+            let slope = Slope::parse(&prop("slope").unwrap_or_default());
             let part = prop("part").unwrap_or_default();
-            let model = match part.as_str() {
-                "start" => "belt_start",
-                "end" => "belt_end",
-                _ => "belt_middle",
+            let diagonal = slope.diagonal();
+            let (mut start, mut end) = (part == "start", part == "end");
+            // `BeltRenderer`: drawn facing south, then turned to the belt's facing and slope.
+            if slope == Slope::Downward || slope == Slope::Vertical && facing.positive() {
+                std::mem::swap(&mut start, &mut end);
+            }
+            let horizontal_angle = match facing {
+                Dir::South => 0.0,
+                Dir::North => 180.0,
+                Dir::West => -90.0,
+                Dir::East => 90.0,
+                _ => 0.0,
             };
-            // `BeltRenderer`: the top and the bottom of the belt, facing its facing.
-            for m in [model.to_owned(), format!("{model}_bottom")] {
-                if let Some(m) = models.get(&m, facing) {
+            let c = [0.5f32; 3];
+            draw.push();
+            draw.rotate_about(
+                [0.0, 1.0, 0.0],
+                horizontal_angle
+                    + if slope == Slope::Upward { 180.0 } else { 0.0 }
+                    + if slope == Slope::Sideways { 270.0 } else { 0.0 },
+                c,
+            );
+            if slope == Slope::Sideways {
+                draw.rotate_about([0.0, 0.0, 1.0], 90.0, c);
+            }
+            if slope == Slope::Vertical {
+                draw.rotate_about([1.0, 0.0, 0.0], 90.0, c);
+            }
+            let base = if start {
+                "start"
+            } else if end {
+                "end"
+            } else {
+                "middle"
+            };
+            let names: Vec<String> = if diagonal {
+                vec![format!("belt_diagonal_{base}")]
+            } else {
+                vec![format!("belt_{base}"), format!("belt_{base}_bottom")]
+            };
+            for m in names {
+                if let Some(m) = models.get(&m, Dir::South) {
                     let _ = draw.terrain_model(m, TerrainModelOptions::default());
                 }
             }
+            draw.pop();
             // The pulley (`BELT_PULLEY`) at either end, turning with the network.
             if part != "middle"
-                && let Some(pulley) = models.get("belt_pulley", Dir::of(axis, true))
+                && let Some(pulley) = models.get(
+                    "belt_pulley",
+                    if slope == Slope::Sideways {
+                        Dir::Up
+                    } else {
+                        Dir::of(axis, true)
+                    },
+                )
             {
                 spin_kinetic(draw);
                 let _ = draw.terrain_model(pulley, TerrainModelOptions::default());
@@ -534,11 +594,29 @@ pub fn draw(
             }
             // `BeltRenderer.renderItems`: the start part draws what lies on the whole belt,
             // between each item's last two positions, every frame while it holds any.
-            if part == "start" {
+            if part == "start" && slope.carries() {
                 let items = crate::logistics::belt::drawn(host, nbt);
                 if !items.is_empty() {
+                    let line = Line {
+                        start: [0, 0, 0],
+                        facing,
+                        slope,
+                        len: crate::logistics::belt::MAX_LENGTH + 1,
+                    };
                     let n = facing.normal();
                     let partial = draw.partial();
+                    // Items on a slope lie along it (`renderItems`: 45 degrees about the axis
+                    // across the belt).
+                    let tilt = match slope {
+                        Slope::Upward => 45.0,
+                        Slope::Downward => -45.0,
+                        _ => 0.0,
+                    };
+                    let across_axis = if n[0] != 0 {
+                        [0.0, 0.0, -n[0] as f32]
+                    } else {
+                        [n[2] as f32, 0.0, 0.0]
+                    };
                     for t in &items {
                         let along = t.prev + (t.pos - t.prev) * partial;
                         let across = if n[0] != 0 {
@@ -546,12 +624,16 @@ pub fn draw(
                         } else {
                             [t.side, 0.0, 0.0]
                         };
+                        let p = line.point(along);
                         draw.push();
                         draw.translate([
-                            0.5 + n[0] as f32 * (along - 0.5) + across[0],
-                            15.0 / 16.0,
-                            0.5 + n[2] as f32 * (along - 0.5) + across[2],
+                            p[0] as f32 + across[0],
+                            p[1] as f32 - 0.5 + 15.0 / 16.0,
+                            p[2] as f32 + across[2],
                         ]);
+                        if tilt != 0.0 {
+                            draw.rotate_about(across_axis, tilt, [0.0, 0.0, 0.0]);
+                        }
                         let block_item = is_block_item(host, &t.stack);
                         lying_item(
                             draw,
@@ -565,6 +647,116 @@ pub fn draw(
                     }
                     return;
                 }
+            }
+        }
+        Look::Bearing => {
+            // `BearingRenderer`: the shaft behind turns with the network, the top by the
+            // bearing's angle about its facing.
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            if let Some(model) = models.get("shaft_half", facing.opposite()) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+            if let Some(model) = models.get("bearing_top", facing) {
+                let running =
+                    crate::kinetics::world::get_bool(nbt, crate::contraptions::bearing::RUNNING);
+                let angle = get_f32(nbt, crate::contraptions::bearing::ANGLE);
+                let rpm = if !running {
+                    0.0
+                } else if desc.generator == crate::kinetics::kinds::Generator::Windmill {
+                    crate::contraptions::bearing::windmill_speed(crate::kinetics::world::get_i32(
+                        nbt,
+                        crate::contraptions::bearing::SAILS,
+                    )) * speed.signum()
+                } else {
+                    speed
+                };
+                let a = facing.axis().unit();
+                draw.spin(a, pivot, degrees_per_tick(rpm), angle);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
+        Look::Piston => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            // While it moves, its poles and head (taken out of the level) are drawn here,
+            // between the last two offsets the server sent.
+            use crate::contraptions::piston;
+            if crate::kinetics::world::get_bool(nbt, piston::RUNNING) {
+                let facing = prop("facing")
+                    .and_then(|f| Dir::parse(&f))
+                    .unwrap_or(Dir::Up);
+                let len = crate::kinetics::world::get_i32(nbt, piston::LENGTH);
+                let m = piston::movement_speed(speed, facing);
+                let o = (get_f32(nbt, piston::OFFSET) + m * draw.partial())
+                    .max(0.0)
+                    .min(len as f32);
+                let head = host.block_state_id(&format!(
+                    "create:mechanical_piston_head[facing={}]",
+                    facing.name()
+                ));
+                let pole = host.block_state_id(&format!(
+                    "create:piston_extension_pole[facing={}]",
+                    facing.name()
+                ));
+                let n = facing.normal();
+                for k in 0..=len {
+                    let at = o - k as f32;
+                    if at <= -(len as f32) - 0.01 || (k > 0 && at.abs() < 0.99 && at > -0.99) {
+                        continue;
+                    }
+                    let state = if k == 0 { head } else { pole };
+                    let Some(state) = state else { continue };
+                    draw.push();
+                    draw.translate([n[0] as f32 * at, n[1] as f32 * at, n[2] as f32 * at]);
+                    draw.block(state.block(), &[("facing", facing.name())]);
+                    draw.pop();
+                }
+                return;
+            }
+        }
+        Look::Pulley => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            // `PulleyRenderer`: while it runs, the rope (taken out of the level) down to the
+            // magnet, between the last two offsets the server sent.
+            use crate::contraptions::pulley;
+            if crate::kinetics::world::get_bool(nbt, pulley::RUNNING) {
+                let o = (get_f32(nbt, pulley::OFFSET)
+                    + pulley::movement_speed(speed) * draw.partial())
+                .max(0.0);
+                let rope = host.block_state_id("create:rope");
+                let magnet = host.block_state_id("create:pulley_magnet");
+                let whole = o.floor() as i32;
+                for k in 1..=whole {
+                    if let Some(r) = rope {
+                        draw.push();
+                        draw.translate([0.0, -(k as f32) + (o - whole as f32).min(0.0), 0.0]);
+                        draw.block(r.block(), &[]);
+                        draw.pop();
+                    }
+                }
+                if let Some(m) = magnet
+                    && o > 0.0
+                {
+                    draw.push();
+                    draw.translate([0.0, -o, 0.0]);
+                    draw.block(m.block(), &[]);
+                    draw.pop();
+                }
+                return;
             }
         }
         Look::None => {}
