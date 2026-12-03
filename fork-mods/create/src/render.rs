@@ -27,7 +27,8 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 27] = [
+const PARTS: [(&str, &str, Dir); 28] = [
+    ("pump_cog", "create:block/mechanical_pump/cog", Dir::Up),
     (
         "blaze_inert",
         "create:block/blaze_burner/blaze/inert",
@@ -482,6 +483,16 @@ pub fn draw(
                 return;
             }
         }
+        Look::Pump => {
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            if let Some(model) = models.get("pump_cog", facing) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
         Look::Fan => {
             let facing = prop("facing")
                 .and_then(|f| Dir::parse(&f))
@@ -746,6 +757,78 @@ pub fn draw_depot(
     }
     draw.pop();
     draw.keep();
+}
+
+/// `FluidTankRenderer`: the controller draws its structure's fluid, a puddle at least, inside
+/// the hull, as high as it is full.
+pub fn draw_tank(
+    host: &dyn mod_api::ClientHost,
+    pos: [i32; 3],
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let part = crate::fluids::tank::read_part(host, pos, nbt);
+    draw.keep();
+    if !part.is_controller() {
+        return;
+    }
+    let Some(fluid) = part.fluid.clone() else {
+        return;
+    };
+    let hull = 1.0 / 16.0 + 1.0 / 128.0;
+    let puddle = 1.0 / 16.0;
+    let total = part.height as f32 - 2.0 * hull - puddle;
+    let level = crate::fluids::tank::fill_state(&part);
+    if level < 1.0 / (512.0 * total) {
+        return;
+    }
+    let filled = (level * total).clamp(0.0, total);
+    let w = part.width as f32;
+    let bounds = [hull, hull, hull, w - hull, hull + puddle + filled, w - hull];
+    let _ = draw.fluid_box(&fluid, bounds, mod_api::FluidBoxOptions::new(true, 0.0));
+}
+
+/// `SpoutRenderer`'s fluid: the tank inside the spout's body.
+pub fn draw_spout(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    draw.keep();
+    let Some(fluid) = crate::fluids::spout::tank(host, nbt) else {
+        return;
+    };
+    let level = fluid.amount as f32 / crate::fluids::spout::CAPACITY as f32;
+    let (lo, hi) = (2.5 / 16.0, 13.5 / 16.0);
+    let bounds = [lo, 3.0 / 16.0, lo, hi, 3.0 / 16.0 + level * 11.0 / 16.0, hi];
+    let _ = draw.fluid_box(&fluid, bounds, mod_api::FluidBoxOptions::new(true, 0.0));
+}
+
+/// `ItemDrainRenderer`: the fluid's surface in the basin of the drain, and the item crossing it.
+pub fn draw_drain(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    draw.keep();
+    if let Some(fluid) = crate::fluids::tanks::read_from(host, nbt, crate::fluids::drain::FLUIDS, 1)
+        .pop()
+        .flatten()
+    {
+        let level = fluid.amount as f32 / crate::fluids::drain::CAPACITY as f32;
+        let (lo, hi) = (2.0 / 16.0, 14.0 / 16.0);
+        let bounds = [lo, 2.0 / 16.0, lo, hi, 2.0 / 16.0 + level * 10.0 / 16.0, hi];
+        let _ = draw.fluid_box(&fluid, bounds, mod_api::FluidBoxOptions::new(false, 0.0));
+    }
+    if let Some((stack, position, side)) = crate::fluids::drain::shown(host, nbt) {
+        let [dx, _, dz] = crate::fluids::dir_vec(side);
+        let t = position - 0.5;
+        draw.push();
+        draw.translate([0.5 + dx as f32 * t, 13.0 / 16.0, 0.5 + dz as f32 * t]);
+        let block_item = is_block_item(host, &stack);
+        lying_item(draw, &stack, block_item, 0.0, &mut JavaRandom::new(0), 0);
+        draw.pop();
+    }
 }
 
 #[cfg(test)]

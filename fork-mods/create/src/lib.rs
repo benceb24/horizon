@@ -15,6 +15,7 @@ use mod_api::{
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
+pub mod fluids;
 pub mod kinetics;
 pub mod logistics;
 pub mod placement;
@@ -26,6 +27,9 @@ pub mod wrench;
 use kinetics::kinds::{Generator, KINETIC_BLOCKS};
 use kinetics::world::{self as kw, Kinetics};
 
+/// A valve handle's ticks before it can be used again (`ValveHandleBlockEntity.cooldown`).
+const VALVE_COOLDOWN: &str = "Cooldown";
+
 /// Players' first belt connector clicks.
 static BELT_CLICKS: std::sync::LazyLock<logistics::belt::Pending> =
     std::sync::LazyLock::new(Default::default);
@@ -34,6 +38,7 @@ static BELT_CLICKS: std::sync::LazyLock<logistics::belt::Pending> =
 #[derive(Default)]
 pub struct Mod {
     kinetics: Arc<Kinetics>,
+    fluids: Arc<fluids::transport::Fluids>,
     models: Arc<render::Models>,
     book: Arc<processing::recipes::Book>,
 }
@@ -46,11 +51,269 @@ struct CreateBlock {
     kinetics: Option<Arc<Kinetics>>,
     /// The network's state, also for blocks outside it (the large wheel's structure).
     wheels: Arc<Kinetics>,
+    fluids: Arc<fluids::transport::Fluids>,
+}
+
+/// Blocks a fluid pipe connects to or carries through: a change there is looked at by the pipes.
+fn fluid_block(path: &str) -> bool {
+    matches!(
+        path,
+        "fluid_pipe"
+            | "encased_fluid_pipe"
+            | "glass_fluid_pipe"
+            | "smart_fluid_pipe"
+            | "fluid_valve"
+            | "mechanical_pump"
+            | "fluid_tank"
+            | "creative_fluid_tank"
+            | "spout"
+            | "item_drain"
+            | "basin"
+            | "hose_pulley"
+    )
+}
+
+/// A fluid pipe's block entity: its state is the transport's, kept in its data for saves.
+struct PipeEntity {
+    fluids: Arc<fluids::transport::Fluids>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for PipeEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PipeEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if !self.fluids.sync(
+            level.dimension_id(),
+            time,
+            event.pos,
+            &*host,
+            &mut event.entity.nbt,
+        ) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+/// A fluid tank's (or creative tank's) block entity.
+struct TankEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for TankEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for TankEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !fluids::tank::tick(host, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn pre_remove_side_effects(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
+    ) {
+        let _ = level;
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        // No host here to read fluids by name: the parts only need where the structure is.
+        let nbt = &event.entity.nbt;
+        let part = fluids::tank::Part {
+            pos,
+            controller: fluids::get_pos(nbt, fluids::tank::CONTROLLER).unwrap_or(pos),
+            width: fluids::get_int(nbt, fluids::tank::WIDTH).max(1),
+            height: fluids::get_int(nbt, fluids::tank::HEIGHT).max(1),
+            window: nbt.get(&fluids::tank::WINDOW.into()).is_none()
+                || kw::get_bool(nbt, fluids::tank::WINDOW),
+            fluid: None,
+            creative: level.state_block(event.state) == Some("create:creative_fluid_tank"),
+        };
+        let stash = (part, nbt.get(&fluids::tank::FLUIDS.into()).cloned());
+        REMOVED_TANK_DATA.lock().unwrap().push(stash);
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [
+            fluids::tank::CONTROLLER,
+            fluids::tank::WIDTH,
+            fluids::tank::HEIGHT,
+            fluids::tank::FLUIDS,
+            fluids::tank::WINDOW,
+        ] {
+            if let Some(v) = event.entity.nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
+        Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_tank(host, event.pos, &event.entity.nbt, &mut *event.draw);
+    }
+}
+
+/// Multiblock parts removed: dimension, block path, position.
+static REMOVED_AT: std::sync::Mutex<Vec<(String, &'static str, [i32; 3])>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Removed tanks' data, with their fluid as saved.
+static REMOVED_TANK_DATA: std::sync::Mutex<Vec<(fluids::tank::Part, Option<mod_api::Tag>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// An item vault's block entity.
+struct VaultEntity;
+
+/// Vault parts removed this tick, as their data was just before.
+static REMOVED_VAULTS: std::sync::Mutex<Vec<logistics::vault::Part>> =
+    std::sync::Mutex::new(Vec::new());
+
+#[mod_api::horizon_part]
+impl BlockPart for VaultEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for VaultEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !logistics::vault::tick(&mut event.entity.nbt, level, event.pos) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn pre_remove_side_effects(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
+    ) {
+        let along_z = level.state_property(event.state, "axis") == Some("z");
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        REMOVED_VAULTS
+            .lock()
+            .unwrap()
+            .push(logistics::vault::removed_part(
+                pos,
+                &event.entity.nbt,
+                along_z,
+            ));
+    }
+}
+
+/// The spout's block entity.
+struct SpoutEntity {
+    book: Arc<processing::recipes::Book>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for SpoutEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for SpoutEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !fluids::spout::tick(host, &self.book, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [fluids::spout::FLUIDS, fluids::spout::PROCESSING] {
+            if let Some(v) = event.entity.nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
+        Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_spout(host, &event.entity.nbt, &mut *event.draw);
+    }
+}
+
+/// The item drain's block entity.
+struct DrainEntity {
+    book: Arc<processing::recipes::Book>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for DrainEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for DrainEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !fluids::drain::tick(host, &self.book, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [
+            fluids::drain::FLUIDS,
+            fluids::drain::HELD,
+            fluids::drain::POSITION,
+            fluids::drain::SIDE,
+        ] {
+            if let Some(v) = event.entity.nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
+        Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_drain(host, &event.entity.nbt, &mut *event.draw);
+    }
 }
 
 /// The kinetic block entity: ticking generators and machines, what clients receive, the drawing.
 struct KineticEntity {
     kinetics: Arc<Kinetics>,
+    fluids: Arc<fluids::transport::Fluids>,
     models: Arc<render::Models>,
     book: Arc<processing::recipes::Book>,
     fans: Arc<processing::fan::Timers>,
@@ -187,6 +450,14 @@ impl BlockPart for CreateBlock {
                 event.new,
             );
         }
+        if fluid_block(self.path) {
+            let dim = event.dimension.key().id();
+            let pos = [event.pos.x, event.pos.y, event.pos.z];
+            self.fluids.changed(dim, pos);
+            for d in fluids::DIRECTIONS {
+                self.fluids.changed(dim, fluids::offset(pos, d));
+            }
+        }
         let Some(kinetics) = &self.kinetics else {
             return;
         };
@@ -194,6 +465,26 @@ impl BlockPart for CreateBlock {
             event.dimension.key().id(),
             [event.pos.x, event.pos.y, event.pos.z],
         );
+    }
+
+    /// `onRemove` of a multiblock part, for removals that skip block entity side effects
+    /// (`/setblock`): its structure splits once the level has ticked.
+    fn affect_neighbors_after_removal(
+        &self,
+        _level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::AffectNeighborsAfterRemovalEvent<'_>,
+    ) {
+        if matches!(
+            self.path,
+            "item_vault" | "fluid_tank" | "creative_fluid_tank"
+        ) && !event.moved
+        {
+            REMOVED_AT.lock().unwrap().push((
+                event.dimension.key().id().to_owned(),
+                self.path,
+                [event.pos.x, event.pos.y, event.pos.z],
+            ));
+        }
     }
 
     fn neighbor_changed(
@@ -210,6 +501,41 @@ impl BlockPart for CreateBlock {
                 [event.pos.x, event.pos.y, event.pos.z],
             );
         }
+        // `FluidPropagator.validateNeighbourChange`: not for other pipes, pumps or fluids.
+        if matches!(
+            self.path,
+            "fluid_pipe"
+                | "encased_fluid_pipe"
+                | "glass_fluid_pipe"
+                | "smart_fluid_pipe"
+                | "fluid_valve"
+        ) {
+            let changed = _level
+                .block_state_default(event.changed)
+                .and_then(|s| _level.state_block(s))
+                .unwrap_or("")
+                .to_owned();
+            let ignored = changed.starts_with("create:")
+                && fluid_block(changed.trim_start_matches("create:"))
+                && !matches!(
+                    changed.as_str(),
+                    "create:fluid_tank"
+                        | "create:creative_fluid_tank"
+                        | "create:spout"
+                        | "create:item_drain"
+                        | "create:basin"
+                )
+                || matches!(
+                    changed.as_str(),
+                    "minecraft:water" | "minecraft:lava" | "create:chocolate" | "create:honey"
+                );
+            if !ignored {
+                self.fluids.changed(
+                    event.dimension.key().id(),
+                    [event.pos.x, event.pos.y, event.pos.z],
+                );
+            }
+        }
     }
 
     fn use_item_on(
@@ -222,6 +548,24 @@ impl BlockPart for CreateBlock {
         }
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
+        }
+        if matches!(
+            self.path,
+            "fluid_tank" | "creative_fluid_tank" | "basin" | "spout" | "item_drain"
+        ) && let Some(level) = host.level(event.click.dimension.key().id())
+            && let Some(player) = host.player(event.click.player)
+            && mod_api::fluid_util::interact_with_fluid_handler(
+                host,
+                player,
+                event.click.hand,
+                level,
+                event.click.pos,
+                fluids::DIRECTIONS
+                    .into_iter()
+                    .find(|d| fluids::dir_vec(*d) == event.click.hit.face),
+            )
+        {
+            return Some(InteractionResult::Success);
         }
         match self.path {
             "depot" => processing::depot::on_use(host, event.click),
@@ -237,6 +581,17 @@ impl BlockPart for CreateBlock {
         host: &mut dyn ServerHost,
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
+        if self.path == "item_drain" {
+            let level = host.level(event.click.dimension.key().id())?;
+            let entity = host.block_entity(level, event.click.pos)?;
+            let mut data = entity.data(&*host)?;
+            let taken = fluids::drain::take_held(&*host, &mut data)?;
+            let _ = entity.merge_data(host, data);
+            if let Some(player) = host.player(event.click.player) {
+                let _ = player.give_stack(host, taken);
+            }
+            return Some(InteractionResult::Success);
+        }
         match self.path {
             "depot" => return processing::depot::on_use(host, event.click),
             "millstone" => return processing::millstone::on_use(host, event.click),
@@ -265,7 +620,20 @@ impl CreateBlock {
         let old = entity.data(&*host).unwrap_or_default();
         let backwards = wrench::sneaking(&*host, click.player_entity_id);
         let mut data = Compound::new();
-        data.insert(kw::IN_USE.into(), mod_api::Tag::Int(10));
+        let mut in_use = 10;
+        if self.path.ends_with("valve_handle") {
+            // `ValveHandleBlockEntity.activate`: not while driven, used or cooling down; it
+            // turns 45 degrees at 32 rpm (overshooting by 2 ticks), then cools down 4 ticks.
+            if kw::get_f32(&old, kw::THEORETICAL) != 0.0 && kw::get_i32(&old, kw::IN_USE) == 0
+                || kw::get_i32(&old, kw::IN_USE) > 0
+                || kw::get_i32(&old, VALVE_COOLDOWN) > 0
+            {
+                return Some(InteractionResult::Pass);
+            }
+            in_use = (45.0f32 / (32.0 * 0.3)).ceil() as i32 + 2;
+            data.insert(VALVE_COOLDOWN.into(), mod_api::Tag::Int(4));
+        }
+        data.insert(kw::IN_USE.into(), mod_api::Tag::Int(in_use));
         data.insert(kw::BACKWARDS.into(), kw::bool_tag(backwards));
         let _ = entity.merge_data(host, data);
         // `turn`: a crank that starts turning (or turns another way) changes its network.
@@ -307,6 +675,7 @@ impl BlockEntityPart for KineticEntity {
                 | "encased_fan"
                 | "belt"
                 | "crushing_wheel"
+                | "mechanical_pump"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -325,6 +694,19 @@ impl BlockEntityPart for KineticEntity {
             return;
         };
         match desc.look {
+            kinetics::kinds::Look::Pump => {
+                let time = level.game_time(&*host).unwrap_or(0);
+                if !self.fluids.sync(
+                    level.dimension_id(),
+                    time,
+                    pos,
+                    &*host,
+                    &mut event.entity.nbt,
+                ) {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
             kinetics::kinds::Look::Press => {
                 let out =
                     processing::press::tick(host, &self.book, level, pos, &mut event.entity.nbt);
@@ -408,6 +790,14 @@ impl BlockEntityPart for KineticEntity {
         match desc.generator {
             Generator::Crank { .. } => {
                 let in_use = kw::get_i32(&event.entity.nbt, kw::IN_USE);
+                let cooldown = kw::get_i32(&event.entity.nbt, VALVE_COOLDOWN);
+                if in_use == 0 && cooldown > 0 {
+                    event
+                        .entity
+                        .nbt
+                        .insert(VALVE_COOLDOWN.into(), mod_api::Tag::Int(cooldown - 1));
+                    return;
+                }
                 if in_use == 0 {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
@@ -638,6 +1028,7 @@ impl Hooks for Mod {
             &kind,
             KineticEntity {
                 kinetics: Arc::clone(&self.kinetics),
+                fluids: Arc::clone(&self.fluids),
                 models: Arc::clone(&self.models),
                 book: Arc::clone(&self.book),
                 fans: Arc::default(),
@@ -717,6 +1108,107 @@ impl Hooks for Mod {
             attached.is_ok(),
             "the funnel part attaches once: {attached:?}"
         );
+        let pipes = registrar
+            .block_entity_type("fluid_pipe")
+            .blocks(&[
+                "fluid_pipe",
+                "encased_fluid_pipe",
+                "glass_fluid_pipe",
+                "smart_fluid_pipe",
+                "fluid_valve",
+            ])
+            .build();
+        let attached = registrar.block_entity_part(
+            &pipes,
+            PipeEntity {
+                fluids: Arc::clone(&self.fluids),
+            },
+        );
+        debug_assert!(
+            attached.is_ok(),
+            "the pipe part attaches once: {attached:?}"
+        );
+        let tanks = registrar
+            .block_entity_type("fluid_tank")
+            .blocks(&["fluid_tank", "creative_fluid_tank"])
+            .build();
+        let attached = registrar.block_entity_part(&tanks, TankEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the tank part attaches once: {attached:?}"
+        );
+        let spouts = registrar
+            .block_entity_type("spout")
+            .blocks(&["spout"])
+            .build();
+        let attached = registrar.block_entity_part(
+            &spouts,
+            SpoutEntity {
+                book: Arc::clone(&self.book),
+            },
+        );
+        debug_assert!(
+            attached.is_ok(),
+            "the spout part attaches once: {attached:?}"
+        );
+        let drains = registrar
+            .block_entity_type("item_drain")
+            .blocks(&["item_drain"])
+            .build();
+        let attached = registrar.block_entity_part(
+            &drains,
+            DrainEntity {
+                book: Arc::clone(&self.book),
+            },
+        );
+        debug_assert!(
+            attached.is_ok(),
+            "the drain part attaches once: {attached:?}"
+        );
+        for name in ["create:fluid_tank", "create:creative_fluid_tank"] {
+            let key = registrar.block_key(name);
+            registrar.block_capability(&mod_api::FLUIDS, &key, |host, at, _, _| {
+                let h = fluids::tank::handler(&*host, at.level, at.pos)?;
+                Some(Box::new(h) as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
+            });
+        }
+        let spout = registrar.block_key("create:spout");
+        registrar.block_capability(&mod_api::FLUIDS, &spout, |_, at, _, _| {
+            let h = fluids::spout::handler(at.level, at.pos, at.side)?;
+            Some(Box::new(h) as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
+        });
+        let drain = registrar.block_key("create:item_drain");
+        registrar.block_capability(&mod_api::FLUIDS, &drain, |_, at, _, _| {
+            Some(Box::new(fluids::drain::handler(at.level, at.pos))
+                as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
+        });
+        let basin_fluids = registrar.block_key("create:basin");
+        registrar.block_capability(&mod_api::FLUIDS, &basin_fluids, |_, at, _, _| {
+            Some(Box::new(processing::basin::fluid_handler(at.level, at.pos))
+                as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
+        });
+        let vaults = registrar
+            .block_entity_type("item_vault")
+            .blocks(&["item_vault"])
+            .build();
+        let attached = registrar.block_entity_part(&vaults, VaultEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the vault part attaches once: {attached:?}"
+        );
+        let vault = registrar.block_key("create:item_vault");
+        registrar.block_container(&vault, logistics::vault::container());
+        registrar.block_capability_before_game(&mod_api::ITEMS, &vault, |host, at, _, _| {
+            let parts = logistics::vault::parts(&*host, at.level, at.pos);
+            if parts.is_empty() {
+                return None;
+            }
+            Some(Box::new(logistics::vault::VaultItems {
+                level: at.level,
+                parts,
+            })
+                as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
+        });
         let chute = registrar.block_key("create:chute");
         registrar.block_container(&chute, logistics::chute::container());
         let millstone = registrar.block_key("create:millstone");
@@ -730,6 +1222,23 @@ impl Hooks for Mod {
         paths.push("chute");
         paths.push("andesite_funnel");
         paths.push("brass_funnel");
+        for p in [
+            "fluid_pipe",
+            "encased_fluid_pipe",
+            "glass_fluid_pipe",
+            "smart_fluid_pipe",
+            "fluid_valve",
+            "fluid_tank",
+            "creative_fluid_tank",
+            "spout",
+            "item_drain",
+            "hose_pulley",
+            "item_vault",
+        ] {
+            if !paths.contains(&p) {
+                paths.push(p);
+            }
+        }
         for (path, _) in placement::DECLARED {
             if !paths.contains(path) {
                 paths.push(path);
@@ -745,6 +1254,7 @@ impl Hooks for Mod {
                     placement: placement::declared(path),
                     kinetics: kinetic.then(|| Arc::clone(&self.kinetics)),
                     wheels: Arc::clone(&self.kinetics),
+                    fluids: Arc::clone(&self.fluids),
                 },
             );
         }
@@ -756,6 +1266,112 @@ impl Hooks for Mod {
             return;
         }
         self.kinetics.tick(host, event.level);
+        let level = event.level;
+        // Parts removed where this level no longer has one: their structures split.
+        let gone = |host: &dyn Host, pos: [i32; 3], ids: &[&str]| {
+            level.is_loaded(host, pos)
+                && !level
+                    .block(host, pos)
+                    .is_some_and(|b| ids.contains(&b.id(host).as_str()))
+        };
+        // Removals with no data kept (`/setblock`): a neighbouring part knows the structure.
+        let at: Vec<_> = {
+            let mut all = REMOVED_AT.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all
+                .drain(..)
+                .partition(|(dim, _, _)| dim == level.dimension_id());
+            *all = rest;
+            mine
+        };
+        for (_, path, pos) in at {
+            let kept_tank = REMOVED_TANK_DATA
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(p, _)| p.pos == pos);
+            let kept_vault = REMOVED_VAULTS.lock().unwrap().iter().any(|p| p.pos == pos);
+            if kept_tank || kept_vault {
+                continue;
+            }
+            for d in fluids::DIRECTIONS {
+                let n = fluids::offset(pos, d);
+                if path == "item_vault" {
+                    if let Some(p) = logistics::vault::part_at(&*host, level, n) {
+                        let removed = logistics::vault::Part { pos, ..p };
+                        logistics::vault::removed(host, level, removed);
+                        break;
+                    }
+                } else if let Some(p) =
+                    fluids::tank::part_at(&*host, level, n, &format!("create:{path}"))
+                {
+                    let removed = fluids::tank::Part {
+                        pos,
+                        fluid: None,
+                        ..p
+                    };
+                    fluids::tank::removed(host, level, removed, &format!("create:{path}"));
+                    break;
+                }
+            }
+        }
+        let removals: Vec<_> = {
+            let mut all = REMOVED_TANK_DATA.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
+                gone(
+                    &*host,
+                    p.pos,
+                    &["create:fluid_tank", "create:creative_fluid_tank"],
+                )
+            });
+            *all = rest;
+            mine
+        };
+        for (mut part, fluid) in removals {
+            let path = if part.creative {
+                "creative_fluid_tank"
+            } else {
+                "fluid_tank"
+            };
+            part.fluid = fluid.and_then(|t| {
+                fluids::from_nbt(
+                    &*host,
+                    match &t {
+                        mod_api::Tag::List(l) => l.first(),
+                        _ => None,
+                    },
+                )
+            });
+            fluids::tank::removed(host, level, part, &format!("create:{path}"));
+        }
+        fluids::tank::form_pending(host, level);
+        let vaults: Vec<_> = {
+            let mut all = REMOVED_VAULTS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all
+                .drain(..)
+                .partition(|p| gone(&*host, p.pos, &["create:item_vault"]));
+            *all = rest;
+            mine
+        };
+        for part in vaults {
+            logistics::vault::removed(host, level, part);
+        }
+        logistics::vault::form_pending(host, level);
+        self.fluids.tick(host, level);
+    }
+
+    /// Create's world fluids flow with their own `_flow` sprites (`CreateRegistrate.standardFluid`).
+    fn register_fluid_models(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut mod_api::RegisterFluidModelsEvent<'_>,
+    ) {
+        for name in ["chocolate", "honey"] {
+            let mut model = mod_api::FluidModel::default();
+            model.fluid = format!("create:{name}");
+            model.still = Some(format!("create:fluid/{name}_still"));
+            model.flowing = Some(format!("create:fluid/{name}_flow"));
+            event.models.push(model);
+        }
     }
 
     fn standalone_models(

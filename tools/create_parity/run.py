@@ -75,6 +75,11 @@ class Side:
         return int(m.group(1)) if m else None
 
     def prepare_world(self):
+        # Horizon's RCON answers before its game runs: wait for the game (up to 5 minutes).
+        for _ in range(300):
+            if "isn't running" not in self.cmd('time query gametime'):
+                break
+            time.sleep(1)
         a, b = at(AREA[0]), at(AREA[1])
         lo = ORIGIN[0] + AREA[0][0] - 16, ORIGIN[2] + AREA[0][2] - 16
         hi = ORIGIN[0] + AREA[1][0] + 16, ORIGIN[2] + AREA[1][2] + 16
@@ -191,6 +196,9 @@ def run_scenario(side, sc, record):
         elif 'contents' in st:
             nbt, raw = side.block_nbt(st['contents'])
             probe['value'], probe['raw'] = normalize.contents(nbt), raw
+        elif 'fluids' in st:
+            nbt, raw = side.block_nbt(st['fluids'])
+            probe['value'], probe['raw'] = normalize.fluids(nbt), raw
         elif 'block' in st:
             probe['value'] = side.block_is(st['block'], st['is'])
         elif 'items' in st:

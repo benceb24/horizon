@@ -63,6 +63,34 @@ def contents(nbt):
     return dict(sorted(stacks(nbt).items()))
 
 
+def fluid_stacks(nbt, out=None):
+    """Every fluid stack in a block entity's data, summed by fluid: Create's `FluidStack.save`
+    (`{id, amount}`, in `TankContent`, `Tanks`, `InputTanks`...) and the port's `Fluids` list
+    alike. Item stacks carry `count`, never `amount`, so they aren't counted. A pipe's flows
+    (`Flow.Fluid`) are skipped: they are not held fluid."""
+    if out is None:
+        out = Counter()
+    if isinstance(nbt, dict):
+        if isinstance(nbt.get('id'), str) and isinstance(nbt.get('amount'), (int, float)) and 'count' not in nbt:
+            if nbt['amount'] > 0:
+                out[nbt['id']] += int(nbt['amount'])
+            return out
+        for k, v in nbt.items():
+            if k in ('Flow', 'Display'):
+                continue
+            fluid_stacks(v, out)
+    elif isinstance(nbt, list):
+        for v in nbt:
+            fluid_stacks(v, out)
+    return out
+
+
+def fluids(nbt):
+    if nbt is None:
+        return {'block_entity': False}
+    return dict(sorted(fluid_stacks(nbt).items()))
+
+
 def entity_items(entities):
     """Item entities' stacks as a Counter dict."""
     out = Counter()

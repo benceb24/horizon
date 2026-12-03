@@ -2531,6 +2531,56 @@
      "r": 6
     }
    ]
+  },
+  {
+   "name": "mixing_shapeless_crafting",
+   "what": "Create's mixer runs shapeless crafting recipes of more than one ingredient: gunpowder, blaze powder and coal make three fire charges (64 rpm).",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:gunpowder\",count:1}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:blaze_powder\",count:1}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:coal\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compacting_crafting_nuggets",
+   "what": "A press over a basin compacts nine iron nuggets with the crafting recipe (`canCompress`: 9 of one ingredient).",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:iron_nugget\",count:9}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
   }
  ]
 }

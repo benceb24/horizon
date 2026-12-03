@@ -59,6 +59,9 @@ pub enum Rule {
     LargeWheel,
     /// `facing` down.
     Down,
+    /// `ItemVaultBlock`: the axis of a vault it is placed against (unless sneaking), else the
+    /// player's horizontal facing's.
+    Vault,
     /// `FunnelBlock`: facing away from the face it is placed on (the player's look), extracting
     /// unless sneaking.
     Funnel,
@@ -97,6 +100,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "chute" => Rule::Down,
         "andesite_funnel" | "brass_funnel" => Rule::Funnel,
         "mechanical_press" => Rule::HorizontalKinetic,
+        "item_vault" => Rule::Vault,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         _ => Rule::Generic(declared?),
@@ -258,6 +262,18 @@ pub fn place(
         }
         Rule::Gearbox => set.push(("axis", "y")),
         Rule::Down => set.push(("facing", "down")),
+        Rule::Vault => {
+            let against = add(pos, face.opposite().normal());
+            let neighbour = level
+                .block_state(against)
+                .filter(|s| level.state_block(*s) == Some("create:item_vault"));
+            let axis = match neighbour.and_then(|s| level.state_property(s, "axis")) {
+                Some(a) if !sneaking => a.to_owned(),
+                _ => horizontal_looking(ctx.yaw).axis().name().to_owned(),
+            };
+            let axis: &'static str = if axis == "z" { "z" } else { "x" };
+            set.push(("axis", axis));
+        }
         Rule::Funnel => {
             set.push(("facing", looking.opposite().name()));
             set.push(("extracting", if sneaking { "false" } else { "true" }));
