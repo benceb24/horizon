@@ -862,8 +862,8 @@ def write_wheel_models(assets):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps({
             "parent": parent,
-            "textures": {"log": "block/spruce_log", "planks": "block/spruce_planks",
-                         "particle": "block/spruce_planks"},
+            "textures": {"log": "block/spruce_log", "log_top": "block/spruce_log_top",
+                         "planks": "block/spruce_planks", "particle": "block/spruce_planks"},
         }, indent=1) + "\n")
 
 
