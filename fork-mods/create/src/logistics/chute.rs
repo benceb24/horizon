@@ -5,7 +5,8 @@
 //! -0.25 a tick); else it waits at the middle. An empty chute takes up to 16 of the first item from
 //! an inventory above (`handleInputFromAbove`) or an item falling into its top.
 //!
-//! Not ported: diagonal chutes, fans pushing items up, smart chutes' filters.
+//! Smart chutes filter what they take (see `input`). Not ported: diagonal chutes, fans pushing
+//! items up.
 
 use mod_api::{
     Compound, Direction, HostTransaction, ItemStack, LevelRef, ModContainer, ServerHost, Tag,
@@ -137,13 +138,41 @@ fn output(
 }
 
 /// Take an item: from an inventory above, or one falling into the chute's top.
-fn input(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<ItemStack> {
+///
+/// A smart chute (`SmartChuteBlockEntity`) takes only what its filter lets through, its filter's
+/// amount from an inventory (64 when not set; exactly that many unless "up to"), and nothing
+/// while powered.
+fn input(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &Compound,
+) -> Option<ItemStack> {
     let above = [pos[0], pos[1] + 1, pos[2]];
     if is_chute(&*host, level, above) {
         return None;
     }
+    let smart = id_at(&*host, level, pos).as_deref() == Some("create:smart_chute");
+    if smart && level.block_property(&*host, pos, "powered").as_deref() == Some("true") {
+        return None;
+    }
+    let filter = smart.then(|| super::filter::of_nbt(nbt)).flatten();
+    let accepts = |host: &dyn mod_api::Host, s: &ItemStack| {
+        filter.as_ref().is_none_or(|f| super::filter::test(host, f, s))
+    };
     if inventory::has_items(host, level, above, Some(Direction::Down)) {
-        return inventory::extract(host, level, above, Some(Direction::Down), EXTRACT, |_| true);
+        let (amount, exact) = if smart {
+            let (n, up_to) = super::filter::amount(nbt);
+            (n, !up_to)
+        } else {
+            (EXTRACT, false)
+        };
+        let got = inventory::extract(host, level, above, Some(Direction::Down), amount, accepts)?;
+        if exact && got.count() < amount {
+            let _ = inventory::insert(host, level, above, Some(Direction::Down), got);
+            return None;
+        }
+        return Some(got);
     }
     // `ChuteBlock.updateEntityAfterFallOn`: an item falling into the open top.
     let lo = [
@@ -159,6 +188,9 @@ fn input(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<It
         let Some(stack) = item.stack(&*host) else {
             continue;
         };
+        if !accepts(&*host, &stack) {
+            continue;
+        }
         let _ = entity.discard(host);
         return Some(stack);
     }
@@ -177,7 +209,7 @@ pub fn tick(
         return false;
     }
     if slots[0].is_none() {
-        if let Some(stack) = input(host, level, pos) {
+        if let Some(stack) = input(host, level, pos, nbt) {
             slots[0] = Some(stack);
             nbt.insert(POSITION.into(), f32_tag(1.0));
             return true;

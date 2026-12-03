@@ -64,13 +64,13 @@ pub fn extract(
     pos: [i32; 3],
     side: Option<Direction>,
     max: u32,
-    accept: impl Fn(&ItemStack) -> bool,
+    accept: impl Fn(&dyn mod_api::Host, &ItemStack) -> bool,
 ) -> Option<ItemStack> {
     let handler = level.capability(host, &ITEMS, pos, side)?;
     let size = handler.size(host);
     let resource = (0..size).find_map(|i| {
         let r = handler.resource(host, i)?;
-        (handler.amount(host, i) > 0 && accept(r.as_stack())).then_some(r)
+        (handler.amount(host, i) > 0 && accept(&*host, r.as_stack())).then_some(r)
     })?;
     let taken = host
         .transaction(|host, tx| {

@@ -1,0 +1,258 @@
+{
+ "feature": "tunnels_filters",
+ "scenarios": [
+  {
+   "name": "brass_tunnel_split",
+   "what": "Brass tunnel (split) at a cross junction hands a stack of 6 out evenly: 2 to each side depot, 2 on along the belt.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]{ScrollValue:32}",
+    "setblock @(7,0,0) create:depot",
+    "setblock @(4,0,1) create:depot",
+    "setblock @(4,0,-1) create:depot",
+    "setblock @(4,1,0) create:brass_tunnel[axis=x,shape=cross]"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:6}}"
+    },
+    {
+     "tick": 200
+    },
+    {
+     "probe": "south depot",
+     "contents": [
+      4,
+      0,
+      1
+     ]
+    },
+    {
+     "probe": "north depot",
+     "contents": [
+      4,
+      0,
+      -1
+     ]
+    },
+    {
+     "probe": "end depot",
+     "contents": [
+      7,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "tunnel",
+     "contents": [
+      4,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "brass_tunnel_round_robin",
+   "what": "Brass tunnel in round robin: three stacks sent one after another go to the south side, the north side and on.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]{ScrollValue:32}",
+    "setblock @(7,0,0) create:depot",
+    "setblock @(4,0,1) create:depot",
+    "setblock @(4,0,-1) create:depot",
+    "setblock @(4,1,0) create:brass_tunnel[axis=x,shape=cross]{ScrollValue:2}"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:2}}"
+    },
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:gold_ingot\",count:3}}"
+    },
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:copper_ingot\",count:4}}"
+    },
+    {
+     "tick": 200
+    },
+    {
+     "probe": "south depot",
+     "contents": [
+      4,
+      0,
+      1
+     ]
+    },
+    {
+     "probe": "north depot",
+     "contents": [
+      4,
+      0,
+      -1
+     ]
+    },
+    {
+     "probe": "end depot",
+     "contents": [
+      7,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "tunnel",
+     "contents": [
+      4,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "brass_funnel_filter_extracts",
+   "what": "Extracting brass funnel on a chest, filtered to gold: takes the gold (a whole stack up to 64) and leaves the iron.",
+   "setup": [
+    "setblock @(2,0,0) minecraft:chest{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:5},{Slot:1b,id:\"minecraft:gold_ingot\",count:7}]}",
+    "setblock @(2,1,0) create:brass_funnel[facing=up,extracting=true]{Filter:{id:\"minecraft:gold_ingot\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "chest",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "dropped",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "brass_funnel_amount_exact",
+   "what": "Extracting brass funnel with an exact amount of 4 takes iron 4 at a time (8 of 9), leaving the last one.",
+   "setup": [
+    "setblock @(2,0,0) minecraft:chest{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:9}]}",
+    "setblock @(2,0,-1) create:brass_funnel[facing=north,extracting=true]{FilterAmount:4,UpTo:0b}"
+   ],
+   "steps": [
+    {
+     "tick": 120
+    },
+    {
+     "probe": "source",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "dropped",
+     "items": [
+      2,
+      0,
+      -2
+     ],
+     "r": 2.5
+    }
+   ]
+  },
+  {
+   "name": "smart_chute_filter",
+   "what": "Smart chute filtered to gold between two chests passes the gold only.",
+   "setup": [
+    "setblock @(2,2,0) minecraft:chest{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:5},{Slot:1b,id:\"minecraft:gold_ingot\",count:7}]}",
+    "setblock @(2,1,0) create:smart_chute{Filter:{id:\"minecraft:gold_ingot\",count:1}}",
+    "setblock @(2,0,0) minecraft:chest"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "top",
+     "contents": [
+      2,
+      2,
+      0
+     ]
+    },
+    {
+     "probe": "bottom",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "smart_chute_powered",
+   "what": "A powered smart chute takes nothing.",
+   "setup": [
+    "setblock @(2,2,0) minecraft:chest{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:5}]}",
+    "setblock @(2,1,0) create:smart_chute[powered=true]",
+    "setblock @(2,0,0) minecraft:chest",
+    "setblock @(3,1,0) minecraft:redstone_block"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "top",
+     "contents": [
+      2,
+      2,
+      0
+     ]
+    },
+    {
+     "probe": "bottom",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -858,12 +858,16 @@ pub fn tick(
                 continue;
             }
             // `BeltTunnelInteractionHandler.flapTunnelsAndCheckIfStuck`.
-            if let crate::logistics::tunnel::Through::Stuck = crate::logistics::tunnel::check(
+            match crate::logistics::tunnel::check(
                 host, book, level, &line, positive, moving, &mut t, next,
             ) {
-                front = Some(t.pos);
-                out.push(t);
-                continue;
+                crate::logistics::tunnel::Through::Stuck => {
+                    front = Some(t.pos);
+                    out.push(t);
+                    continue;
+                }
+                crate::logistics::tunnel::Through::Taken => continue,
+                crate::logistics::tunnel::Through::Pass => {}
             }
             t.pos += limited;
             let to_middle = t.target_side() - t.side;

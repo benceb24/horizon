@@ -29,3 +29,4 @@ pub fn take_redstone_change(dimension: &str, pos: [i32; 3]) -> bool {
     all.retain(|(d, p)| !(d == dimension && *p == pos));
     all.len() != before
 }
+pub mod brass_tunnel;

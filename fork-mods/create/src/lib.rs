@@ -421,6 +421,28 @@ impl BlockEntityPart for FunnelEntity {
     }
 }
 
+/// A brass tunnel's block entity: the stack it hands out.
+struct BrassTunnelEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for BrassTunnelEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BrassTunnelEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !logistics::brass_tunnel::tick(host, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
 /// The basin's and the blaze burner's block entity.
 struct BasinEntity {
     kinetics: Arc<Kinetics>,
@@ -1312,7 +1334,7 @@ impl Hooks for Mod {
         registrar.item_part(glue, contraptions::glue::GlueItem);
         let chutes = registrar
             .block_entity_type("chute")
-            .blocks(&["chute"])
+            .blocks(&["chute", "smart_chute"])
             .build();
         let attached = registrar.block_entity_part(
             &chutes,
@@ -1337,6 +1359,15 @@ impl Hooks for Mod {
         debug_assert!(
             attached.is_ok(),
             "the funnel part attaches once: {attached:?}"
+        );
+        let tunnels = registrar
+            .block_entity_type("brass_tunnel")
+            .blocks(&["brass_tunnel"])
+            .build();
+        let attached = registrar.block_entity_part(&tunnels, BrassTunnelEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the brass tunnel part attaches once: {attached:?}"
         );
         let pipes = registrar
             .block_entity_type("fluid_pipe")
@@ -1447,8 +1478,10 @@ impl Hooks for Mod {
             })
                 as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
         });
-        let chute = registrar.block_key("create:chute");
-        registrar.block_container(&chute, logistics::chute::container());
+        for name in ["create:chute", "create:smart_chute"] {
+            let chute = registrar.block_key(name);
+            registrar.block_container(&chute, logistics::chute::container());
+        }
         let millstone = registrar.block_key("create:millstone");
         registrar.block_container(&millstone, processing::millstone::container());
 
@@ -1458,6 +1491,8 @@ impl Hooks for Mod {
         paths.push("blaze_burner");
         paths.push("water_wheel_structure");
         paths.push("chute");
+        paths.push("smart_chute");
+        paths.push("brass_tunnel");
         paths.push("andesite_funnel");
         paths.push("brass_funnel");
         paths.push("andesite_belt_funnel");

@@ -101,7 +101,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "encased_fan" => Rule::Fan,
         "blaze_burner" => Rule::BlazeBurner,
         // `ChuteBlock`: straight down (diagonal chutes aren't ported).
-        "chute" => Rule::Down,
+        "chute" | "smart_chute" => Rule::Down,
         "andesite_funnel" | "brass_funnel" => Rule::Funnel,
         "andesite_tunnel" | "brass_tunnel" => Rule::Tunnel,
         "mechanical_press" => Rule::HorizontalKinetic,
