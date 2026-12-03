@@ -33,7 +33,7 @@ VIS = servers.WORK / 'visual'
 DISPLAY = os.environ.get('CREATE_PARITY_DISPLAY', ':77')
 WIDTH, HEIGHT = 960, 540
 JAVA_NAME, HORIZON_NAME = 'Bench', 'Viewer'
-CTL_SOCKET = servers.WORK / 'horizon-client' / 'ctl.sock'
+CTL_SOCKET = Path(f'/tmp/create-parity-ctl-{os.getuid()}.sock')  # Unix socket paths are limited to 108 bytes
 
 OPTIONS = {
     'version': '3955', 'renderDistance': '6', 'simulationDistance': '5', 'guiScale': '2', 'fov': '0.0',
@@ -124,16 +124,30 @@ def horizon_up(resources):
     shutil.rmtree(run, ignore_errors=True)
     run.mkdir(parents=True)
     env = servers.horizon_env(run)
+    (run / 'horizon-mods').mkdir()
+    shutil.copy2(servers.ROOT / 'fork-mods/create/target/horizon-mod/create.hmod', run / 'horizon-mods' / 'create.hmod')
+    (run / 'horizon-mods.txt').write_text('mod.create:true\n')
+    env['DISPLAY'] = DISPLAY  # winit wants a display even offscreen: the Xvfb the Java client uses
     command = [client, '--offscreen', '--control', '--control-socket', CTL_SOCKET, '--resources', resources,
                '--width', str(WIDTH), '--height', str(HEIGHT), '--render-distance', '6',
                '--server', f"127.0.0.1:{servers.HORIZON['port']}", '--name', HORIZON_NAME, '--game-dir', run]
     spawn('horizon-client', command, env, run, (VIS / 'horizon-client.log').open('w'))
 
 
-def ctl(*args, timeout=60):
-    ctl_bin = servers.horizon_binaries()[1].with_name('horizon-ctl')
-    return subprocess.run([str(ctl_bin), '--socket', str(CTL_SOCKET), *map(str, args)], capture_output=True,
-                          text=True, timeout=timeout)
+def ctl(line, timeout=60):
+    """One control-socket line (horizon-client --control): text line in, one JSON line out."""
+    import socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(str(CTL_SOCKET))
+        sock.sendall((line + '\n').encode())
+        data = b''
+        while not data.endswith(b'\n'):
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    return json.loads(data.decode() or '{}')
 
 
 def wait_joined(side, name, timeout=600):
@@ -164,9 +178,19 @@ def grab_java(path):
 
 
 def grab_horizon(path):
-    out = ctl('screenshot', path)
-    if out.returncode:
-        raise RuntimeError(out.stderr or out.stdout)
+    out = ctl(f'screenshot {path}')
+    if out.get('ok') is False or 'error' in out:
+        raise RuntimeError(json.dumps(out))
+
+
+def pair(java, horizon, out):
+    """Java left, Horizon right, one image."""
+    for _ in range(50):  # the game writes its screenshot after the next frame
+        if horizon.exists():
+            break
+        time.sleep(0.1)
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', str(java), '-i', str(horizon), '-filter_complex',
+                    f'[1]scale={WIDTH}:{HEIGHT}[h];[0][h]hstack', str(out)], timeout=30)
 
 
 def capture(names):
@@ -200,6 +224,7 @@ def capture(names):
                 jp, hp = out / f'cam{ci}-java-{k}.png', out / f'cam{ci}-horizon-{k}.png'
                 grab_java(jp)
                 grab_horizon(hp)
+                pair(jp, hp, out / f'cam{ci}-pair-{k}.png')
                 shots.append({'camera': ci, 'frame': k, 'java': jp.name, 'horizon': hp.name,
                               'grab_seconds': round(time.monotonic() - began, 2)})
                 time.sleep(max(0.0, sc.get('interval', 0.25) - (time.monotonic() - began)))

@@ -116,7 +116,35 @@ animation are in the visual pass below.
 
 ## Visual pass
 
-(in progress)
+Java: NeoForge 21.1.233 client with Create 6.0.10 (1.21.1 assets, Create's own renderers and Flywheel) under
+Xvfb, joined to the oracle. Horizon: `horizon-client --offscreen --control` (26.3, the port's converted assets)
+joined to the Horizon server. Both players in spectator mode, placed by the same `tp x y z yaw pitch`, 960x540;
+each scene captured 1 to 8 times about 0.65 s apart while both games run. `python3 tools/create_parity/visual.py
+up|capture|down` (scenes: `visual_scenes.json`). Side-by-side pairs (Java left, Horizon right) are in
+`.local/create-parity/visual/<scene>/cam<N>-pair-<frame>.png`; they hold Mojang's and Create's art, so they
+are not committed.
+
+| scene | what differs (Java → Horizon) | likely cause |
+|---|---|---|
+| `water_wheels` | **Small water wheel: the wheel is missing.** Java draws the turning wooden wheel inside its frame; Horizon draws only the static frame with a black, empty inside. | the wheel is drawn by Create's block entity renderer (`WaterWheelRenderer`, a model built from the wheel's planks); the port draws no wheel part for `create:water_wheel` |
+| `water_wheels` | **Large water wheel drawn twice.** Horizon shows about twice as many spokes as Java, two copies of the wheel overlapping at different angles; its planks are also lighter than Java's. | the block's static model and the port's turning copy are both drawn (the "static plus rotating" duplication players saw); the plank material differs (Create builds the wheel from its `Material` planks, spruce-coloured here) |
+| `static_gallery` | Water wheel standing alone: tilted, black frame instead of a wheel (as above). | as above |
+| `static_gallery` | Gearbox standing alone: Java shows the shaft end centred in each face; Horizon shows a dark hole with the shaft half off-centre. | the shaft halves (standalone `shaft_half` forms) are placed or rotated wrong when the gearbox isn't turning |
+| `blaze_burner`, `static_gallery` | **No blaze in the burner.** Java draws the blaze head and flames (orange when kindled, blue when seething) and smoke/flame particles; Horizon draws an empty cage over a red base, the same for every heat. | no `blaze` block state (functional finding 11) and no `BlazeBurnerRenderer` part |
+| `mixer_on_basin` | The mixer's pole sticks out above the mixer's top while the whisk is up; Java keeps it inside. No item particles while mixing (Java throws item particles out of the basin). Fewer items drawn in the basin. | the pole's offset follows the head with the wrong sign or origin; mixing particles (`spillParticle`) not ported |
+| `press_on_depot` | Press head stroke matches. The press pole above the casing is lighter wood; the item on the depot is drawn off-centre (Java: centred, flat). | pole texture from the converted assets; depot item placement |
+| `millstone_and_fan` | Fan: Java shows the air current's particles and pushes the beef along it; Horizon shows no fan particles and the beef stays put. Millstone matches. | air current particles and entity push not ported (functional finding 9) |
+| `encased` | Two encased cogwheels next to each other: Java joins their casings (connected texture, the cogs visible through the seam); Horizon draws two separate casings. | connected textures are Create code (STATUS.md slice 1 gap) |
+| `belt_items` | Belt and pulleys match; the ingot on the belt is drawn standing on its edge in Horizon (barely visible), lying flat in Java. Belt texture scrolling can't be judged from stills. | how the port draws items lying on a belt |
+| `shafts_and_cogs`, `gearbox_turns`, `clutch_gearshift` | Models, textures and positions match; parts turn in both. | |
+
+Rotation: shafts and cogs visibly turn at a similar rate in both games. At 16 rpm and about 0.65 s between
+captures each frame is about 62°, which aliases with the cogs' 8-fold teeth, so these stills can't settle
+direction or exact speed; a slower motor (1 to 4 rpm) or a recorded frame sequence would.
+
+Version note: Java draws Create's 1.21.1 assets through Flywheel; Horizon draws the port's assets converted to
+26.3 by `prepare.py`. Plank and pole shades may come from that conversion; the missing and doubled parts above
+do not (they are renderer parts the port draws or omits). Horizon also shows 26.3's clouds and tutorial toast.
 
 <!-- generated: run.py report -->
 
