@@ -23,6 +23,7 @@ pub mod placement;
 pub mod processing;
 pub mod recipes;
 pub mod render;
+pub mod render_logistics;
 pub mod wrench;
 
 use kinetics::kinds::{Generator, KINETIC_BLOCKS};
@@ -178,6 +179,10 @@ impl BlockEntityPart for TankEntity {
 }
 
 /// Belt start parts removed with what lay on the belt: dropped once the level has ticked.
+/// Stacks held by removed arms and deployers, to drop where they stood.
+static REMOVED_STACKS: std::sync::Mutex<Vec<([i32; 3], Compound)>> =
+    std::sync::Mutex::new(Vec::new());
+
 static REMOVED_BELTS: std::sync::Mutex<Vec<([i32; 3], mod_api::Tag)>> =
     std::sync::Mutex::new(Vec::new());
 
@@ -416,6 +421,28 @@ impl BlockEntityPart for FunnelEntity {
     }
 }
 
+/// A brass tunnel's block entity: the stack it hands out.
+struct BrassTunnelEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for BrassTunnelEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BrassTunnelEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !logistics::brass_tunnel::tick(host, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
 /// The basin's and the blaze burner's block entity.
 struct BasinEntity {
     kinetics: Arc<Kinetics>,
@@ -520,6 +547,13 @@ impl BlockPart for CreateBlock {
                 [event.pos.x, event.pos.y, event.pos.z],
             );
         }
+        // `ArmBlock`/`DeployerBlock.neighborChanged`: `redstoneUpdate` on the next tick.
+        if matches!(self.path, "mechanical_arm" | "deployer") {
+            logistics::redstone_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
         // `FluidPropagator.validateNeighbourChange`: not for other pipes, pumps or fluids.
         if matches!(
             self.path,
@@ -565,6 +599,29 @@ impl BlockPart for CreateBlock {
         if self.path == "hand_crank" {
             return self.crank(host, event.click);
         }
+        if self.path == "deployer"
+            && let Some(result) = logistics::deployer::on_use(host, event.click)
+        {
+            return Some(result);
+        }
+        if self.path == "belt"
+            && let Some(level) = host.level(event.click.dimension.key().id())
+        {
+            let held = event.click.stack.map(|s| s.item().id(&*host));
+            let cased = level.block_property(&*host, event.click.pos, "casing").as_deref() == Some("true");
+            let casing = match held.as_deref() {
+                Some("create:andesite_casing") => Some(Some("ANDESITE")),
+                Some("create:brass_casing") => Some(Some("BRASS")),
+                Some("create:wrench") if cased => Some(None),
+                _ => None,
+            };
+            if let Some(c) = casing
+                && logistics::belt::set_casing(host, level, event.click.pos, c)
+            {
+                self.wheels.sync(level.dimension_id(), event.click.pos);
+                return Some(InteractionResult::Success);
+            }
+        }
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
@@ -585,6 +642,9 @@ impl BlockPart for CreateBlock {
             )
         {
             return Some(InteractionResult::Success);
+        }
+        if let Some(result) = self.take_held(host, event.click) {
+            return Some(result);
         }
         match self.path {
             "depot" => processing::depot::on_use(host, event.click),
@@ -620,6 +680,9 @@ impl BlockPart for CreateBlock {
             let _ = entity.merge_data(host, data);
             return Some(InteractionResult::Success);
         }
+        if let Some(result) = self.take_held(host, event.click) {
+            return Some(result);
+        }
         match self.path {
             "depot" => return processing::depot::on_use(host, event.click),
             "millstone" => return processing::millstone::on_use(host, event.click),
@@ -631,6 +694,31 @@ impl BlockPart for CreateBlock {
 }
 
 impl CreateBlock {
+    /// `ArmBlock.useItemOn`, `DeployerBlock.useItemOn` with an empty hand: the held item goes to
+    /// the player.
+    fn take_held(
+        &self,
+        host: &mut dyn ServerHost,
+        click: &mod_api::BlockClick<'_>,
+    ) -> Option<InteractionResult> {
+        if self.path == "deployer" {
+            return logistics::deployer::on_use(host, click);
+        }
+        if self.path != "mechanical_arm" {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        let entity = host.block_entity(level, click.pos)?;
+        let mut data = entity.data(&*host)?;
+        let taken = logistics::arm::take_held(&*host, &mut data)?;
+        let _ = entity.merge_data(host, data);
+        self.wheels.sync(level.dimension_id(), click.pos);
+        if let Some(player) = host.player(click.player) {
+            let _ = player.give_stack(host, taken);
+        }
+        Some(InteractionResult::Success)
+    }
+
     /// `HandCrankBlock.useItemOn` (any hand, any item, an empty one too): `turn(isShiftKeyDown)`
     /// and `crankHungerMultiplier` (0.01) times 32 rpm of exhaustion.
     fn crank(
@@ -710,6 +798,8 @@ impl BlockEntityPart for KineticEntity {
                 | "mechanical_piston"
                 | "sticky_mechanical_piston"
                 | "rope_pulley"
+                | "mechanical_arm"
+                | "deployer"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -782,6 +872,40 @@ impl BlockEntityPart for KineticEntity {
                     self.kinetics.sync(level.dimension_id(), pos);
                 }
                 if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Arm => {
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                let out = logistics::arm::tick(host, level, pos, speed, &mut event.entity.nbt);
+                for p in out.sync {
+                    self.kinetics.sync(level.dimension_id(), p);
+                }
+                if out.send {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Deployer => {
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                let out = logistics::deployer::tick(
+                    host,
+                    &self.book,
+                    level,
+                    pos,
+                    speed,
+                    &mut event.entity.nbt,
+                );
+                for p in out.sync {
+                    self.kinetics.sync(level.dimension_id(), p);
+                }
+                if out.changed {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                } else {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                 }
                 return;
@@ -866,6 +990,17 @@ impl BlockEntityPart for KineticEntity {
             _ => {}
         }
         if path_of(&*host, state) == Some("mechanical_saw") {
+            let facing = level
+                .block_property(&*host, pos, "facing")
+                .and_then(|f| kinetics::geometry::Dir::parse(&f))
+                .unwrap_or(kinetics::geometry::Dir::Up);
+            if facing.axis() != kinetics::geometry::Axis::Y {
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                if !processing::tree_saw::tick(host, level, pos, facing, speed, &mut event.entity.nbt) {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
             if !processing::saw::tick(host, &self.book, level, pos, &mut event.entity.nbt) {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
@@ -939,6 +1074,18 @@ impl BlockEntityPart for KineticEntity {
         event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
     ) {
         let _ = level;
+        for key in [logistics::arm::HELD, logistics::deployer::HELD] {
+            if let Some(mod_api::Tag::Compound(c)) = event.entity.nbt.get(&key.into())
+                && !c.is_empty()
+            {
+                let mut inv = Compound::new();
+                inv.insert("Item".into(), mod_api::Tag::Compound(c.clone()));
+                REMOVED_STACKS
+                    .lock()
+                    .unwrap()
+                    .push(([event.pos.x, event.pos.y, event.pos.z], inv));
+            }
+        }
         if let Some(inv) = event.entity.nbt.get(&logistics::belt::INVENTORY.into()) {
             REMOVED_BELTS
                 .lock()
@@ -971,6 +1118,16 @@ impl BlockEntityPart for KineticEntity {
             processing::mixer::RUNNING_TICKS,
             processing::mixer::RESUME,
             logistics::belt::INVENTORY,
+            logistics::belt::CASING,
+            logistics::arm::POINTS,
+            logistics::arm::PHASE,
+            logistics::arm::HELD,
+            logistics::arm::INDEX,
+            logistics::arm::PROGRESS,
+            logistics::deployer::STATE,
+            logistics::deployer::TIMER,
+            logistics::deployer::MODE,
+            logistics::filter::FILTER,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1199,11 +1356,15 @@ impl Hooks for Mod {
         );
         let wrench = registrar.item_key("create:wrench");
         registrar.item_part(wrench, wrench::WrenchItem);
+        let arm = registrar.item_key("create:mechanical_arm");
+        registrar.item_part(arm, logistics::arm_item::ArmItem);
+        let deployer_item = registrar.item_key("create:deployer");
+        registrar.item_part(deployer_item, logistics::deployer::DeployerItem);
         let glue = registrar.item_key("create:super_glue");
         registrar.item_part(glue, contraptions::glue::GlueItem);
         let chutes = registrar
             .block_entity_type("chute")
-            .blocks(&["chute"])
+            .blocks(&["chute", "smart_chute"])
             .build();
         let attached = registrar.block_entity_part(
             &chutes,
@@ -1228,6 +1389,15 @@ impl Hooks for Mod {
         debug_assert!(
             attached.is_ok(),
             "the funnel part attaches once: {attached:?}"
+        );
+        let tunnels = registrar
+            .block_entity_type("brass_tunnel")
+            .blocks(&["brass_tunnel"])
+            .build();
+        let attached = registrar.block_entity_part(&tunnels, BrassTunnelEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the brass tunnel part attaches once: {attached:?}"
         );
         let pipes = registrar
             .block_entity_type("fluid_pipe")
@@ -1330,8 +1500,18 @@ impl Hooks for Mod {
             })
                 as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
         });
-        let chute = registrar.block_key("create:chute");
-        registrar.block_container(&chute, logistics::chute::container());
+        let deployer = registrar.block_key("create:deployer");
+        registrar.block_capability_before_game(&mod_api::ITEMS, &deployer, |_, at, _, _| {
+            Some(Box::new(logistics::deployer::DeployerItems {
+                level: at.level,
+                pos: at.pos,
+            })
+                as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
+        });
+        for name in ["create:chute", "create:smart_chute"] {
+            let chute = registrar.block_key(name);
+            registrar.block_container(&chute, logistics::chute::container());
+        }
         let millstone = registrar.block_key("create:millstone");
         registrar.block_container(&millstone, processing::millstone::container());
 
@@ -1341,6 +1521,8 @@ impl Hooks for Mod {
         paths.push("blaze_burner");
         paths.push("water_wheel_structure");
         paths.push("chute");
+        paths.push("smart_chute");
+        paths.push("brass_tunnel");
         paths.push("andesite_funnel");
         paths.push("brass_funnel");
         paths.push("andesite_belt_funnel");
@@ -1381,6 +1563,26 @@ impl Hooks for Mod {
                 },
             );
         }
+    }
+
+    fn component_types(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut mod_api::ComponentTypesEvent<'_>,
+    ) {
+        event
+            .types
+            .extend(logistics::filter::COMPONENTS.iter().map(|s| s.to_string()));
+    }
+
+    /// `ArmInteractionPointHandler.rightClickingBlocksSelectsThem`: with an arm in hand, a click
+    /// on a block it can work with picks it instead of using it.
+    fn right_click_block(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::RightClickBlockEvent<'_>,
+    ) -> mod_api::Flow {
+        logistics::arm_item::right_click(host, event)
     }
 
     fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
@@ -1490,6 +1692,31 @@ impl Hooks for Mod {
             *all = rest;
             mine
         };
+        let stacks: Vec<_> = {
+            let mut all = REMOVED_STACKS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
+                level.is_loaded(&*host, *p)
+                    && level.block(&*host, *p).is_none_or(|b| {
+                        !matches!(b.id(&*host).as_str(), "create:mechanical_arm" | "create:deployer")
+                    })
+            });
+            *all = rest;
+            mine
+        };
+        for (p, c) in stacks {
+            if let Some(mod_api::Tag::Compound(item)) = c.get(&"Item".into())
+                && let Some(stack) = mod_api::ItemStack::from_nbt(&*host, item)
+            {
+                let _ = level.spawn_item(
+                    host,
+                    p[0] as f64 + 0.5,
+                    p[1] as f64 + 0.5,
+                    p[2] as f64 + 0.5,
+                    stack,
+                    10,
+                );
+            }
+        }
         for (p, inv) in belts {
             let mut nbt = Compound::new();
             nbt.insert(logistics::belt::INVENTORY.into(), inv);

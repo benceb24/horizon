@@ -27,7 +27,7 @@ const COOLDOWN: &str = "TransferCooldown";
 /// `logistics.defaultExtractionTimer`.
 pub const EXTRACTION_TIMER: i32 = 8;
 
-fn api_dir(d: Dir) -> Direction {
+pub fn api_dir(d: Dir) -> Direction {
     match d {
         Dir::Down => Direction::Down,
         Dir::Up => Direction::Up,
@@ -146,6 +146,13 @@ pub fn belt_funnels(
             }
             continue;
         }
+        // `BeltFunnelInteractionHandler`: a brass funnel's filter.
+        if !crate::logistics::filter::accepts(&*host, level, funnel, &t.stack) {
+            if blocking {
+                return OnBelt::Stop;
+            }
+            continue;
+        }
         let behind = add(funnel, facing.opposite().normal());
         let side = Some(api_dir(facing));
         let before = t.stack.count();
@@ -241,7 +248,8 @@ fn belt_funnel_tick(
     if probe(host, sample).is_some() {
         return false;
     }
-    let Some(stack) = inventory::extract(host, level, behind, side, 1, |_| true) else {
+    let (amount, exact) = extract_amount(&*host, level, pos, nbt);
+    let Some(stack) = extract_filtered(host, level, nbt, behind, side, amount, exact) else {
         return false;
     };
     let rest = match below_id.as_str() {
@@ -284,7 +292,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
         return false;
     }
     if prop(&*host, "extracting").as_deref() != Some("true") {
-        return collect(host, level, pos, facing, behind, side);
+        let filter = crate::logistics::filter::of_nbt(nbt);
+        return collect(host, level, pos, facing, behind, side, filter.as_ref());
     }
     let cooldown = get_i32(nbt, COOLDOWN);
     if cooldown > 0 {
@@ -312,13 +321,51 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
     {
         return false;
     }
-    let Some(stack) = inventory::extract(host, level, behind, side, 1, |_| true) else {
+    let (amount, exact) = extract_amount(&*host, level, pos, nbt);
+    let Some(stack) = extract_filtered(host, level, nbt, behind, side, amount, exact) else {
         return false;
     };
     let (at, motion) = output_at(pos, facing);
     let _ = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, motion, 10);
     nbt.insert(COOLDOWN.into(), Tag::Int(EXTRACTION_TIMER));
     true
+}
+
+/// `getAmountToExtract`, `getModeToExtract`: a brass funnel takes its filter's amount (up to it,
+/// or exactly), an andesite one a single item.
+fn extract_amount(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3], nbt: &Compound) -> (u32, bool) {
+    let brass = level
+        .block(host, pos)
+        .is_some_and(|b| b.id(host).starts_with("create:brass"));
+    if !brass {
+        return (1, false);
+    }
+    let (n, up_to) = crate::logistics::filter::amount(nbt);
+    (n, !up_to)
+}
+
+/// `InvManipulationBehaviour.extract` with the funnel's filter: in exact mode, nothing unless
+/// that many are there.
+fn extract_filtered(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    nbt: &Compound,
+    behind: [i32; 3],
+    side: Option<Direction>,
+    amount: u32,
+    exact: bool,
+) -> Option<mod_api::ItemStack> {
+    let filter = crate::logistics::filter::of_nbt(nbt);
+    let stack = inventory::extract(host, level, behind, side, amount, |host, s| {
+        filter
+            .as_ref()
+            .is_none_or(|f| crate::logistics::filter::test(host, f, s))
+    })?;
+    if exact && stack.count() < amount {
+        let _ = inventory::insert(host, level, behind, side, stack);
+        return None;
+    }
+    Some(stack)
 }
 
 /// `FunnelBlock.entityInside`: items in the funnel's front half go into the inventory.
@@ -329,6 +376,7 @@ fn collect(
     facing: Dir,
     behind: [i32; 3],
     side: Option<Direction>,
+    filter: Option<&Compound>,
 ) -> bool {
     let lo = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
     let hi = [lo[0] + 1.0, lo[1] + 1.0, lo[2] + 1.0];
@@ -349,6 +397,9 @@ fn collect(
         let (Some(at), Some(stack)) = (entity.position(&*host), item.stack(&*host)) else {
             continue;
         };
+        if filter.is_some_and(|f| !crate::logistics::filter::test(&*host, f, &stack)) {
+            continue;
+        }
         // Only from the front: the projected distance past the opening.
         let projected: f64 = (0..3).map(|i| (at[i] - open[i]) * n[i]).sum();
         if projected < 0.0 {

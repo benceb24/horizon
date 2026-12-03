@@ -36,7 +36,7 @@ fn left_of(axis: Axis) -> Dir {
 }
 
 /// `BeltTunnelBlock.hasValidOutput`: what lies at `belt_pos` + `side` takes items from that side.
-fn valid_output(host: &dyn mod_api::Host, level: LevelRef, belt_pos: [i32; 3], side: Dir) -> bool {
+pub fn valid_output(host: &dyn mod_api::Host, level: LevelRef, belt_pos: [i32; 3], side: Dir) -> bool {
     let n = side.normal();
     let p = [belt_pos[0] + n[0], belt_pos[1], belt_pos[2] + n[2]];
     match id_at(host, level, p).as_str() {
@@ -71,7 +71,7 @@ pub fn shape_for(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> (A
 
 /// The sides of a tunnel that have flaps (`updateTunnelConnections`): both ends, and the open
 /// sides of a junction; a side against another tunnel has none.
-fn flaps(
+pub fn flaps(
     host: &dyn mod_api::Host,
     level: LevelRef,
     pos: [i32; 3],
@@ -108,6 +108,8 @@ pub enum Through {
     Pass,
     /// It waits where it is this tick.
     Stuck,
+    /// A brass tunnel took it to distribute.
+    Taken,
 }
 
 /// `flapTunnelsAndCheckIfStuck` for an item moving from `t.pos` to `next`.
@@ -135,6 +137,9 @@ pub fn check(
     }
     let below = line.segment(upcoming);
     let pos = [below[0], below[1] + 1, below[2]];
+    if id_at(&*host, level, pos) == "create:brass_tunnel" {
+        return super::brass_tunnel::on_belt(host, level, pos, moving, t, positive, current);
+    }
     if id_at(&*host, level, pos) != "create:andesite_tunnel" || t.stack.count() <= 1 {
         return Through::Pass;
     }

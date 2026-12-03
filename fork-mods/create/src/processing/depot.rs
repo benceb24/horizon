@@ -158,3 +158,38 @@ pub fn on_use(
     write_slots(host, level, pos, &slots);
     Some(InteractionResult::Success)
 }
+
+/// `DepotBehaviour.handleProcessingOnItem` with `convertToAndLeaveHeld(outputs, left)`: the held
+/// stack becomes `left` and the outputs go to the output buffer; with nothing left, the first
+/// output is held instead. False (nothing changed) when the outputs don't fit.
+pub fn replace_held(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    left: Option<ItemStack>,
+    outputs: Vec<ItemStack>,
+) -> bool {
+    let Some(mut slots) = read_slots(&*host, level, pos, SLOTS) else {
+        return false;
+    };
+    let mut rest = outputs.into_iter();
+    match left {
+        Some(l) => {
+            let rest: Vec<_> = rest.collect();
+            if !items::fits(&*host, &slots, OUTPUTS, &rest) {
+                return false;
+            }
+            slots[HELD] = Some(l);
+            for r in rest {
+                let _ = items::insert(&*host, &mut slots, OUTPUTS, r);
+            }
+        }
+        None => {
+            slots[HELD] = rest.next();
+            for r in rest {
+                let _ = items::insert(&*host, &mut slots, OUTPUTS, r);
+            }
+        }
+    }
+    write_slots(host, level, pos, &slots)
+}

@@ -27,7 +27,13 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 32] = [
+const PARTS: [(&str, &str, Dir); 38] = [
+    ("saw_h_active", "create:block/mechanical_saw/blade_horizontal_active", Dir::South),
+    ("saw_h_reversed", "create:block/mechanical_saw/blade_horizontal_reversed", Dir::South),
+    ("saw_h_inactive", "create:block/mechanical_saw/blade_horizontal_inactive", Dir::South),
+    ("saw_v_active", "create:block/mechanical_saw/blade_vertical_active", Dir::South),
+    ("saw_v_reversed", "create:block/mechanical_saw/blade_vertical_reversed", Dir::South),
+    ("saw_v_inactive", "create:block/mechanical_saw/blade_vertical_inactive", Dir::South),
     ("pump_cog", "create:block/mechanical_pump/cog", Dir::Up),
     (
         "blaze_inert",
@@ -196,7 +202,8 @@ impl Models {
     pub fn forms() -> Vec<StandaloneModelForm> {
         let mut out = Vec::new();
         let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
-        for (part, model, native) in PARTS.into_iter().chain(large) {
+        let logistics = crate::render_logistics::PARTS.map(|(part, model)| (part, model, Dir::Up));
+        for (part, model, native) in PARTS.into_iter().chain(large).chain(logistics) {
             for d in Dir::ALL {
                 out.push(StandaloneModelForm::Rotated {
                     id: model_id(part, d),
@@ -215,7 +222,8 @@ impl Models {
         let mut refs = self.refs.lock().unwrap();
         refs.clear();
         let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
-        for (part, _, _) in PARTS.into_iter().chain(large) {
+        let logistics = crate::render_logistics::PARTS.map(|(part, model)| (part, model, Dir::Up));
+        for (part, _, _) in PARTS.into_iter().chain(large).chain(logistics) {
             for d in Dir::ALL {
                 let id = model_id(part, d);
                 if let Ok(id_value) =
@@ -228,7 +236,7 @@ impl Models {
         }
     }
 
-    fn get(&self, part: &str, d: Dir) -> Option<ModelRef> {
+    pub(crate) fn get(&self, part: &str, d: Dir) -> Option<ModelRef> {
         self.refs
             .lock()
             .unwrap()
@@ -577,6 +585,13 @@ pub fn draw(
                 }
             }
             draw.pop();
+            if prop("casing").as_deref() == Some("true") {
+                let props: Vec<(&str, String)> = ["casing", "facing", "part", "slope", "waterlogged"]
+                    .into_iter()
+                    .filter_map(|k| prop(k).map(|v| (k, v)))
+                    .collect();
+                crate::render_logistics::draw_belt_casing(models, state, &props, nbt, draw);
+            }
             // The pulley (`BELT_PULLEY`) at either end, turning with the network.
             if part != "middle"
                 && let Some(pulley) = models.get(
@@ -660,6 +675,7 @@ pub fn draw(
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
             }
+            crate::render_logistics::front_light(host, pos, facing, draw);
             if let Some(model) = models.get("bearing_top", facing) {
                 let running =
                     crate::kinetics::world::get_bool(nbt, crate::contraptions::bearing::RUNNING);
@@ -759,7 +775,30 @@ pub fn draw(
                 return;
             }
         }
-        Look::None => {}
+        Look::Arm => {
+            let ceiling = prop("ceiling").as_deref() == Some("true");
+            crate::render_logistics::draw_arm(host, models, pos, ceiling, nbt, draw);
+            return;
+        }
+        Look::Deployer => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Down);
+            let along_first = prop("axis_along_first").as_deref() == Some("true");
+            crate::render_logistics::draw_deployer(host, models, pos, facing, along_first, nbt, draw);
+            return;
+        }
+        Look::None => {
+            if state_is(host, state, "create:mechanical_saw") {
+                draw_saw(host, models, state, &prop, axis, speed, phase, draw);
+            }
+        }
     }
     draw.keep();
 }
@@ -1092,5 +1131,48 @@ mod tests {
         .unwrap();
         assert_eq!(rotation_offset(&desc, Axis::Y, [0, 5, 0]), 22.5);
         assert_eq!(rotation_offset(&desc, Axis::Y, [1, 5, 0]), 0.0);
+    }
+}
+
+fn state_is(host: &dyn mod_api::ClientHost, state: BlockState, id: &str) -> bool {
+    mod_api::BlockMetadata::name(&host.block_states(), state.block()).is_ok_and(|n| n == id)
+}
+
+/// `SawRenderer.renderBlade` and `renderShaft`: the blade (its texture runs the way the saw
+/// turns) and the turning shaft.
+#[allow(clippy::too_many_arguments)]
+fn draw_saw(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    state: BlockState,
+    prop: &dyn Fn(&str) -> Option<String>,
+    axis: Axis,
+    speed: f32,
+    phase: f32,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let _ = state;
+    let facing = prop("facing").and_then(|f| Dir::parse(&f)).unwrap_or(Dir::Up);
+    let horizontal = facing.axis() != Axis::Y;
+    let kind = if speed > 0.0 {
+        "active"
+    } else if speed < 0.0 {
+        "reversed"
+    } else {
+        "inactive"
+    };
+    let name = format!("saw_{}_{kind}", if horizontal { "h" } else { "v" });
+    if let Some(m) = models.get(&name, facing) {
+        draw.push();
+        if !horizontal && prop("axis_along_first").as_deref() == Some("true") {
+            draw.rotate_about([0.0, 1.0, 0.0], 90.0, [0.5, 0.5, 0.5]);
+        }
+        let _ = draw.terrain_model(m, TerrainModelOptions::default());
+        draw.pop();
+    }
+    if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name())) {
+        draw.spin(axis.unit(), [0.5, 0.5, 0.5], degrees_per_tick(speed), phase);
+        draw.block(shaft.block(), &[("axis", axis.name())]);
+        draw.still();
     }
 }

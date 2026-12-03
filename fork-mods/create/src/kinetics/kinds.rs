@@ -86,6 +86,10 @@ pub enum Look {
     EncasedCog,
     /// `PumpRenderer`: the pump's cog turns about its facing.
     Pump,
+    /// `ArmRenderer`: the cog turns; base, arms, head and claw follow the arm's target.
+    Arm,
+    /// `DeployerRenderer`: the shaft turns; the pole and hand move with the deployer's state.
+    Deployer,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -195,6 +199,8 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "mechanical_piston",
     "sticky_mechanical_piston",
     "rope_pulley",
+    "mechanical_arm",
+    "deployer",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -312,7 +318,16 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         }
         // `SawBlock` (`DirectionalAxisKineticBlock`): the axis off its facing that
         // `axis_along_first` picks, a shaft both ways, 4 su per rpm.
-        "mechanical_saw" => {
+        // `SawBlock.getRotationAxis`: a sideways saw turns about its facing.
+        "mechanical_saw" if facing()?.axis() != Axis::Y => {
+            let a = facing()?.axis();
+            Desc {
+                impact: 4.0,
+                look: Look::None,
+                ..Desc::new(a, both(a))
+            }
+        }
+        "mechanical_saw" | "deployer" => {
             let f = facing()?;
             let first = flag("axis_along_first");
             let a = match f.axis() {
@@ -340,7 +355,11 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
             };
             Desc {
                 impact: 4.0,
-                look: Look::None,
+                look: if block == "deployer" {
+                    Look::Deployer
+                } else {
+                    Look::None
+                },
                 ..Desc::new(a, both(a))
             }
         }
@@ -374,6 +393,13 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 ..Desc::new(a, both(a))
             }
         }
+        // `ArmBlock`: a small cogwheel about y, 2 su per rpm.
+        "mechanical_arm" => Desc {
+            cog: Cog::Small,
+            impact: 2.0,
+            look: Look::Arm,
+            ..Desc::new(Axis::Y, 0)
+        },
         "mechanical_mixer" => Desc {
             cog: Cog::Small,
             impact: 4.0,

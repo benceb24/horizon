@@ -51,6 +51,8 @@ pub struct Recipe {
     pub fluid_results: Vec<FluidIngredient>,
     pub processing_time: u32,
     pub heat: Heat,
+    /// `ItemApplicationRecipe.shouldKeepHeldItem` (`keep_held_item`).
+    pub keep_held: bool,
 }
 
 fn ingredient(v: &Value) -> Option<Ingredient> {
@@ -133,6 +135,7 @@ pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
             fluid_results: Vec::new(),
             processing_time: 0,
             heat: Heat::None,
+            keep_held: false,
         });
     }
     if json.get("ingredients").is_none() {
@@ -154,6 +157,7 @@ pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
             fluid_results: Vec::new(),
             processing_time: 0,
             heat: Heat::None,
+            keep_held: false,
         });
     }
     for v in json.get("ingredients")?.as_array()? {
@@ -217,6 +221,10 @@ pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
         fluid_results,
         processing_time,
         heat,
+        keep_held: json
+            .get("keep_held_item")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 
