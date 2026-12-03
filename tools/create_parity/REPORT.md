@@ -6,10 +6,10 @@
 
 | feature | scenarios | match | mismatch | info only | error | probes matching |
 |---|---:|---:|---:|---:|---:|---:|
-| processing | 36 | 20 | 15 | 1 | 0 | 140/179 |
-| belts | 7 | 4 | 3 | 0 | 0 | 17/22 |
+| processing | 36 | 22 | 13 | 1 | 0 | 156/179 |
+| belts | 7 | 5 | 2 | 0 | 0 | 18/22 |
 | breaking | 19 | 17 | 2 | 0 | 0 | 17/19 |
-| kinetics | 37 | 31 | 5 | 1 | 0 | 82/95 |
+| kinetics | 37 | 31 | 5 | 1 | 0 | 83/98 |
 
 ### processing
 
@@ -40,7 +40,7 @@ Blaze burner block states Create uses (blaze=none/smouldering/kindled/seething/f
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 20 | heat state | `create:blaze_burner[blaze=kindled]` | `create:blaze_burner` | **✗** |
-| 20 | burn time left | `9979` | `9980` | ✓ |
+| 20 | burn time left | `9980` | `9980` | ✓ |
 
 #### `compacting_not_enough`: MATCH (1/1)
 
@@ -226,7 +226,7 @@ Millstone at 16 rpm: cobblestone -> gravel (processing_time 250).
 | 520 | millstone @520 | gravel x2 | gravel x2 | ✓ |
 | 600 | millstone @600 | gravel x2 | gravel x2 | ✓ |
 
-#### `millstone_timing`: MISMATCH (21/30)
+#### `millstone_timing`: MISMATCH (29/30)
 
 Millstone at 128 rpm with 2 cobblestone, sampled every 2 ticks: when each gravel appears.
 
@@ -238,8 +238,8 @@ Millstone at 128 rpm with 2 cobblestone, sampled every 2 ticks: when each gravel
 | 24 | millstone @24 | cobblestone x2 | cobblestone x2 | ✓ |
 | 26 | millstone @26 | cobblestone x2 | cobblestone x2 | ✓ |
 | 28 | millstone @28 | cobblestone x2 | cobblestone x2 | ✓ |
-| 30 | millstone @30 | cobblestone x1, gravel x1 | cobblestone x2 | **✗** |
-| 32 | millstone @32 | cobblestone x1, gravel x1 | cobblestone x2 | **✗** |
+| 30 | millstone @30 | cobblestone x2 | cobblestone x2 | ✓ |
+| 32 | millstone @32 | cobblestone x2 | cobblestone x2 | ✓ |
 | 34 | millstone @34 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
 | 36 | millstone @36 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
 | 38 | millstone @38 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
@@ -249,14 +249,14 @@ Millstone at 128 rpm with 2 cobblestone, sampled every 2 ticks: when each gravel
 | 46 | millstone @46 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
 | 48 | millstone @48 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
 | 50 | millstone @50 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
-| 52 | millstone @52 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 54 | millstone @54 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 56 | millstone @56 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 58 | millstone @58 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 60 | millstone @60 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 62 | millstone @62 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 64 | millstone @64 | gravel x2 | cobblestone x1, gravel x1 | **✗** |
-| 66 | millstone @66 | gravel x2 | gravel x2 | ✓ |
+| 52 | millstone @52 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 54 | millstone @54 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 56 | millstone @56 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 58 | millstone @58 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 60 | millstone @60 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 62 | millstone @62 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 64 | millstone @64 | cobblestone x1, gravel x1 | cobblestone x1, gravel x1 | ✓ |
+| 66 | millstone @66 | cobblestone x1, gravel x1 | gravel x2 | **✗** |
 | 68 | millstone @68 | gravel x2 | gravel x2 | ✓ |
 | 70 | millstone @70 | gravel x2 | gravel x2 | ✓ |
 | 72 | millstone @72 | gravel x2 | gravel x2 | ✓ |
@@ -283,7 +283,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x11, wheat x1, wheat_seeds x1 | wheat_flour x8, wheat x1, wheat_seeds x1 | **✗** |
+| 1200 | millstone | wheat_flour x11, wheat x1, wheat_seeds x3 | wheat_flour x8, wheat x1, wheat_seeds x1 | **✗** |
 
 #### `mixing_andesite_alloy`: MISMATCH (8/9)
 
@@ -323,7 +323,7 @@ Copper + zinc over a kindled blaze burner -> 2 brass. Burner lit through NBT (Cr
 | 100 | basin @100 | brass_ingot x2, zinc_ingot x1, copper_ingot x1 | brass_ingot x2, zinc_ingot x1, copper_ingot x1 | ✓ |
 | 200 | basin @200 | brass_ingot x4 | brass_ingot x4 | ✓ |
 | 300 | basin @300 | brass_ingot x4 | brass_ingot x4 | ✓ |
-| 300 | burner | `9696` | `9700` | ✓ |
+| 300 | burner | `9700` | `9700` | ✓ |
 
 #### `mixing_brass_unheated`: MATCH (1/1)
 
@@ -334,7 +334,7 @@ Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor a
 |---:|---|---|---|---|
 | 300 | basin | zinc_ingot x1, copper_ingot x1 | zinc_ingot x1, copper_ingot x1 | ✓ |
 
-#### `mixing_timing`: MISMATCH (12/25)
+#### `mixing_timing`: MISMATCH (18/25)
 
 Mixer at 64 rpm over andesite + iron nugget, sampled every 4 ticks: when each alloy appears.
 
@@ -346,8 +346,8 @@ Mixer at 64 rpm over andesite + iron nugget, sampled every 4 ticks: when each al
 | 56 | basin @56 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
 | 60 | basin @60 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
 | 64 | basin @64 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
-| 68 | basin @68 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite x2, iron_nugget x2 | **✗** |
-| 72 | basin @72 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite x2, iron_nugget x2 | **✗** |
+| 68 | basin @68 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
+| 72 | basin @72 | andesite x2, iron_nugget x2 | andesite x2, iron_nugget x2 | ✓ |
 | 76 | basin @76 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite x2, iron_nugget x2 | **✗** |
 | 80 | basin @80 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
 | 84 | basin @84 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
@@ -356,10 +356,10 @@ Mixer at 64 rpm over andesite + iron nugget, sampled every 4 ticks: when each al
 | 96 | basin @96 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
 | 100 | basin @100 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
 | 104 | basin @104 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
-| 108 | basin @108 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
-| 112 | basin @112 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
-| 116 | basin @116 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
-| 120 | basin @120 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
+| 108 | basin @108 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 112 | basin @112 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 116 | basin @116 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
+| 120 | basin @120 | andesite_alloy x1, andesite x1, iron_nugget x1 | andesite_alloy x1, andesite x1, iron_nugget x1 | ✓ |
 | 124 | basin @124 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
 | 128 | basin @128 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
 | 132 | basin @132 | andesite_alloy x2 | andesite_alloy x1, andesite x1, iron_nugget x1 | **✗** |
@@ -400,7 +400,7 @@ Dirt on a pressed depot: no recipe, the press stays idle.
 | 200 | depot | dirt_path x1 | dirt_path x1 | ✓ |
 | 200 | press running | `0` | `0` | ✓ |
 
-#### `press_depot_one_ingot`: MISMATCH (7/8)
+#### `press_depot_one_ingot`: MATCH (8/8)
 
 Press over a depot (16 rpm) with one iron ingot: when the sheet appears. Oracle: ingot dropped on the depot; port: put into the depot slot (`item replace`), see depot_accepts_dropped_item.
 
@@ -409,7 +409,7 @@ Press over a depot (16 rpm) with one iron ingot: when the sheet appears. Oracle:
 |---:|---|---|---|---|
 | 20 | depot @20 | iron_ingot x1 | iron_ingot x1 | ✓ |
 | 40 | depot @40 | iron_ingot x1 | iron_ingot x1 | ✓ |
-| 60 | depot @60 | iron_sheet x1 | iron_ingot x1 | **✗** |
+| 60 | depot @60 | iron_ingot x1 | iron_ingot x1 | ✓ |
 | 80 | depot @80 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 100 | depot @100 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 120 | depot @120 | iron_sheet x1 | iron_sheet x1 | ✓ |
@@ -442,7 +442,7 @@ Press over a depot with a stack of three ingots: one per cycle or all at once.
 | 320 | depot @320 | iron_sheet x3 | iron_sheet x2, iron_ingot x1 | **✗** |
 | 400 | depot @400 | iron_sheet x3 | iron_sheet x3 | ✓ |
 
-#### `press_depot_timing`: MISMATCH (10/11)
+#### `press_depot_timing`: MATCH (11/11)
 
 Press over a depot at 16 rpm, sampled every 4 ticks around the press stroke: the tick the sheet appears.
 
@@ -454,7 +454,7 @@ Press over a depot at 16 rpm, sampled every 4 ticks around the press stroke: the
 | 48 | depot @48 | iron_ingot x1 | iron_ingot x1 | ✓ |
 | 52 | depot @52 | iron_ingot x1 | iron_ingot x1 | ✓ |
 | 56 | depot @56 | iron_ingot x1 | iron_ingot x1 | ✓ |
-| 60 | depot @60 | iron_sheet x1 | iron_ingot x1 | **✗** |
+| 60 | depot @60 | iron_ingot x1 | iron_ingot x1 | ✓ |
 | 64 | depot @64 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 68 | depot @68 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 72 | depot @72 | iron_sheet x1 | iron_sheet x1 | ✓ |
@@ -506,9 +506,9 @@ Breaking one middle belt block: Create removes the whole belt and drops the belt
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 23 | belt items +20 | iron_ingot x1 @1.14 | iron_ingot x1 @1.13 | ✓ |
-| 63 | belt items +40 | iron_ingot x1 @2.5 | iron_ingot x1 @2.47 | ✓ |
-| 123 | belt items +60 | iron_ingot x1 @4.54 | iron_ingot x1 @4.47 | ✓ |
+| 23 | belt items +20 | iron_ingot x1 @1.1 | iron_ingot x1 @1.13 | ✓ |
+| 63 | belt items +40 | iron_ingot x1 @2.44 | iron_ingot x1 @2.47 | ✓ |
+| 123 | belt items +60 | iron_ingot x1 @4.44 | iron_ingot x1 @4.47 | ✓ |
 | 223 | depot after | iron_ingot x1 | iron_ingot x1 | ✓ |
 | 223 | belt speed | speed -16 (theor. -16), stress 0/262144 | speed -16 (theor. -16), stress 0/262144 | ✓ |
 | 223 | loose item entities | empty | empty | ✓ |
@@ -553,17 +553,17 @@ Motor on the other side reverses the belt: an item put near the end moves back t
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 33 | belt items +30 | iron_ingot x1 @2.53 | iron_ingot x1 @2.53 | ✓ |
+| 33 | belt items +30 | iron_ingot x1 @2.56 | iron_ingot x1 @2.53 | ✓ |
 | 33 | belt speed | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
 
-#### `belt_speed_64`: MISMATCH (0/1)
+#### `belt_speed_64`: MATCH (1/1)
 
 Belt at 64 rpm: item travel per tick.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 23 | belt items +20 | iron_ingot x1 @3.24 | iron_ingot x1 @3.03 | **✗** |
+| 23 | belt items +20 | iron_ingot x1 @3.1 | iron_ingot x1 @3.03 | ✓ |
 
 
 ### breaking
@@ -975,13 +975,15 @@ Motor facing up drives a vertical shaft column.
 |---:|---|---|---|---|
 | 5 | shaft top | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
 
-#### `opposed_motors_break`: MISMATCH (4/6)
+#### `opposed_motors_break`: MISMATCH (4/8)
 
 Two motors facing each other on one shaft line (+16 against -16).
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
+| 10 | motor west speed | speed 16 (theor. 16), stress 0/524288 | no block entity | **✗** |
+| 10 | shaft 2 speed | speed 16 (theor. 16), stress 0/524288 | speed 16 (theor. 16), stress 0/262144 | **✗** |
 | 10 | shaft 1 | `create:shaft` | `create:shaft` | ✓ |
 | 10 | shaft 2 | `create:shaft` | `create:shaft` | ✓ |
 | 10 | shaft 3 | `create:shaft` | `create:shaft` | ✓ |
@@ -989,7 +991,7 @@ Two motors facing each other on one shaft line (+16 against -16).
 | 10 | motor west | `create:creative_motor` | `minecraft:air` | **✗** |
 | 10 | drops | empty | creative_motor x1 | **✗** |
 
-#### `overspeed_breaks`: MISMATCH (0/3)
+#### `overspeed_breaks`: MISMATCH (1/4)
 
 A 256 rpm motor through large->small cogs (512 rpm): Create breaks the fast block.
 
@@ -999,6 +1001,7 @@ A 256 rpm motor through large->small cogs (512 rpm): Create breaks the fast bloc
 | 10 | small cog | `create:cogwheel` | `minecraft:air` | **✗** |
 | 10 | large cog | `minecraft:air` | `create:large_cogwheel` | **✗** |
 | 10 | drops | large_cogwheel x1 | cogwheel x1 | **✗** |
+| 10 | shaft behind | speed 256 (theor. 256), stress 0/4.1943e+06 | speed 256 (theor. 256), stress 0/4.1943e+06 | ✓ |
 
 #### `overstress_recovers`: MATCH (2/2)
 

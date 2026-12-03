@@ -58,6 +58,7 @@ class Side:
         self.lock = threading.Lock()
         self.frozen = False
         self.sprint = True
+        self.sprint_bias = 0
         self.start_time = 0
 
     def connect(self, wait=0):
@@ -106,16 +107,20 @@ class Side:
             time.sleep(n / 20 + 0.2)
             return
         before = self.gametime()
-        out = self.cmd(f'tick sprint {n}') if self.sprint else ''
+        # Vanilla 1.21.1's sprint runs one tick more than asked; learn the overshoot and ask for less.
+        out = self.cmd(f'tick sprint {max(1, n - self.sprint_bias)}') if self.sprint else ''
         if 'sprint' not in out.lower():
             self.sprint = False
             self.cmd(f'tick step {n}')
         deadline = time.monotonic() + n / 20 * 4 + 30
         while time.monotonic() < deadline:
             now = self.gametime()
-            if now is not None and before is not None and now >= before + n:
+            if now is not None and before is not None and now >= before + max(1, n - self.sprint_bias):
                 if self.sprint:
                     self.wait_frozen()
+                    now = self.gametime()
+                    if n - self.sprint_bias >= 1 and now - before != n:
+                        self.sprint_bias = max(0, self.sprint_bias + (now - before - n))
                 return
             time.sleep(0.05 if n < 10 else 0.2)
         raise TimeoutError(f'{self.name}: {n} ticks did not pass')

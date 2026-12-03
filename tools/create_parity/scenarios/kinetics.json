@@ -1128,6 +1128,14 @@
       1
      ],
      "r": 2.5
+    },
+    {
+     "probe": "shaft behind",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
     }
    ]
   },
@@ -1142,6 +1150,22 @@
    "steps": [
     {
      "tick": 10
+    },
+    {
+     "probe": "motor west speed",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft 2 speed",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
     },
     {
      "probe": "shaft 1",

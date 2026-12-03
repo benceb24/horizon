@@ -74,15 +74,36 @@ class Rcon:
                 return got
 
     def command(self, cmd):
-        """Runs one command; returns its output. Long outputs come in several packets: a second,
-        empty command marks where the first one's output ends."""
+        """Runs one command; returns its output. Vanilla answers in packets of up to 4096 bytes and reads one
+        request per socket read, so no second request is sent while one is pending: a full-size packet
+        means more may follow, which a short read timeout collects."""
+        for attempt in (1, 2):
+            try:
+                return self._command(cmd)
+            except (OSError, RconError):
+                if attempt == 2:
+                    raise
+                self.close()
+                time.sleep(1)
+                self.connect(wait=30)
+
+    def _command(self, cmd):
         rid = self._send(COMMAND, cmd)
-        marker = self._send(COMMAND, '')
         parts = []
         while True:
             got_id, _, body = self._read_packet()
-            if got_id == rid:
-                parts.append(body)
-            elif got_id == marker:
-                # Vanilla answers an empty command with an empty-ish reply; drain nothing more.
+            if got_id != rid:
+                continue
+            parts.append(body)
+            if len(body.encode('utf-8')) < 4000:
                 return ''.join(parts)
+            self.sock.settimeout(0.5)
+            try:
+                while True:
+                    got_id, _, body = self._read_packet()
+                    if got_id == rid:
+                        parts.append(body)
+            except (socket.timeout, TimeoutError):
+                return ''.join(parts)
+            finally:
+                self.sock.settimeout(self.timeout)
