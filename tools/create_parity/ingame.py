@@ -456,10 +456,494 @@ def check_turntable():
     return [('a pig on a turning turntable turns', '0.0f, 0.0f' not in rot and 'Rotation' not in rot[:0], rot)]
 
 
+# --- the survival walk: raw materials to precision mechanisms by crafting tables and machines -----------
+
+DATA = ROOT / 'fork-mods' / 'create' / 'data'
+RESOURCES = [DEFAULT_RESOURCES]
+
+
+def content():
+    sys.path.insert(0, str(ROOT / 'fork-mods' / 'create' / 'tools'))
+    import datacheck  # noqa: E402
+    return datacheck.Content(DATA, RESOURCES[0])
+
+
+def inv_slots():
+    """Every inventory slot holding something: {slot, item, count}."""
+    found = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            if 'slot' in v and v.get('item'):
+                found.append(v)
+            else:
+                for x in v.values():
+                    walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    walk(ctl('inventory'))
+    return [s for s in found if isinstance(s['slot'], int) and 0 <= s['slot'] <= 35]
+
+
+def matches(ingredient, item, tags):
+    """A 26.3 ingredient (`"id"`, `"#tag"`, a list of them) or Create's (`{"item"}`, `{"tag"}`)."""
+    if isinstance(ingredient, list):
+        return any(matches(i, item, tags) for i in ingredient)
+    if isinstance(ingredient, dict):
+        ingredient = ingredient.get('item') or '#' + ingredient.get('tag', '')
+    if ingredient.startswith('#'):
+        return item in (tags.tag_members('item', ingredient[1:]) or ())
+    return item == ingredient
+
+
+def craft(table, rel, times=1, tags=None):
+    """Craft `rel` (a recipe under data/create/recipe, or minecraft:<name> from the game's) `times` times at the
+    crafting table at `table`, by clicks: each ingredient picked up and right-clicked into its cells."""
+    if rel.startswith('minecraft:'):
+        r = json.loads((RESOURCES[0] / 'data/minecraft/recipe' / f'{rel[10:]}.json').read_text())
+    else:
+        r = json.loads((DATA / 'create' / 'recipe' / f'{rel}.json').read_text())
+    if r['type'].endswith('crafting_shaped'):
+        cells = {row * 3 + col: r['key'][c] for row, line in enumerate(r['pattern'])
+                 for col, c in enumerate(line) if c != ' '}
+    else:
+        cells = dict(enumerate(r['ingredients']))
+    result = r['result']['id']
+    before = count_of(result)
+    cmd(f'tp @s {table[0] + 0.5} {table[1]} {table[2] - 1.5}')
+    time.sleep(0.3)
+    ctl('interact', *table)
+    ctl('wait-for', 'screen', 'inventory', '--timeout', 10, check=False)
+    time.sleep(0.3)
+    plan = {}
+    for cell, ingredient in cells.items():
+        have = [s for s in inv_slots() if matches(ingredient, s['item'], tags)]
+        if not have:
+            ctl('close')
+            raise RuntimeError(f'{rel}: nothing in the inventory for {ingredient}')
+        plan.setdefault(max(have, key=lambda s: s['count'])['slot'], []).append(cell)
+    for slot, targets in plan.items():
+        ctl('click-slot', slot)
+        for cell in targets:
+            for _ in range(times):
+                ctl('click-slot', 100 + cell, 'right')
+        ctl('click-slot', slot)
+    time.sleep(0.3)
+    for _ in range(times):
+        ctl('click-slot', 200, 'shift')
+        time.sleep(0.2)
+    ctl('close')
+    time.sleep(0.5)
+    made = count_of(result) - before
+    return made
+
+
+def free_hotbar_slot():
+    """An empty hotbar slot (0-8), the last one emptied into the main inventory when none is."""
+    used = {s['slot'] for s in inv_slots() if s['slot'] <= 8}
+    free = [i for i in range(9) if i not in used]
+    if free:
+        return free[-1]
+    ctl('open-inventory')
+    time.sleep(0.3)
+    ctl('click-slot', 8, 'shift')
+    ctl('close')
+    time.sleep(0.3)
+    return 8
+
+
+def to_hand(item, n=None):
+    """Select the stack of `item` (moved into the hotbar's first slot when it isn't in the hotbar), or `n`
+    of them split off into an empty hotbar slot."""
+    have = [s for s in inv_slots() if s['item'] == item]
+    if not have:
+        raise RuntimeError(f'no {item} to hold')
+    slot = max(have, key=lambda s: s['count'])['slot']
+    if n is not None and n < max(s['count'] for s in have):
+        free = free_hotbar_slot()
+        ctl('open-inventory')
+        time.sleep(0.3)
+        ctl('click-slot', slot)
+        for _ in range(n):
+            ctl('click-slot', free, 'right')
+        ctl('click-slot', slot)
+        ctl('close')
+        ctl('select', free + 1)
+        time.sleep(0.5)
+        return
+    if slot > 8:
+        ctl('open-inventory')
+        time.sleep(0.3)
+        ctl('click-slot', slot)
+        ctl('click-slot', 0)
+        ctl('click-slot', slot)
+        ctl('close')
+        slot = 0
+    ctl('select', slot + 1)
+    time.sleep(0.5)
+
+
+def crank(pos, seconds):
+    """Hold use on a hand crank (32 rpm while held)."""
+    to_hand_empty()
+    ctl('look-at-block', *pos)
+    ctl('mouse', 'right', 'down')
+    time.sleep(seconds)
+    ctl('mouse', 'right', 'up')
+
+
+def to_hand_empty():
+    """Select an empty hotbar slot."""
+    ctl('select', free_hotbar_slot() + 1)
+    time.sleep(0.3)
+
+
+def take_back(pos, face='up'):
+    to_hand_empty()
+    ctl('interact', *pos, *([face] if face else []))
+    wait_ticks(4)
+
+
+def press_all(depot, crank_pos, item, result, n):
+    """Put `n` of `item` on the depot (the whole stack held) and crank the press over it until `n` `result`
+    lie there, then take them."""
+    to_hand(item, n)
+    ctl('interact', *depot, 'up')
+    wait_ticks(4)
+    for _ in range(40):
+        crank(crank_pos, 3)
+        held = nbt(*depot, 'Items')
+        if item.split(':')[1] not in held.replace(result.split(':')[1], ''):
+            break
+    take_back(depot)
+    return count_of(result)
+
+
+def check_survival():
+    out = []
+    try:
+        survival_walk(out)
+    except Exception as e:  # noqa: BLE001 - keep what passed before the failure
+        out.append(('the walk went on', False, f'error: {e}'))
+    cmd('gamemode creative')
+    return out
+
+
+def survival_walk(out):
+    """A fresh survival player given raw materials only gets, by crafting tables and machines it places and
+    works itself: andesite alloy, shafts, cogwheels, an andesite casing, a water wheel, a press, a mixer, a
+    basin, a fluid tank, an item vault, brass, electron tubes and a precision mechanism."""
+    x, z = 300, 0
+    arena(x, z)
+    tags = content()
+    cmd('clear @s')
+    cmd('gamemode survival')
+    cmd('effect give @s minecraft:saturation infinite 0 true')
+    for item, n in [('oak_log', 48), ('andesite', 48), ('iron_ingot', 64), ('copper_ingot', 16), ('gold_ingot', 8),
+                    ('create:zinc_ingot', 8), ('quartz', 2), ('redstone', 16), ('sand', 2), ('sugar_cane', 6),
+                    ('netherrack', 1), ('iron_ingot', 16)]:
+        cmd(f'give @s {item if ":" in item else "minecraft:" + item} {n}')
+    wait_ticks(10)
+
+    def got(what, item, made):
+        out.append((what, made > 0, f'{item}: {made}'))
+        if made <= 0:
+            raise RuntimeError(f'could not make {item}; stopping the walk')
+
+    # A crafting table, crafted and placed by the player.
+    cmd('tp @s ' + ' '.join(map(str, (x + 2.5, Y, z + 1.5))))
+    time.sleep(0.5)
+    ctl('open-inventory')
+    time.sleep(0.3)
+    log = next(s['slot'] for s in inv_slots() if s['item'] == 'minecraft:oak_log')
+    ctl('click-slot', log)
+    for _ in range(16):
+        ctl('click-slot', 100, 'right')
+    ctl('click-slot', log)
+    ctl('click-slot', 200, 'shift')
+    planks_slot = next(s['slot'] for s in inv_slots() if s['item'] == 'minecraft:oak_planks')
+    ctl('click-slot', planks_slot)
+    for cell in (100, 101, 102, 103):
+        ctl('click-slot', cell, 'right')
+    ctl('click-slot', planks_slot)
+    ctl('click-slot', 200, 'shift')
+    ctl('close')
+    time.sleep(0.5)
+    to_hand('minecraft:crafting_table')
+    table = (x + 2, Y, z + 3)
+    ctl('place', *table)
+    wait_ticks(4)
+    if 'crafting_table' not in block(*table):
+        raise RuntimeError(f'crafting table not placed: {block(*table)}')
+
+    craft(table, 'minecraft:iron_nugget', 6, tags)
+    got('andesite alloy (andesite and iron nuggets, crafting table)', 'create:andesite_alloy',
+        craft(table, 'crafting/materials/andesite_alloy', 24, tags))
+    got('shafts', 'create:shaft', craft(table, 'crafting/kinetics/shaft', 2, tags))
+    got('cogwheels', 'create:cogwheel', craft(table, 'crafting/kinetics/cogwheel', 12, tags))
+    got('large cogwheels', 'create:large_cogwheel', craft(table, 'crafting/kinetics/large_cogwheel_from_little', 5, tags))
+    craft(table, 'minecraft:stick', 1, tags)
+    craft(table, 'minecraft:iron_axe', 1, tags)
+
+    # Andesite casings: a log placed, stripped with the axe, alloy applied, broken and picked up.
+    cmd('tp @s ' + ' '.join(map(str, (x + 4.5, Y, z + 4.5))))
+    time.sleep(0.5)
+    for i in range(6):
+        spot = (x + 2 + i, Y, z + 6)
+        cmd('tp @s ' + ' '.join(map(str, (x + 4.5, Y, z + 3.5))))
+        time.sleep(0.3)
+        to_hand('minecraft:oak_log')
+        ctl('place', *spot)
+        wait_ticks(2)
+        to_hand('minecraft:iron_axe')
+        ctl('interact', *spot, 'up')
+        wait_ticks(2)
+        to_hand('create:andesite_alloy')
+        ctl('interact', *spot, 'up')
+        wait_ticks(2)
+        ctl('break', *spot)
+        wait_ticks(10)
+        ctl('collect', 6, check=False)
+    got('andesite casings (alloy on stripped logs, broken)', 'create:andesite_casing', count_of('create:andesite_casing'))
+    got('a water wheel', 'create:water_wheel', craft(table, 'crafting/kinetics/water_wheel', 1, tags))
+    craft(table, 'minecraft:iron_block', 1, tags)
+    got('a mechanical press', 'create:mechanical_press', craft(table, 'crafting/kinetics/mechanical_press', 1, tags))
+    craft(table, 'crafting/kinetics/depot', 2, tags)
+    craft(table, 'crafting/kinetics/hand_crank', 3, tags)
+
+    # The press over a depot, driven by a hand crank: iron, copper and gold sheets.
+    depot = (x + 6, Y, z + 9)
+    cmd('tp @s ' + ' '.join(map(str, (x + 6.5, Y, z + 6.5))))
+    time.sleep(0.5)
+    to_hand('create:depot')
+    ctl('place', *depot)
+    cmd(f'setblock {x + 5} {Y + 2} {z + 9} minecraft:stone')
+    to_hand('create:mechanical_press')
+    ctl('interact', x + 5, Y + 2, z + 9, 'east')
+    wait_ticks(4)
+    press = (x + 6, Y + 2, z + 9)
+    state = block(*press)
+    side = 'north' if 'facing=north' in state or 'facing=south' in state else 'east'
+    to_hand('create:hand_crank')
+    ctl('interact', *press, side)
+    wait_ticks(4)
+    crank_pos = (press[0] + (1 if side == 'east' else 0), press[1], press[2] - (1 if side == 'north' else 0))
+    if 'hand_crank' not in block(*crank_pos):
+        raise RuntimeError(f'crank not placed at {crank_pos}: {block(*crank_pos)} (press {state})')
+    got('iron sheets (press on a depot, hand crank)', 'create:iron_sheet',
+        press_all(depot, crank_pos, 'minecraft:iron_ingot', 'create:iron_sheet', 14))
+    got('copper sheets', 'create:copper_sheet', press_all(depot, crank_pos, 'minecraft:copper_ingot', 'create:copper_sheet', 4))
+
+    got('a basin', 'create:basin', craft(table, 'crafting/kinetics/basin', 1, tags))
+    got('a whisk', 'create:whisk', craft(table, 'crafting/kinetics/whisk', 1, tags))
+    got('a mechanical mixer', 'create:mechanical_mixer', craft(table, 'crafting/kinetics/mechanical_mixer', 1, tags))
+    craft(table, 'minecraft:oak_slab', 1, tags)
+    craft(table, 'minecraft:barrel', 2, tags)
+    got('a fluid tank (copper sheets and a barrel)', 'create:fluid_tank', craft(table, 'crafting/kinetics/fluid_tank', 1, tags))
+    got('an item vault (iron sheets and a barrel)', 'create:item_vault', craft(table, 'crafting/kinetics/item_vault', 1, tags))
+    got('an empty blaze burner', 'create:empty_blaze_burner',
+        craft(table, 'crafting/kinetics/empty_blaze_burner', 1, tags))
+
+    # Brass: a blaze caught in the burner, fed a log; a basin on it, the mixer over it turned by a crank.
+    burner = (x + 10, Y, z + 9)
+    cmd('tp @s ' + ' '.join(map(str, (x + 10.5, Y, z + 6.5))))
+    time.sleep(0.5)
+    cmd('difficulty easy')
+    cmd(f'summon minecraft:blaze {x + 10.5} {Y} {z + 7.5} {{NoAI:1b,Silent:1b}}')
+    wait_ticks(4)
+    to_hand('create:empty_blaze_burner')
+    blaze = ctl('entities', 6, 'blaze').get('entities', [])
+    if blaze:
+        ctl('interact-entity', blaze[0]['id'])
+        wait_ticks(4)
+    cmd('difficulty peaceful')
+    to_hand('create:blaze_burner')
+    ctl('place', *burner)
+    wait_ticks(2)
+    # A log burns 15 s (its furnace time).
+    for _ in range(8):
+        to_hand('minecraft:oak_log')
+        ctl('interact', *burner, 'north')
+        wait_ticks(2)
+    to_hand('create:basin')
+    ctl('place', burner[0], Y + 1, burner[2])
+    basin = (burner[0], Y + 1, burner[2])
+    # Ingots thrown in from beside it (a basin takes what lands in it), before the mixer covers it.
+    cmd(f'setblock {x + 10} {Y + 1} {z + 8} minecraft:stone')
+    cmd(f'tp @s {x + 10.5} {Y + 2} {z + 8.5}')
+    time.sleep(0.5)
+    for item in ('minecraft:copper_ingot', 'create:zinc_ingot'):
+        to_hand(item, 4)
+        ctl('look-at', basin[0] + 0.5, basin[1] + 0.5, basin[2] + 0.6)
+        ctl('drop', 'all')
+        wait_ticks(10)
+    # The rest is reached from a step up.
+    cmd(f'fill {x + 10} {Y} {z + 6} {x + 10} {Y + 2} {z + 6} minecraft:stone')
+    cmd(f'tp @s {x + 10.5} {Y + 3} {z + 6.5}')
+    time.sleep(0.5)
+    cmd(f'setblock {x + 9} {Y + 3} {z + 9} minecraft:stone')
+    to_hand('create:mechanical_mixer')
+    ctl('interact', x + 9, Y + 3, z + 9, 'east')
+    cmd(f'setblock {x + 11} {Y + 2} {z + 9} minecraft:stone')
+    to_hand('create:cogwheel')
+    ctl('interact', x + 11, Y + 2, z + 9, 'up')
+    to_hand('create:hand_crank')
+    ctl('interact', x + 11, Y + 3, z + 9, 'up')
+    wait_ticks(4)
+    setup = [block(*burner), block(*basin), block(x + 10, Y + 3, z + 9), block(x + 11, Y + 3, z + 9),
+             block(x + 11, Y + 4, z + 9)]
+    # The mixer starts over whenever the crank stops: hold it for whole recipes.
+    for _ in range(8):
+        crank((x + 11, Y + 4, z + 9), 10)
+        if 'zinc_ingot' not in nbt(*basin):
+            break
+    take_back(basin, None)
+    got(f'brass ingots (heated mixing; {setup})', 'create:brass_ingot', count_of('create:brass_ingot'))
+
+    # Electron tubes: rose quartz polished with sand paper in the other hand.
+    craft(table, 'minecraft:paper', 1, tags)
+    got('sand paper', 'create:sand_paper', craft(table, 'crafting/materials/sand_paper', 1, tags))
+    got('rose quartz', 'create:rose_quartz', craft(table, 'crafting/materials/rose_quartz', 2, tags))
+    to_hand('create:rose_quartz')
+    ctl('key', 'f', 'tap')
+    time.sleep(0.5)
+    to_hand('create:sand_paper')
+    ctl('look', 0, 0)
+    for _ in range(2):
+        ctl('use-item', '--hold', 2.5)
+        wait_ticks(5)
+    ctl('key', 'f', 'tap')
+    got('polished rose quartz (sand paper)', 'create:polished_rose_quartz', count_of('create:polished_rose_quartz'))
+    got('electron tubes', 'create:electron_tube', craft(table, 'crafting/materials/electron_tube', 1, tags))
+
+    # A deployer (brass hand) over the depot: a precision mechanism by its sequence, the held item swapped
+    # for each step.
+    cmd(f'tp @s {x + 6.5} {Y} {z + 6.5}')
+    time.sleep(0.5)
+    got('brass sheets', 'create:brass_sheet', press_all(depot, crank_pos, 'create:brass_ingot', 'create:brass_sheet', 4))
+    got('golden sheets', 'create:golden_sheet', press_all(depot, crank_pos, 'minecraft:gold_ingot', 'create:golden_sheet', 3))
+    got('a brass hand', 'create:brass_hand', craft(table, 'crafting/kinetics/brass_hand', 1, tags))
+    got('a deployer', 'create:deployer', craft(table, 'crafting/kinetics/deployer', 1, tags))
+    cmd('tp @s ' + ' '.join(map(str, (x + 6.5, Y, z + 6.5))))
+    time.sleep(0.5)
+    # The press makes way for the deployer: picked up with the hand (machines drop themselves).
+    ctl('break', *crank_pos)
+    ctl('break', *press)
+    wait_ticks(10)
+    ctl('collect', 6, check=False)
+    cmd('tp @s ' + ' '.join(map(str, (x + 6.5, Y, z + 6.5))))
+    time.sleep(0.3)
+    # `getFacingForPlacement`: facing away from the look, so placed looking up (over 45 degrees) it faces
+    # down. The look reaches the server before the click.
+    cmd(f'tp @s {x + 6.1} {Y} {z + 8.69}')
+    time.sleep(0.5)
+    to_hand('create:deployer')
+    ctl('look-at-block', x + 5, Y + 2, z + 9, 'east')
+    wait_ticks(5)
+    ctl('interact', x + 5, Y + 2, z + 9, 'east')
+    wait_ticks(4)
+    deployer = press
+    state = block(*deployer)
+    if 'facing=down' not in state:
+        raise RuntimeError(f'the deployer placed looking up faces elsewhere: {state}')
+    # `DirectionalAxisKineticBlock`: facing down, `axis_along_first` puts the shaft along x.
+    if 'axis_along_first=true' in state:
+        cmd(f'tp @s {x + 8.5} {Y} {z + 9.5}')
+        side, dcrank, stand = 'east', (deployer[0] + 1, deployer[1], deployer[2]), (x + 8.5, Y, z + 9.5)
+    else:
+        cmd(f'tp @s {x + 6.5} {Y} {z + 6.5}')
+        side, dcrank, stand = 'north', (deployer[0], deployer[1], deployer[2] - 1), (x + 6.5, Y, z + 6.5)
+    time.sleep(0.5)
+    to_hand('create:hand_crank')
+    ctl('interact', *deployer, side)
+    wait_ticks(4)
+    if 'hand_crank' not in block(*dcrank):
+        raise RuntimeError(f'crank not placed on the deployer ({state}) at {dcrank}: {block(*dcrank)}')
+    craft(table, 'minecraft:iron_nugget', 1, tags)
+    cmd('tp @s ' + ' '.join(map(str, stand)))
+    time.sleep(0.5)
+    # Create rolls the result: a precision mechanism 120 times in 148, else scrap. Up to three sheets.
+    made, attempts, steps = 0, 0, []
+    while made == 0 and attempts < 3:
+        attempts += 1
+        to_hand('create:golden_sheet', 1)
+        ctl('interact', *depot, 'up')
+        wait_ticks(2)
+        for loop in range(5):
+            for item in ('create:cogwheel', 'create:large_cogwheel', 'minecraft:iron_nugget'):
+                to_hand(item)
+                ctl('interact', *deployer, 'down')
+                wait_ticks(2)
+                before = nbt(*depot, 'Items')
+                for _ in range(4):
+                    crank(dcrank, 5)
+                    after = nbt(*depot, 'Items')
+                    if after != before:
+                        break
+                steps.append(after.split('data:')[-1][:70])
+        take_back(depot)
+        made = count_of('create:precision_mechanism')
+    out.append(('a precision mechanism (sequenced assembly, a deployer over a depot)', made > 0,
+                f'{made} after {attempts} sheet(s); deployer {state}; last steps {steps[-3:]}'))
+
+
+def check_items():
+    """Backtanks are worn and placed; blaze cakes stack to 64 and place nothing."""
+    x, z = 340, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd(f'tp @s {x + 4.5} {Y} {z + 1.5}')
+    time.sleep(0.5)
+    cmd('give @s create:copper_backtank 2')
+    wait_ticks(10)
+    to_hand('create:copper_backtank')
+    ctl('look', 0, -60)
+    ctl('use-item')
+    wait_ticks(4)
+    chest = cmd('data get entity @s equipment.chest')
+    out = [('a copper backtank used in the air is worn', 'copper_backtank' in chest, chest[:160])]
+    to_hand('create:copper_backtank')
+    ctl('place', x + 4, Y, z + 4)
+    wait_ticks(4)
+    state = block(x + 4, Y, z + 4)
+    out.append(('used on the floor it places the backtank block', 'copper_backtank' in state, state))
+    cmd('give @s create:blaze_cake 64')
+    wait_ticks(2)
+    cakes = [s for s in inv_slots() if s['item'] == 'create:blaze_cake']
+    out.append(('blaze cakes stack to 64', [s['count'] for s in cakes] == [64], str(cakes)))
+    to_hand('create:blaze_cake')
+    ctl('place', x + 6, Y, z + 4, check=False)
+    wait_ticks(4)
+    out.append(('a blaze cake places no cake', 'cake' not in block(x + 6, Y, z + 4), block(x + 6, Y, z + 4)))
+    cmd('gamemode creative')
+    return out
+
+
+def check_striated():
+    """New chunks have Create's striated stone layers (`horizon:layered_ore`)."""
+    found = {}
+    for i, (px, pz) in enumerate([(4000, 4000), (-4000, 4000), (4000, -4000)]):
+        cmd(f'tp @s {px} 100 {pz}')
+        cmd('effect give @s minecraft:slow_falling 60 0 true')
+        wait_ticks(200)
+        for stone in ('asurine', 'crimsite', 'ochrum', 'veridium', 'limestone'):
+            if stone in found:
+                continue
+            hits = ctl('find-block', f'create:{stone}', 96, check=False)
+            if hits.get('count'):
+                found[stone] = (hits['count'], hits['nearest'][0]['pos'])
+    # A layered ore is one pattern (one striated stone) per blob, in one chunk in 18.
+    return [('striated stones generate in new chunks', len(found) >= 1, json.dumps(found)[:300])]
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
-          'turntable': check_turntable}
+          'turntable': check_turntable, 'survival': check_survival,
+          'items': check_items, 'striated': check_striated}
 
 
 def main():
@@ -468,6 +952,7 @@ def main():
     p.add_argument('--resources', type=Path, default=DEFAULT_RESOURCES)
     p.add_argument('--keep', action='store_true')
     args = p.parse_args()
+    RESOURCES[0] = args.resources
     xvfb = up(args.resources, 'ingame')
     failed = 0
     try:

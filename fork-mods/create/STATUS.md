@@ -2,7 +2,65 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-data-gaps-1`
+(this file's current state). Each slice ends built, checked and committed.
+
+## Data gaps round (`t3/create-data-gaps-1`)
+
+What `tools/prepare.py` writes, checked against what Create's recipes and code name:
+
+- **Recipes for 74 blocks were never carried**: the port pack leaves the recipes of blocks it finds no
+  vanilla template for in its `outside/` tree (fluid tank, item vault, deployer, clutch, gearshift,
+  mechanical arm, funnels, tunnels, doors, chassis, pistons...). prepare.py now carries them too: the
+  fluid tank, item vault and every other machine of those 74 can be crafted.
+- **Recipes are kept by what they name**, not by scanning text for `create:` words (which dropped
+  `mixing/cardboard_pulp` and `sequenced_assembly/track` over their tags, and the potion fillings over a
+  component name): `tools/datacheck.py` resolves every item, fluid and tag a recipe names against the
+  prepared game data and the port's own, and prepare.py leaves out only the recipes that don't resolve
+  (other mods' metals and items, 509 of them; `vertical_gearbox`, which the port has no item for; the
+  upgrade-aquatic fertilizer) or whose type nobody reads (`create:item_copying`: no data form and no
+  crafting hook in the mod API). `mud_by_mixing`'s `neoforge:block_tag` becomes its blocks' items (26.3
+  renamed the tag `convertible_to_mud`).
+- **Toolbox dyeing**: 16 `minecraft:crafting_transmute` recipes (a toolbox and a dye, the contents kept),
+  as vanilla dyes shulker boxes.
+- **Potion fillings** (`filling/glowstone`, `gunpowder`, `redstone`): fluid ingredients read
+  `neoforge:components` (`fluids`, the potion in `minecraft:potion_contents`); spouts match the potion.
+- **Convention tags**: `c:barrels(/wooden)`, `c:gems/lapis`, `c:storage_blocks/raw_iron|raw_copper|raw_gold`,
+  `minecraft:glass_pane` in `c:glass_panes/colorless`, all stripped logs, stems, woods and hyphae. A
+  convention tag is a block tag too when all its vanilla members are blocks of the game's registry (it
+  was guessed from the names: stripped logs and woods lost their block tags, which looked like the
+  tags shrinking on a re-run). Two runs of prepare.py now write identical files.
+- **Creative tabs in Create's order** (`AllCreativeModeTabs.RegistrateDisplayItemsGenerator`): flat
+  items, blocks, then 3D items, in registration order (`tools/create_order.json`, ids read from
+  Create's classes), Create's exclusions and search-only items (dyed seats, valve handles, toolboxes...)
+  left out; the honey and chocolate buckets are in.
+- **Items**: the blaze cake is a plain item (it was a placeable vanilla cake stacking to 1); the copper
+  and netherite backtanks are chestplates (`BacktankItem`) that place their block when used on one
+  (the block names them as its `block_item`); diving gear and cardboard armour wear Create's textures
+  (equipment assets from its armour layers), copper gear 26.3's copper armour values (Create's
+  `AllArmorMaterials.COPPER`).
+- **Loot tables**: all 640 resolve and every block with an item drops something (the clipboard by
+  code, as Create).
+- **Striated stones generate**: Create's `create:layered_ore` is the game's `horizon:layered_ore`
+  (`horizon-world`'s `worldgen/layered_ore.rs`, Create's `LayeredOreFeature` ported), placed by
+  Create's own placed features and biome modifiers (overworld and nether).
+- **Sequenced assembly never gave its main result**: `processing::items::Rng` barely mixed its seed,
+  and the first draws of the assembly counter's seeds all came out near 0.86 (a scrap result every
+  time). Seeds now go through SplitMix64. Every chance output (millstone, crushing, fans...) shares it.
+
+Check: `tools/check_data.py` (every recipe and loot table resolves; 0 problems). In game,
+`ingame.py survival` plays a fresh survival player from raw materials (logs, andesite, iron, copper,
+zinc and gold ingots, quartz, redstone, sand, sugar cane, netherrack, and a summoned blaze) to a
+precision mechanism through crafting tables and machines it places and turns by hand crank. All 25
+steps pass: andesite alloy, shafts, cogwheels, large cogwheels, andesite casings (logs stripped with an
+axe, alloy applied, broken), water wheel, press, iron and copper sheets (press over a depot), basin,
+whisk, mixer, fluid tank, item vault, empty blaze burner, brass (a captured blaze fed logs under the
+basin, ingots thrown in, the mixer cranked), sand paper, rose quartz polished, electron tube, brass and
+golden sheets, brass hand, deployer (placed looking up, so facing down), and a precision mechanism
+from its five loops with the deployer's item swapped each step. `ingame.py items`: a backtank used in
+the air is worn and on the floor places its block; blaze cakes stack to 64 and place nothing.
+`ingame.py striated`: asurine, crimsite, limestone, ochrum and veridium found in new chunks (counted;
+no screenshot of a blob was taken).
 
 ## Survival progression round (`t3/create-survival-progression`)
 
@@ -416,5 +474,5 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 - Processing: basin side outputs.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
-  belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.
+  belt texture scrolling, machine particles, goggles overlay, copper weathering.
 - Contraptions: cart assemblers, seats (see Contraptions).
