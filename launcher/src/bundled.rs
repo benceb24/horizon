@@ -5,6 +5,10 @@
 //! `developer-install` does) and selected, so Play never looks for a version online. The `.hmod`
 //! files in `mods/` beside it are copied into the selected instance's `horizon-mods/`, where the
 //! launcher's own Mods page puts them; a new mod starts off, as an installed one does.
+//!
+//! On macOS the launcher's program is inside `Horizon Launcher.app/Contents/MacOS`: `game/` and
+//! `mods/` are looked for in the app's `Contents/Resources`, then beside the app, so the bundle
+//! can keep them outside the signed app (tools/macos_bundle.py puts them beside it).
 use crate::{backend, i18n::trf};
 use std::{fs, path::Path, path::PathBuf};
 
@@ -40,12 +44,28 @@ pub fn install() {
     }
 }
 
-/// `game/` beside the launcher's program, when it holds a game.
-fn beside() -> Option<PathBuf> {
-    let program = std::env::current_exe().ok()?;
-    let dir = program.parent()?.join(FOLDER);
-    (dir.join(backend::CLIENT).is_file() && dir.join("research-lock.json").is_file())
-        .then_some(dir)
+/// The folders that may hold `game/` and `mods/` for the launcher at `program`, first first:
+/// the program's own folder, and for a program inside a macOS app, the app's `Contents/Resources`
+/// and the folder holding the app.
+fn places(program: &Path) -> Vec<PathBuf> {
+    let mut places: Vec<PathBuf> = program.parent().map(Path::to_path_buf).into_iter().collect();
+    if let Some(app) = backend::app_bundle(program) {
+        places.push(app.join("Contents/Resources"));
+        places.extend(app.parent().map(Path::to_path_buf));
+    }
+    places
+}
+
+/// The first `game/` among `places` that holds a game.
+fn game_in(places: &[PathBuf]) -> Option<PathBuf> {
+    places.iter().map(|place| place.join(FOLDER)).find(|dir| {
+        dir.join(backend::CLIENT).is_file() && dir.join("research-lock.json").is_file()
+    })
+}
+
+/// `game/` beside the launcher's program (or its app), when it holds a game.
+pub fn beside() -> Option<PathBuf> {
+    game_in(&places(&std::env::current_exe().ok()?))
 }
 
 /// The bundle's id, from its `developer.json` (`bundle`, written when it was packaged).
@@ -110,8 +130,12 @@ fn install_from(dir: &Path) -> Result<(), String> {
 fn copy_mods() -> Result<(), String> {
     let Some(mods) = std::env::current_exe()
         .ok()
-        .and_then(|program| Some(program.parent()?.join("mods")))
-        .filter(|dir| dir.is_dir())
+        .and_then(|program| {
+            places(&program)
+                .into_iter()
+                .map(|place| place.join("mods"))
+                .find(|dir| dir.is_dir())
+        })
     else {
         return Ok(());
     };
@@ -175,4 +199,42 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_in_a_mac_app_finds_the_game_in_resources_then_beside_the_app() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("Horizon Launcher.app");
+        let program = app.join("Contents/MacOS/horizon-launcher");
+        assert_eq!(
+            places(&program),
+            [
+                app.join("Contents/MacOS"),
+                app.join("Contents/Resources"),
+                root.path().to_path_buf()
+            ]
+        );
+        let game = |place: &Path| {
+            let dir = place.join(FOLDER);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(backend::CLIENT), "").unwrap();
+            fs::write(dir.join("research-lock.json"), "{}").unwrap();
+            dir
+        };
+        assert_eq!(game_in(&places(&program)), None);
+        let outside = game(root.path());
+        assert_eq!(game_in(&places(&program)), Some(outside));
+        let inside = game(&app.join("Contents/Resources"));
+        assert_eq!(game_in(&places(&program)), Some(inside));
+    }
+
+    #[test]
+    fn a_bare_program_looks_only_beside_itself() {
+        let program = Path::new("/somewhere/horizon/horizon-launcher");
+        assert_eq!(places(program), [PathBuf::from("/somewhere/horizon")]);
+    }
 }
