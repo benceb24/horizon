@@ -207,6 +207,10 @@ pub fn tick(
         }
         // At the end: onto an empty depot ahead.
         let block = [at[0].floor() as i32, pos[1], at[2].floor() as i32];
+        // Only items over the belt itself (one just ejected is past its end).
+        if level.block(&*host, block).map(|b| b.id(&*host)).as_deref() != Some("create:belt") {
+            continue;
+        }
         let ahead = [block[0] + n[0], block[1], block[2] + n[2]];
         let leaving = level.block(&*host, block).map(|b| b.id(&*host)).as_deref()
             == Some("create:belt")
@@ -228,6 +232,21 @@ pub fn tick(
                 continue;
             }
             vel = [0.0, 0.0, 0.0];
+        } else if leaving && edge > 0.45 {
+            // `BeltInventory.eject`: off the end at the belt's speed (at least 1/8) and 1/8 up.
+            // `getVectorForOffset` at the belt's end: its far edge, half a block up, plus 6/16.
+            let out = v.max(1.0 / 8.0);
+            if entity.velocity(&*host).is_some_and(|m| m[1] <= 0.0) {
+                let edge_at = [
+                    block[0] as f64 + 0.5 + n[0] as f64 * 0.5,
+                    pos[1] as f64 + 0.5 + 6.0 / 16.0,
+                    block[2] as f64 + 0.5 + n[2] as f64 * 0.5,
+                ];
+                let _ = entity.teleport_to(host, edge_at, None);
+                let _ =
+                    entity.set_velocity(host, [n[0] as f64 * out, 1.0 / 8.0, n[2] as f64 * out]);
+            }
+            continue;
         }
         // Under a press: a stack it can press waits in the middle of the belt block.
         let above = [block[0], block[1] + 2, block[2]];

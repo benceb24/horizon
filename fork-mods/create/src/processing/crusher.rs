@@ -1,0 +1,333 @@
+//! Crushing wheels (`CrushingWheelBlock.updateControllers`, `CrushingWheelControllerBlockEntity`).
+//!
+//! Two wheels on the same axis with one block between them, turning against each other, crush
+//! what falls into the gap. Create puts an invisible controller block in the gap; here the gap
+//! stays open and the wheel on the gap's negative side keeps the controller's inventory in its
+//! own block entity (`Crush`). Only a downward-crushing pair (`facing` down, the common build)
+//! works: Create's sideways and upward controllers are not ported.
+//!
+//! A stack falling into the gap is taken whole (`intakeItem`); `remainingTime` starts at the
+//! recipe's `processing_time` (100 without one) and drops by
+//! `clamp(speed / log2(count), .25, 20)` a tick, `speed = |rpm| / 50 * 4`; under 20 the recipe
+//! (crushing, else milling) is rolled once per item, at 0 the results go into a depot below the
+//! gap or drop out under it. Living entities in the gap take `crushingDamage` (4) a tick.
+
+use mod_api::{Compound, Host, ItemStack, LevelRef, ServerHost, Tag};
+
+use crate::kinetics::geometry::{Axis, Dir};
+use crate::kinetics::world::{SPEED, f32_tag, get_f32};
+
+use super::depot;
+use super::items::{self, HostTags, Rng};
+use super::recipes::Book;
+
+const CRUSH: &str = "Crush";
+const ITEMS: &str = "Items";
+const REMAINING: &str = "Remaining";
+const APPLIED: &str = "Applied";
+/// `ProcessingInventory`: slot 0 is the input, the rest the results.
+const SLOTS: usize = 16;
+/// `kinetics.crushingDamage`.
+const DAMAGE: f32 = 4.0;
+
+/// `CrushingWheelControllerBlock.updateSpeed` then `tick`: the controller's working speed.
+pub fn working_speed(rpm: f32) -> f32 {
+    (rpm / 50.0).abs() * 4.0
+}
+
+/// The controller's facing for a wheel turning at `rpm` about `axis` with its partner on side
+/// `side` (`updateControllers`: `axis x side`, by the speed's sign and the side's direction).
+pub fn controller_facing(axis: Axis, side: Dir, rpm: f32) -> Option<Dir> {
+    let a = unit(axis);
+    let s = unit(side.axis());
+    let cross = [
+        a[1] * s[2] - a[2] * s[1],
+        a[2] * s[0] - a[0] * s[2],
+        a[0] * s[1] - a[1] * s[0],
+    ];
+    let step = rpm.signum() as i32 * if side.positive() { 1 } else { -1 };
+    let v = [cross[0] * step, cross[1] * step, cross[2] * step];
+    Dir::from_offset(v)
+}
+
+fn unit(a: Axis) -> [i32; 3] {
+    match a {
+        Axis::X => [1, 0, 0],
+        Axis::Y => [0, 1, 0],
+        Axis::Z => [0, 0, 1],
+    }
+}
+
+/// `processingSpeed`: faster for big stacks until the recipe is applied.
+pub fn processing_step(speed: f32, count: u32, applied: bool) -> f32 {
+    let divisor = if applied {
+        1.0
+    } else {
+        (count as f32).ln() / 2f32.ln()
+    };
+    let step = speed / divisor;
+    if step.is_nan() {
+        20.0
+    } else {
+        step.clamp(0.25, 20.0)
+    }
+}
+
+fn is_wheel(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis) -> bool {
+    level.block(host, pos).map(|b| b.id(host)).as_deref() == Some("create:crushing_wheel")
+        && level
+            .block_property(host, pos, "axis")
+            .and_then(|a| Axis::parse(&a))
+            == Some(axis)
+}
+
+fn speed_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> f32 {
+    host.block_entity(level, pos)
+        .and_then(|e| e.data(host))
+        .map(|d| get_f32(&d, SPEED))
+        .unwrap_or(0.0)
+}
+
+fn offset(pos: [i32; 3], d: Dir, n: i32) -> [i32; 3] {
+    let v = d.normal();
+    [pos[0] + v[0] * n, pos[1] + v[1] * n, pos[2] + v[2] * n]
+}
+
+/// The gap this wheel runs, if it is the pair's negative-side wheel and the pair crushes down.
+fn gap(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) -> Option<[i32; 3]> {
+    if rpm == 0.0 {
+        return None;
+    }
+    for side in [Dir::East, Dir::South, Dir::Up] {
+        if side.axis() == axis {
+            continue;
+        }
+        let other = offset(pos, side, 2);
+        if !is_wheel(host, level, other, axis) {
+            continue;
+        }
+        let other_rpm = speed_at(host, level, other);
+        if other_rpm == 0.0 || (other_rpm > 0.0) == (rpm > 0.0) {
+            continue;
+        }
+        if controller_facing(axis, side, rpm) != Some(Dir::Down) {
+            continue;
+        }
+        let middle = offset(pos, side, 1);
+        let open =
+            level.block(host, middle).map(|b| b.id(host)).as_deref() == Some("minecraft:air");
+        if open {
+            return Some(middle);
+        }
+    }
+    None
+}
+
+fn read_items(host: &dyn Host, c: &Compound) -> Vec<Option<ItemStack>> {
+    let mut out = vec![None; SLOTS];
+    if let Some(Tag::List(list)) = c.get(&ITEMS.into()) {
+        for (i, t) in list.iter().enumerate().take(SLOTS) {
+            if let Tag::Compound(s) = t {
+                out[i] = ItemStack::from_nbt(host, s);
+            }
+        }
+    }
+    out
+}
+
+fn write_items(host: &dyn Host, c: &mut Compound, slots: &[Option<ItemStack>]) {
+    let list = slots
+        .iter()
+        .map(|s| Tag::Compound(s.as_ref().and_then(|s| s.to_nbt(host)).unwrap_or_default()))
+        .collect();
+    c.insert(ITEMS.into(), Tag::List(list));
+}
+
+/// One server tick of a crushing wheel; true when its block entity changed.
+pub fn tick(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    pos: [i32; 3],
+    axis: Axis,
+    nbt: &mut Compound,
+) -> bool {
+    let rpm = get_f32(nbt, SPEED);
+    let Some(gap) = gap(&*host, level, pos, axis, rpm) else {
+        return false;
+    };
+    let speed = working_speed(rpm);
+    let mut state = match nbt.get(&CRUSH.into()) {
+        Some(Tag::Compound(c)) => c.clone(),
+        _ => Compound::new(),
+    };
+    let mut slots = read_items(&*host, &state);
+    let empty = slots.iter().all(Option::is_none);
+    let lo = [gap[0] as f64, gap[1] as f64, gap[2] as f64];
+    let hi = [lo[0] + 1.0, lo[1] + 1.0, lo[2] + 1.0];
+    let mut changed = false;
+    if let Some(entities) = level.entities_in(&*host, lo, hi) {
+        for entity in entities {
+            if let Some(item) = host.item_entity(entity) {
+                // An item comes in once it is down in the gap (not one just dropped out of it).
+                let inside = entity.position(&*host).is_some_and(|p| p[1] >= lo[1]);
+                if !empty || changed || !inside {
+                    continue;
+                }
+                let Some(stack) = item.stack(&*host) else {
+                    continue;
+                };
+                let id = items::item_id(&*host, &stack);
+                let time = find(&*host, book, &id).map_or(100.0, |r| r.processing_time as f32);
+                slots = vec![None; SLOTS];
+                slots[0] = Some(stack);
+                state.insert(REMAINING.into(), f32_tag(time));
+                state.insert(APPLIED.into(), Tag::Byte(0));
+                let _ = entity.discard(host);
+                changed = true;
+            } else if host.living(entity).is_some() {
+                let creative = entity
+                    .uuid(host)
+                    .and_then(|uuid| host.player(uuid))
+                    .and_then(|p| p.is_creative(&*host))
+                    .unwrap_or(false);
+                if creative {
+                    continue;
+                }
+                if entity.hurt(host, "create:crush", DAMAGE, None, None) == Some(false) {
+                    let _ = entity.hurt(host, "minecraft:generic", DAMAGE, None, None);
+                }
+            }
+        }
+    }
+    if !changed {
+        if empty {
+            return false;
+        }
+        changed = process(host, book, level, pos, gap, speed, &mut state, &mut slots);
+    }
+    if changed {
+        write_items(&*host, &mut state, &slots);
+        nbt.insert(CRUSH.into(), Tag::Compound(state));
+    }
+    changed
+}
+
+fn find(host: &dyn Host, book: &Book, id: &str) -> Option<super::recipes::Recipe> {
+    let tags = HostTags(host);
+    ["create:crushing", "create:milling"]
+        .into_iter()
+        .find_map(|kind| {
+            book.of(host, kind)
+                .iter()
+                .find(|r| r.takes_one(id, &tags))
+                .cloned()
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    pos: [i32; 3],
+    gap: [i32; 3],
+    speed: f32,
+    state: &mut Compound,
+    slots: &mut [Option<ItemStack>],
+) -> bool {
+    let applied = matches!(state.get(&APPLIED.into()), Some(Tag::Byte(1)));
+    let mut remaining = get_f32(state, REMAINING);
+    let count = slots[0].as_ref().map_or(0, ItemStack::count);
+    remaining -= processing_step(speed, count, applied);
+    state.insert(REMAINING.into(), f32_tag(remaining));
+    if remaining < 20.0 && !applied {
+        if let Some(input) = slots[0].take() {
+            let id = items::item_id(&*host, &input);
+            if let Some(recipe) = find(&*host, book, &id) {
+                let seed = level.game_time(&*host).unwrap_or(0) as u64
+                    ^ (pos[0] as u64) << 20
+                    ^ (pos[2] as u64) << 4;
+                let mut rng = Rng::new(seed);
+                let mut results = Vec::new();
+                for _ in 0..input.count() {
+                    for (id, n) in items::roll(&recipe.results, &mut rng) {
+                        if let Some(stack) = items::stack_of(&*host, &id, n) {
+                            results.push(stack);
+                        }
+                    }
+                }
+                for r in results {
+                    let _ = items::insert(&*host, slots, 1..SLOTS, r);
+                }
+            }
+        }
+        state.insert(APPLIED.into(), Tag::Byte(1));
+        return true;
+    }
+    if remaining > 0.0 {
+        return true;
+    }
+    state.insert(REMAINING.into(), f32_tag(0.0));
+    // Into a depot under the gap (`DirectBeltInputBehaviour`), else out under the gap.
+    let below = [gap[0], gap[1] - 1, gap[2]];
+    if level.block(&*host, below).map(|b| b.id(&*host)).as_deref() == Some("create:depot") {
+        if let Some(mut held) = depot::read_slots(&*host, level, below, depot::SLOTS) {
+            let mut moved = false;
+            for slot in slots.iter_mut() {
+                let Some(stack) = slot.take() else { continue };
+                if let Some(left) = items::insert(&*host, &mut held, 0..1, stack) {
+                    *slot = Some(left);
+                } else {
+                    moved = true;
+                }
+            }
+            if moved {
+                depot::write_slots(host, level, below, &held);
+            }
+        }
+        return true;
+    }
+    // `outPos`: .55 below the gap's centre, no motion down (`outSpeed`).
+    let at = [
+        gap[0] as f64 + 0.5,
+        gap[1] as f64 + 0.5 - 0.55,
+        gap[2] as f64 + 0.5,
+    ];
+    for slot in slots.iter_mut() {
+        if let Some(stack) = slot.take() {
+            let _ = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, [0.0; 3], 10);
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wheels_across_x_turning_apart_crush_down() {
+        // Wheels on axis z, the partner east: z x x = up, so the west wheel turning negative
+        // crushes down.
+        assert_eq!(
+            controller_facing(Axis::Z, Dir::East, -64.0),
+            Some(Dir::Down)
+        );
+        assert_eq!(controller_facing(Axis::Z, Dir::East, 64.0), Some(Dir::Up));
+        // The east wheel (partner west, turning the other way) agrees.
+        assert_eq!(controller_facing(Axis::Z, Dir::West, 64.0), Some(Dir::Down));
+        // Axis x, partner south: x x z = down.
+        assert_eq!(
+            controller_facing(Axis::X, Dir::South, 64.0),
+            Some(Dir::Down)
+        );
+    }
+
+    #[test]
+    fn a_single_item_steps_at_the_cap_and_a_stack_by_its_log() {
+        assert_eq!(processing_step(5.12, 1, false), 20.0);
+        assert_eq!(processing_step(5.12, 64, false), 5.12 / 6.0);
+        assert_eq!(processing_step(0.1, 64, true), 0.25);
+    }
+}

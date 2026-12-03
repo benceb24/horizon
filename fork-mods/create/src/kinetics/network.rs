@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::geometry::{Axis, Dir, NEIGHBOURHOOD, add, sub};
-use super::kinds::{Desc, Split};
+use super::kinds::{Desc, Generator, Split};
 
 pub type Pos = [i32; 3];
 
@@ -31,6 +31,10 @@ pub struct Node {
     pub desc: Desc,
     /// What the block generates now (0 for a block that generates nothing).
     pub generated: f32,
+    /// A creative motor that follows the network it was placed into instead of driving it
+    /// (`CreativeMotorBlockEntity.initialize` skips `updateGeneratedRotation` when it has a
+    /// source and `generated <= theoretical`): it adds its capacity, not its speed.
+    pub driven: bool,
 }
 
 /// One network's totals.
@@ -52,6 +56,9 @@ pub struct Outcome {
     pub speed: f32,
     /// The index of the block's network in `Solution::networks`, None when nothing turns it.
     pub network: Option<usize>,
+    /// The face its rotation comes in through (`KineticBlockEntity.source`), for blocks that
+    /// turn their faces differently (gearboxes, clutches, gearshifts).
+    pub entry: Option<Dir>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -60,6 +67,8 @@ pub struct Solution {
     pub networks: Vec<Totals>,
     /// Blocks that break: an opposed source, a loop that doesn't close, too fast.
     pub breaks: BTreeSet<Pos>,
+    /// Motors that follow their network (see [`Node::driven`]) after this solve.
+    pub driven: BTreeSet<Pos>,
 }
 
 impl Solution {
@@ -77,7 +86,7 @@ impl Solution {
 
 /// `getAxisModifier`: how a block's face at `d` turns relative to the face `entry` its source is
 /// on (1 for blocks that don't split rotation, and before a source is known).
-fn axis_modifier(desc: &Desc, entry: Option<Dir>, d: Dir) -> f32 {
+pub fn axis_modifier(desc: &Desc, entry: Option<Dir>, d: Dir) -> f32 {
     let Some(source) = entry else { return 1.0 };
     match desc.split {
         Split::None => 1.0,
@@ -194,17 +203,30 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
     let mut sol = Solution::default();
     // (speed, source face, network)
     let mut assigned: BTreeMap<Pos, (f32, Option<Dir>, usize)> = BTreeMap::new();
-    let mut sources: Vec<(Pos, f32)> = nodes
+    // A motor already driven, or just placed, waits for the other sources: Create attaches a
+    // new block to the network around it before its own generation is considered.
+    let defers = |p: &Pos, n: &Node| {
+        n.driven || (prefer.contains(p) && matches!(n.desc.generator, Generator::Motor { .. }))
+    };
+    let mut sources: Vec<(Pos, f32, bool)> = nodes
         .iter()
         .filter(|(_, n)| n.generated != 0.0)
-        .map(|(p, n)| (*p, n.generated))
+        .map(|(p, n)| (*p, n.generated, defers(p, n)))
         .collect();
-    sources.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()).then(a.0.cmp(&b.0)));
+    sources.sort_by(|a, b| {
+        a.2.cmp(&b.2)
+            .then(b.1.abs().total_cmp(&a.1.abs()))
+            .then(a.0.cmp(&b.0))
+    });
     let mut network_sources: Vec<Vec<Pos>> = Vec::new();
 
-    for (src, generated) in sources {
+    for (src, generated, deferred) in sources {
         if let Some(&(speed, _, net)) = assigned.get(&src) {
-            if speed != 0.0 && speed.signum() != generated.signum() {
+            if deferred && speed != 0.0 && generated <= speed {
+                // Driven: it turns with the network and adds its capacity.
+                sol.driven.insert(src);
+                network_sources[net].push(src);
+            } else if speed != 0.0 && speed.signum() != generated.signum() {
                 sol.breaks.insert(src);
             } else {
                 network_sources[net].push(src);
@@ -266,11 +288,12 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
     let mut networks = vec![Totals::default(); network_sources.len()];
     for (pos, node) in nodes {
         let outcome = match assigned.get(pos) {
-            Some(&(speed, _, net)) => {
+            Some(&(speed, entry, net)) => {
                 networks[net].stress += node.desc.impact * speed.abs();
                 Outcome {
                     speed,
                     network: Some(net),
+                    entry,
                 }
             }
             None => Outcome::default(),
@@ -291,8 +314,11 @@ fn is_axis_connection(from: &Desc, to: &Desc, off: Pos) -> bool {
     Dir::from_offset(off).is_some_and(|d| from.has_shaft(d) && to.has_shaft(d.opposite()))
 }
 
+/// Which of two connected blocks breaks (`propagateNewSource`'s `world.destroyBlock(pos)`): the
+/// block the rotation comes from, unless only the block it reaches was just placed (Create then
+/// propagates from that new block).
 fn pick_break(cur: Pos, next: Pos, prefer: &BTreeSet<Pos>) -> Pos {
-    if prefer.contains(&next) || !prefer.contains(&cur) {
+    if prefer.contains(&next) && !prefer.contains(&cur) {
         next
     } else {
         cur
@@ -361,6 +387,7 @@ mod tests {
         Node {
             desc: describe(block, &prop).unwrap(),
             generated,
+            driven: false,
         }
     }
 
@@ -464,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn opposed_sources_break_the_newer_one() {
+    fn a_motor_placed_against_a_running_line_follows_it_and_adds_its_capacity() {
         let nodes = line(vec![
             (
                 [0, 0, 0],
@@ -477,7 +504,73 @@ mod tests {
             ),
         ]);
         let sol = solve(&nodes, &BTreeSet::from([[2, 0, 0]]));
+        assert!(sol.breaks.is_empty());
+        assert_eq!(sol.driven, BTreeSet::from([[2, 0, 0]]));
+        assert_eq!(sol.effective_speed([1, 0, 0]), 16.0);
+        assert_eq!(sol.effective_speed([2, 0, 0]), 16.0);
+        assert_eq!(sol.networks[0].capacity, 2.0 * 16384.0 * 16.0);
+        // Next tick, remembered as driven, it still follows.
+        let mut later = nodes.clone();
+        later.get_mut(&[2, 0, 0]).unwrap().driven = true;
+        let sol = solve(&later, &BTreeSet::new());
+        assert!(sol.breaks.is_empty());
+        assert_eq!(sol.effective_speed([1, 0, 0]), 16.0);
+        // Alone, it drives again.
+        later.remove(&[0, 0, 0]);
+        let sol = solve(&later, &BTreeSet::new());
+        assert!(sol.driven.is_empty());
+        assert_eq!(sol.effective_speed([1, 0, 0]), -16.0);
+    }
+
+    #[test]
+    fn a_crank_turned_against_its_network_breaks() {
+        let nodes = line(vec![
+            (
+                [0, 0, 0],
+                node("creative_motor", &[("facing", "east")], 16.0),
+            ),
+            ([1, 0, 0], node("shaft", &[("axis", "x")], 0.0)),
+            ([2, 0, 0], node("hand_crank", &[("facing", "east")], 32.0)),
+        ]);
+        let sol = solve(&nodes, &BTreeSet::from([[2, 0, 0]]));
+        assert!(
+            sol.breaks.is_empty(),
+            "the faster crank overpowers: {sol:?}"
+        );
+        let nodes = line(vec![
+            (
+                [0, 0, 0],
+                node("creative_motor", &[("facing", "east")], 64.0),
+            ),
+            ([1, 0, 0], node("shaft", &[("axis", "x")], 0.0)),
+            (
+                [2, 0, 0],
+                // Turned backwards (sneaking).
+                node("hand_crank", &[("facing", "east")], -32.0),
+            ),
+        ]);
+        let sol = solve(&nodes, &BTreeSet::from([[2, 0, 0]]));
         assert_eq!(sol.breaks, BTreeSet::from([[2, 0, 0]]));
+    }
+
+    #[test]
+    fn overspeed_breaks_the_block_the_rotation_comes_from() {
+        // A 256 rpm motor into a large cog meshing a small one (512 rpm), all placed at once:
+        // Create destroys the large cog it propagates from.
+        let nodes = line(vec![
+            (
+                [0, 0, 0],
+                node("creative_motor", &[("facing", "east")], 256.0),
+            ),
+            ([1, 0, 0], node("shaft", &[("axis", "x")], 0.0)),
+            ([2, 0, 0], node("large_cogwheel", &[("axis", "x")], 0.0)),
+            ([2, 1, 1], node("cogwheel", &[("axis", "x")], 0.0)),
+        ]);
+        let all = nodes.keys().copied().collect();
+        assert_eq!(solve(&nodes, &all).breaks, BTreeSet::from([[2, 0, 0]]));
+        // A small cog placed beside a running large one breaks itself.
+        let sol = solve(&nodes, &BTreeSet::from([[2, 1, 1]]));
+        assert_eq!(sol.breaks, BTreeSet::from([[2, 1, 1]]));
     }
 
     #[test]

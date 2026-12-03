@@ -15,7 +15,6 @@ pub const RUNNING_TICKS: &str = "RunningTicks";
 pub const PROCESSING: &str = "ProcessingTicks";
 pub const START: &str = "Start";
 pub const RESUME: &str = "Resume";
-const SCAN: &str = "Scan";
 
 /// `processingTicks` for a recipe of `time` ticks at `speed` rpm.
 pub fn processing_ticks(speed: f32, time: u32) -> i32 {
@@ -51,6 +50,12 @@ pub struct Outcome {
     pub sync: bool,
 }
 
+/// `IRotate.SpeedLevel.MEDIUM` (`kinetics.mediumSpeed`): the mixer's minimum speed.
+pub const MIN_SPEED: f32 = 30.0;
+const RECIPE_TIME: &str = "RecipeTime";
+
+/// One tick of a mixer (`MechanicalMixerBlockEntity.tick`, after `BasinOperatingBlockEntity`'s
+/// `updateBasin`, which here looks every tick while the mixer is idle).
 pub fn tick(
     host: &mut dyn ServerHost,
     book: &Book,
@@ -59,42 +64,28 @@ pub fn tick(
     nbt: &mut Compound,
 ) -> Outcome {
     let speed = get_f32(nbt, SPEED);
+    let fast_enough = speed.abs() >= MIN_SPEED;
     let basin_pos = [pos[0], pos[1] - 2, pos[2]];
     let now = level.game_time(&*host).unwrap_or(0);
-    if !get_bool(nbt, RUNNING) {
-        if speed == 0.0 {
-            return Outcome {
-                changed: false,
-                sync: false,
-            };
-        }
-        let scan = get_i32(nbt, SCAN);
-        if scan > 0 {
-            nbt.insert(SCAN.into(), Tag::Int(scan - 1));
-            return Outcome {
-                changed: true,
-                sync: false,
-            };
-        }
-        nbt.insert(SCAN.into(), Tag::Int(10));
-        if basin::process(host, book, level, basin_pos, "create:mixing", false, 0) {
+    let mut sync = false;
+    let mut changed = false;
+    // `updateBasin`: a turning mixer that isn't running starts on a matching recipe.
+    if !get_bool(nbt, RUNNING)
+        && fast_enough
+        && let Some(time) = basin::matching(host, book, level, basin_pos, "create:mixing", false, 0)
+    {
+        {
             nbt.insert(RUNNING.into(), bool_tag(true));
             nbt.insert(RUNNING_TICKS.into(), Tag::Int(0));
             nbt.insert(PROCESSING.into(), Tag::Int(-1));
+            nbt.insert(RECIPE_TIME.into(), Tag::Int(time as i32));
             nbt.insert(START.into(), Tag::Long(now));
             nbt.insert(RESUME.into(), Tag::Long(0));
-            return Outcome {
-                changed: true,
-                sync: true,
-            };
+            sync = true;
+            changed = true;
         }
-        return Outcome {
-            changed: true,
-            sync: false,
-        };
     }
     let mut ticks = get_i32(nbt, RUNNING_TICKS);
-    let mut sync = false;
     if ticks >= 40 {
         nbt.insert(RUNNING.into(), bool_tag(false));
         nbt.insert(RUNNING_TICKS.into(), Tag::Int(0));
@@ -103,21 +94,39 @@ pub fn tick(
             sync: true,
         };
     }
-    if speed == 0.0 && ticks < 20 {
-        ticks = 40 - ticks;
+    if !get_bool(nbt, RUNNING) {
+        return Outcome { changed, sync };
+    }
+    if speed == 0.0 || !fast_enough {
+        if ticks < 20 {
+            ticks = 40 - ticks;
+        } else if ticks == 20 {
+            ticks += 1;
+        }
+        sync = true;
     }
     if ticks == 20 {
         let processing = get_i32(nbt, PROCESSING);
         if processing < 0 {
+            let time = get_i32(nbt, RECIPE_TIME).max(0) as u32;
             nbt.insert(
                 PROCESSING.into(),
-                Tag::Int(processing_ticks(speed.max(1.0), 0)),
+                Tag::Int(processing_ticks(speed.abs().max(1.0), time)),
             );
         } else if processing <= 1 {
             ticks += 1;
             nbt.insert(PROCESSING.into(), Tag::Int(-1));
             let seed = now as u64 ^ ((pos[0] as u64) << 16) ^ pos[2] as u64;
-            basin::process(host, book, level, basin_pos, "create:mixing", true, seed);
+            basin::matching(host, book, level, basin_pos, "create:mixing", true, seed);
+            // `applyBasinRecipe`: with the recipe matching again (`canContinueProcessing`: the
+            // port's basin has no side output buffer), keep mixing at the bottom
+            // (`continueWithPreviousRecipe`).
+            if let Some(time) =
+                basin::matching(host, book, level, basin_pos, "create:mixing", false, 0)
+            {
+                ticks = 20;
+                nbt.insert(RECIPE_TIME.into(), Tag::Int(time as i32));
+            }
             nbt.insert(RESUME.into(), Tag::Long(now));
             sync = true;
         } else {

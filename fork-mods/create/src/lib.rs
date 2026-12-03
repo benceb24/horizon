@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use mod_api::{
     BlockEntityPart, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockPart, BlockState, ClientHost, Compound, Hooks, Host, HostSide,
-    InteractionResult, LevelHost, LevelSide, LevelTickPostEvent, ModelBakingCompletedEvent,
-    OnBlockStateChangeEvent, Registrar, RegistrationContext, ServerHost, StandaloneModelsEvent,
-    StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
+    BlockEntityUpdateTagEvent, BlockPart, BlockState, ClientHost, Compound, Hooks, Host,
+    HostBlockStates, HostSide, InteractionResult, LevelHost, LevelSide, LevelTickPostEvent,
+    ModelBakingCompletedEvent, OnBlockStateChangeEvent, Registrar, RegistrationContext, ServerHost,
+    StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
 pub mod kinetics;
@@ -44,6 +44,8 @@ struct CreateBlock {
     path: &'static str,
     placement: Option<placement::Placement>,
     kinetics: Option<Arc<Kinetics>>,
+    /// The network's state, also for blocks outside it (the large wheel's structure).
+    wheels: Arc<Kinetics>,
 }
 
 /// The kinetic block entity: ticking generators and machines, what clients receive, the drawing.
@@ -54,17 +56,98 @@ struct KineticEntity {
     fans: Arc<processing::fan::Timers>,
 }
 
-/// The depot's block entity: what clients receive and the items drawn on it.
-struct DepotEntity;
+/// The depot's block entity: items landing on it, what clients receive and the items drawn on it.
+struct DepotEntity {
+    kinetics: Arc<Kinetics>,
+}
 
 /// Blocks with item slots: the depot's display follows its contents.
 struct DepotBlock {
     slots: usize,
 }
 
+/// The chute's block entity: the falling stack, what clients receive and the item drawn.
+struct ChuteEntity {
+    kinetics: Arc<Kinetics>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for ChuteEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ChuteEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let before = (event.entity.items.clone(), event.entity.nbt.clone());
+        let entity = &mut *event.entity;
+        let changed =
+            logistics::chute::tick(host, level, event.pos, &mut entity.items, &mut entity.nbt);
+        let had = before.0.first().cloned().flatten().is_some();
+        let has = entity.items.first().cloned().flatten().is_some();
+        if had != has {
+            let display = processing::items::display(&*host, &entity.items);
+            entity
+                .nbt
+                .insert(processing::items::DISPLAY.into(), display);
+        }
+        if changed {
+            self.kinetics.sync(level.dimension_id(), event.pos);
+        }
+        if !changed || (before.0 == event.entity.items && before.1 == event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [processing::items::DISPLAY, logistics::chute::POSITION] {
+            if let Some(v) = event.entity.nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
+        Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_chute(host, &event.entity.nbt, &mut *event.draw);
+    }
+}
+
+/// The funnel's block entity: extracting from or collecting into the inventory behind it.
+struct FunnelEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for FunnelEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for FunnelEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !logistics::funnel::tick(host, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
 /// The basin's and the blaze burner's block entity.
 struct BasinEntity {
     kinetics: Arc<Kinetics>,
+    models: Arc<render::Models>,
 }
 
 #[mod_api::horizon_part]
@@ -75,20 +158,58 @@ impl BlockPart for CreateBlock {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
         let rule = placement::rule_for(self.path, self.placement)?;
-        placement::place(level, event, rule).map(Some)
+        placement::place(level, event, rule)
     }
 
     fn on_block_state_change(&self, level: LevelSide, event: &mut OnBlockStateChangeEvent) {
-        let Some(kinetics) = &self.kinetics else {
-            return;
-        };
         if event.predicted || !matches!(level, LevelSide::Server(_)) {
             return;
         }
+        if matches!(
+            self.path,
+            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+        ) && event.state == event.new
+        {
+            // `getStateForPlacement`: placed powered when it has a signal.
+            self.wheels.redstone_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
+        if matches!(
+            self.path,
+            "large_water_wheel" | "water_wheel_structure" | "belt"
+        ) {
+            self.wheels.wheel_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+                event.old,
+                event.new,
+            );
+        }
+        let Some(kinetics) = &self.kinetics else {
+            return;
+        };
         kinetics.changed(
             event.dimension.key().id(),
             [event.pos.x, event.pos.y, event.pos.z],
         );
+    }
+
+    fn neighbor_changed(
+        &self,
+        _level: &mut dyn mod_api::LevelTicksHost,
+        event: &mut mod_api::NeighborChangedEvent,
+    ) {
+        if matches!(
+            self.path,
+            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+        ) {
+            self.wheels.redstone_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
     }
 
     fn use_item_on(
@@ -96,13 +217,16 @@ impl BlockPart for CreateBlock {
         host: &mut dyn ServerHost,
         event: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
+        if self.path == "hand_crank" {
+            return self.crank(host, event.click);
+        }
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
         match self.path {
             "depot" => processing::depot::on_use(host, event.click),
             "basin" => processing::basin::on_use(host, event.click),
-            "blaze_burner" => processing::basin::feed_burner(host, event.click),
+            "blaze_burner" => processing::burner::on_use(host, event.click),
             "shaft" => logistics::belt::connector_click(host, &BELT_CLICKS, event.click),
             _ => None,
         }
@@ -119,21 +243,37 @@ impl BlockPart for CreateBlock {
             "basin" => return processing::basin::on_use(host, event.click),
             _ => {}
         }
+        self.crank(host, event.click)
+    }
+}
+
+impl CreateBlock {
+    /// `HandCrankBlock.useItemOn` (any hand, any item, an empty one too): `turn(isShiftKeyDown)`
+    /// and `crankHungerMultiplier` (0.01) times 32 rpm of exhaustion.
+    fn crank(
+        &self,
+        host: &mut dyn ServerHost,
+        click: &mod_api::BlockClick<'_>,
+    ) -> Option<InteractionResult> {
         let kinetics = self.kinetics.as_ref()?;
         if !matches!(self.path, "hand_crank") && !self.path.ends_with("valve_handle") {
             return None;
         }
-        let level = host.level(event.click.dimension.key().id())?;
-        let pos = event.click.pos;
+        let level = host.level(click.dimension.key().id())?;
+        let pos = click.pos;
         let entity = host.block_entity(level, pos)?;
         let old = entity.data(&*host).unwrap_or_default();
+        let backwards = wrench::sneaking(&*host, click.player_entity_id);
         let mut data = Compound::new();
         data.insert(kw::IN_USE.into(), mod_api::Tag::Int(10));
-        data.insert(kw::BACKWARDS.into(), kw::bool_tag(false));
+        data.insert(kw::BACKWARDS.into(), kw::bool_tag(backwards));
         let _ = entity.merge_data(host, data);
-        // A crank that starts turning (or turns another way) changes its network.
-        if kw::get_i32(&old, kw::IN_USE) == 0 {
-            kinetics.changed(event.click.dimension.key().id(), pos);
+        // `turn`: a crank that starts turning (or turns another way) changes its network.
+        if kw::get_i32(&old, kw::IN_USE) == 0 || kw::get_bool(&old, kw::BACKWARDS) != backwards {
+            kinetics.changed(click.dimension.key().id(), pos);
+        }
+        if let Some(player) = host.player(click.player) {
+            let _ = player.add_exhaustion(host, 32.0 * 0.01);
         }
         Some(InteractionResult::Success)
     }
@@ -141,6 +281,16 @@ impl BlockPart for CreateBlock {
 
 #[mod_api::horizon_part]
 impl BlockPart for KineticEntity {}
+
+/// The Create path of a state's block (`crushing_wheel`).
+fn path_of(host: &dyn Host, state: BlockState) -> Option<&'static str> {
+    let states = host.block_states();
+    let name = mod_api::BlockMetadata::name(&states, state.block()).ok()?;
+    KINETIC_BLOCKS
+        .iter()
+        .copied()
+        .find(|p| name.strip_prefix("create:") == Some(*p))
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for KineticEntity {
@@ -156,6 +306,7 @@ impl BlockEntityPart for KineticEntity {
                 | "mechanical_mixer"
                 | "encased_fan"
                 | "belt"
+                | "crushing_wheel"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -202,15 +353,15 @@ impl BlockEntityPart for KineticEntity {
             kinetics::kinds::Look::Fan => {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                 let time = level.game_time(&*host).unwrap_or(0);
-                if time % processing::fan::STEP as i64 != 0 {
-                    return;
-                }
+                let process = time % processing::fan::STEP as i64 == 0;
                 let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
                 let facing = level
                     .block_property(&*host, pos, "facing")
                     .and_then(|f| kinetics::geometry::Dir::parse(&f))
                     .unwrap_or(kinetics::geometry::Dir::Up);
-                processing::fan::tick(host, &self.book, &self.fans, level, pos, facing, speed);
+                processing::fan::tick(
+                    host, &self.book, &self.fans, level, pos, facing, speed, process,
+                );
                 return;
             }
             kinetics::kinds::Look::Mixer => {
@@ -240,6 +391,20 @@ impl BlockEntityPart for KineticEntity {
             }
             _ => {}
         }
+        if path_of(&*host, state) == Some("crushing_wheel") {
+            let changed = processing::crusher::tick(
+                host,
+                &self.book,
+                level,
+                pos,
+                desc.axis,
+                &mut event.entity.nbt,
+            );
+            if !changed {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         match desc.generator {
             Generator::Crank { .. } => {
                 let in_use = kw::get_i32(&event.entity.nbt, kw::IN_USE);
@@ -263,7 +428,8 @@ impl BlockEntityPart for KineticEntity {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
                 }
-                let score = kinetics::water::flow_score(&*host, level, pos, desc.axis);
+                let large = matches!(desc.generator, Generator::WaterWheel { size: 2 });
+                let score = kinetics::water::flow_score(&*host, level, pos, desc.axis, large);
                 if score == kw::get_i32(&event.entity.nbt, kw::FLOW) {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
@@ -291,6 +457,9 @@ impl BlockEntityPart for KineticEntity {
             kw::OVERSTRESSED.into(),
             kw::bool_tag(kw::get_bool(nbt, kw::OVERSTRESSED)),
         );
+        if let Some(v) = nbt.get(&kw::SOURCE.into()) {
+            tag.insert(kw::SOURCE.into(), v.clone());
+        }
         for key in [
             processing::press::RUNNING,
             processing::press::MODE,
@@ -338,6 +507,30 @@ impl BlockPart for DepotEntity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for DepotEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let slots = &mut event.entity.items;
+        if slots.len() < processing::depot::SLOTS {
+            return;
+        }
+        if processing::depot::catch_landed(host, level, event.pos, slots) {
+            let display = processing::items::display(&*host, slots);
+            event
+                .entity
+                .nbt
+                .insert(processing::items::DISPLAY.into(), display);
+            *event.reply = mod_api::BlockEntityTickReply::default();
+            self.kinetics.sync(level.dimension_id(), event.pos);
+        }
+    }
+
     fn block_entity_update_tag(
         &self,
         event: &mut BlockEntityUpdateTagEvent<'_>,
@@ -373,17 +566,26 @@ impl BlockEntityPart for BasinEntity {
             .map(|b| b.id(&*host) == "create:blaze_burner")
             .unwrap_or(false);
         if burner {
-            if !processing::basin::tick_burner(&mut event.entity.nbt) {
+            // `BlazeBurnerBlock.newBlockEntity`: an empty burner (`blaze=none`) has no block
+            // entity, so nothing ticks.
+            if level.block_property(&*host, pos, "blaze").as_deref() == Some("none") {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                return;
+            }
+            let before = event.entity.nbt.clone();
+            let heat = processing::burner::tick(&mut event.entity.nbt);
+            let shown = level.block_property(&*host, pos, "blaze");
+            if shown.as_deref() != Some(heat.name()) {
+                // `setBlockHeat`, once this level's block entities have ticked.
+                self.kinetics
+                    .set_property_later(level.dimension_id(), pos, "blaze", heat.name());
+            }
+            if event.entity.nbt == before {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
             return;
         }
-        // A basin looks for items thrown in every 10 ticks.
-        let time = level.game_time(&*host).unwrap_or(0);
-        if (time + (pos[0] + pos[2]) as i64).rem_euclid(10) != 0 {
-            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
-            return;
-        }
+        // Items thrown in go in as they land (`BasinBlock.updateEntityAfterFallOn`).
         let mut slots = event.entity.items.clone();
         if slots.len() >= processing::basin::SLOTS
             && processing::basin::pull_items(host, level, pos, &mut slots)
@@ -412,7 +614,14 @@ impl BlockEntityPart for BasinEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
+        let states = host.block_states();
+        let burner = mod_api::BlockMetadata::name(&states, event.state.block())
+            .is_ok_and(|n| n == "create:blaze_burner");
+        if burner {
+            render::draw_burner(host, &self.models, event.pos, event.state, &mut *event.draw);
+        } else {
+            render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
+        }
     }
 }
 
@@ -442,7 +651,12 @@ impl Hooks for Mod {
             .block_entity_type("depot")
             .blocks(&["depot"])
             .build();
-        let attached = registrar.block_entity_part(&depots, DepotEntity);
+        let attached = registrar.block_entity_part(
+            &depots,
+            DepotEntity {
+                kinetics: Arc::clone(&self.kinetics),
+            },
+        );
         debug_assert!(
             attached.is_ok(),
             "the depot part attaches once: {attached:?}"
@@ -463,6 +677,7 @@ impl Hooks for Mod {
             &basins,
             BasinEntity {
                 kinetics: Arc::clone(&self.kinetics),
+                models: Arc::clone(&self.models),
             },
         );
         debug_assert!(
@@ -477,6 +692,33 @@ impl Hooks for Mod {
                 slots: processing::basin::SLOTS,
             },
         );
+        let wrench = registrar.item_key("create:wrench");
+        registrar.item_part(wrench, wrench::WrenchItem);
+        let chutes = registrar
+            .block_entity_type("chute")
+            .blocks(&["chute"])
+            .build();
+        let attached = registrar.block_entity_part(
+            &chutes,
+            ChuteEntity {
+                kinetics: Arc::clone(&self.kinetics),
+            },
+        );
+        debug_assert!(
+            attached.is_ok(),
+            "the chute part attaches once: {attached:?}"
+        );
+        let funnels = registrar
+            .block_entity_type("funnel")
+            .blocks(&["andesite_funnel", "brass_funnel"])
+            .build();
+        let attached = registrar.block_entity_part(&funnels, FunnelEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the funnel part attaches once: {attached:?}"
+        );
+        let chute = registrar.block_key("create:chute");
+        registrar.block_container(&chute, logistics::chute::container());
         let millstone = registrar.block_key("create:millstone");
         registrar.block_container(&millstone, processing::millstone::container());
 
@@ -484,6 +726,10 @@ impl Hooks for Mod {
         paths.push("depot");
         paths.push("basin");
         paths.push("blaze_burner");
+        paths.push("water_wheel_structure");
+        paths.push("chute");
+        paths.push("andesite_funnel");
+        paths.push("brass_funnel");
         for (path, _) in placement::DECLARED {
             if !paths.contains(path) {
                 paths.push(path);
@@ -498,6 +744,7 @@ impl Hooks for Mod {
                     path,
                     placement: placement::declared(path),
                     kinetics: kinetic.then(|| Arc::clone(&self.kinetics)),
+                    wheels: Arc::clone(&self.kinetics),
                 },
             );
         }

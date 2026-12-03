@@ -1,7 +1,8 @@
 //! The encased fan's bulk processing (`AirCurrent`, `FanProcessing`).
 //!
-//! A turning fan blows along its facing (against it when its speed is negative) for
-//! `lerp(min(|rpm| / 256, 1), 3, 20)` blocks, up to the first block that stops air. A catalyst in
+//! A turning fan's current lies on its facing side for `lerp(min(|rpm| / 256, 1), 3, 20)` blocks,
+//! up to the first block that stops air; it pushes entities away (or pulls them in, by the
+//! speed's sign) every tick. A catalyst in
 //! the current (`FanProcessingType.parseAt`) sets what the air does from there on: water washes
 //! (`create:splashing`), fire or a lit campfire smokes (`minecraft:smoking`), lava or a burning
 //! blaze burner blasts (`minecraft:blasting`, else smelting), soul fire haunts (`create:haunting`).
@@ -67,11 +68,28 @@ fn catalyst(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Option<
                 });
             }
         }
-        "create:blaze_burner"
-            if super::basin::heat(host, level, [pos[0], pos[1] + 1, pos[2]])
-                != super::recipes::Heat::None =>
-        {
-            return Some(Kind::Blasting);
+        // `BlastingType` / `SmokingType.isValidAt`: a burner blasts from fading up and smokes
+        // while smouldering; a lit burner smokes with a regular flame, haunts with a soul one.
+        "create:blaze_burner" => {
+            use super::burner::HeatLevel as H;
+            let heat = level
+                .block_property(host, pos, "blaze")
+                .map(|b| H::parse(&b))
+                .unwrap_or(H::None);
+            return match heat {
+                H::Smouldering => Some(Kind::Smoking),
+                H::Fading | H::Kindled | H::Seething => Some(Kind::Blasting),
+                H::None => None,
+            };
+        }
+        "create:lit_blaze_burner" => {
+            return Some(
+                if level.block_property(host, pos, "flame_type").as_deref() == Some("soul") {
+                    Kind::Haunting
+                } else {
+                    Kind::Smoking
+                },
+            );
         }
         _ => {}
     }
@@ -92,7 +110,60 @@ fn passes(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
     })
 }
 
-/// One step of a fan at `pos` facing `facing`, turning at `speed`.
+/// The air current in front of a fan at `pos` facing `facing` (`AirCurrent.rebuild`): it always
+/// lies on the facing side, up to the first block that stops air. Pushing, a catalyst sets the air
+/// from it outwards; pulling, from it towards the fan. One entry per block, nearest first.
+pub fn current(
+    host: &dyn mod_api::Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    facing: Dir,
+    pushing: bool,
+    range: i32,
+) -> Vec<Option<Kind>> {
+    let n = facing.normal();
+    let at = |d: i32| [pos[0] + n[0] * d, pos[1] + n[1] * d, pos[2] + n[2] * d];
+    let mut limit = 0;
+    for d in 1..=range {
+        if catalyst(host, level, at(d)).is_none() && !passes(host, level, at(d)) {
+            break;
+        }
+        limit = d;
+    }
+    let mut kinds = vec![None; limit as usize];
+    let mut current = None;
+    let order: Vec<i32> = if pushing {
+        (1..=limit).collect()
+    } else {
+        (1..=limit).rev().collect()
+    };
+    for d in order {
+        if let Some(k) = catalyst(host, level, at(d)) {
+            current = Some(k);
+        }
+        kinds[(d - 1) as usize] = current;
+    }
+    kinds
+}
+
+/// `AirCurrent.tickAffectedEntities`' push: the velocity change for an entity `distance` blocks
+/// from the fan's centre in a current `limit` long, moving at `motion`.
+pub fn push(
+    flow: [i32; 3],
+    speed: f32,
+    sneaking: bool,
+    distance: f64,
+    limit: f64,
+    motion: [f64; 3],
+) -> [f64; 3] {
+    let modifier = if sneaking { 4096.0 } else { 512.0 };
+    let acceleration = speed.abs() as f64 / modifier / (distance.max(1e-3) / limit);
+    std::array::from_fn(|i| ((flow[i] as f64 * acceleration - motion[i]).clamp(-5.0, 5.0)) / 8.0)
+}
+
+/// One tick of a fan at `pos` facing `facing`, turning at `speed`: entities in the current are
+/// pushed or pulled every tick; dropped stacks are processed every `STEP` ticks.
+#[allow(clippy::too_many_arguments)]
 pub fn tick(
     host: &mut dyn ServerHost,
     book: &Book,
@@ -101,6 +172,7 @@ pub fn tick(
     pos: [i32; 3],
     facing: Dir,
     speed: f32,
+    process: bool,
 ) {
     if speed == 0.0 {
         return;
@@ -110,21 +182,10 @@ pub fn tick(
     } else {
         facing.opposite()
     };
-    let n = flow.normal();
-    let range = reach(speed);
-    // The kind of air at each distance along the current.
-    let mut kinds: Vec<Option<Kind>> = Vec::new();
-    let mut current = None;
-    for d in 1..=range {
-        let p = [pos[0] + n[0] * d, pos[1] + n[1] * d, pos[2] + n[2] * d];
-        if let Some(k) = catalyst(&*host, level, p) {
-            current = Some(k);
-        } else if !passes(&*host, level, p) {
-            break;
-        }
-        kinds.push(current);
-    }
-    if kinds.iter().all(Option::is_none) {
+    let pushing = flow == facing;
+    let n = facing.normal();
+    let kinds = current(&*host, level, pos, facing, pushing, reach(speed));
+    if kinds.is_empty() {
         return;
     }
     let far = kinds.len() as i32;
@@ -141,6 +202,34 @@ pub fn tick(
     let Some(entities) = level.entities_in(&*host, lo, hi) else {
         return;
     };
+    let centre = [
+        pos[0] as f64 + 0.5,
+        pos[1] as f64 + 0.5,
+        pos[2] as f64 + 0.5,
+    ];
+    let flow_n = flow.normal();
+    for &entity in &entities {
+        let Some(at) = entity.position(&*host) else {
+            continue;
+        };
+        let player = entity.uuid(host).and_then(|u| host.player(u));
+        if player.is_some_and(|p| p.is_creative(&*host) == Some(true)) {
+            // Create lets creative flyers be; the port can't read flying, so all creative players.
+            continue;
+        }
+        let sneaking = entity.is_shift_key_down(&*host).unwrap_or(false);
+        let distance = (0..3)
+            .map(|i| (at[i] - centre[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        let motion = entity.velocity(&*host).unwrap_or([0.0; 3]);
+        let delta = push(flow_n, speed, sneaking, distance, far as f64, motion);
+        let _ = entity.push(host, delta);
+        let _ = entity.set_fall_distance(host, 0.0);
+    }
+    if !process || kinds.iter().all(Option::is_none) {
+        return;
+    }
     let tags_seed = level.game_time(&*host).unwrap_or(0) as u64;
     let mut rng = Rng::new(tags_seed ^ ((pos[0] as u64) << 24) ^ pos[2] as u64);
     for entity in entities {
@@ -195,6 +284,12 @@ pub fn tick(
     }
 }
 
+/// Items that don't burn (`DataComponents.FIRE_RESISTANT`, `damage_resistant` against fire in
+/// 26.3): the netherite gear and blocks.
+fn fire_resistant(id: &str) -> bool {
+    id.contains("netherite") || id == "minecraft:ancient_debris"
+}
+
 /// What a whole stack becomes in `kind` air; None when nothing.
 fn convert(
     host: &dyn mod_api::Host,
@@ -205,12 +300,29 @@ fn convert(
 ) -> Option<Vec<ItemStack>> {
     let id = items::item_id(host, stack);
     let tags = HostTags(host);
-    let recipe = kind.recipe_types().iter().find_map(|t| {
+    let find = |t: &str| {
         book.of(host, t)
             .iter()
             .find(|r| r.takes_one(&id, &tags))
             .cloned()
-    })?;
+    };
+    let recipe = if kind == Kind::Blasting {
+        // `BlastingType.process`: the smelting (else blasting) recipe, unless smoking gives the
+        // same item (food burns); anything else not fire resistant burns away (`canProcess`).
+        let smelt = find("minecraft:smelting").or_else(|| find("minecraft:blasting"));
+        let smoke = find("minecraft:smoking");
+        let same = |a: &super::recipes::Recipe, b: &super::recipes::Recipe| {
+            a.results.first().map(|r| &r.item) == b.results.first().map(|r| &r.item)
+        };
+        match smelt {
+            Some(s) if smoke.as_ref().is_none_or(|k| !same(k, &s)) => s,
+            Some(_) => return Some(Vec::new()),
+            None if fire_resistant(&id) => return None,
+            None => return Some(Vec::new()),
+        }
+    } else {
+        kind.recipe_types().iter().find_map(|t| find(t))?
+    };
     let mut totals: Vec<(String, u32)> = Vec::new();
     for _ in 0..stack.count() {
         for (item, n) in items::roll(&recipe.results, rng) {
@@ -241,5 +353,19 @@ mod tests {
         assert_eq!(reach(128.0), 11);
         assert_eq!(reach(256.0), 20);
         assert_eq!(reach(-256.0), 20);
+    }
+
+    #[test]
+    fn the_push_grows_nearer_the_fan_and_sneaking_holds_on() {
+        // 64 rpm, 2 blocks out of 8: 64 / 512 / (2 / 8) = 0.5 a tick, an eighth of it at once.
+        let d = push([1, 0, 0], 64.0, false, 2.0, 8.0, [0.0; 3]);
+        assert_eq!(d, [0.0625, 0.0, 0.0]);
+        let sneaking = push([1, 0, 0], 64.0, true, 2.0, 8.0, [0.0; 3]);
+        assert_eq!(sneaking[0], 0.0625 / 8.0);
+        // Already moving at the target: no change.
+        assert_eq!(
+            push([0, -1, 0], 64.0, false, 2.0, 8.0, [0.0, -0.5, 0.0]),
+            [0.0; 3]
+        );
     }
 }

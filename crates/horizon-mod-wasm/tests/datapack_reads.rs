@@ -7,7 +7,22 @@ struct World(
     DatapackRegistrySet,
     std::cell::Cell<[u32; 3]>,
     std::cell::Cell<bool>,
+    CountingTags,
 );
+/// The merged-tag service, reached through the host a hook lends (no hook lends `Tags` alone).
+#[derive(Default)]
+struct CountingTags(std::cell::Cell<u32>);
+impl Tags for CountingTags {
+    fn key(&self, _: &Identifier) -> Option<TagKey> {
+        self.0.set(self.0.get() + 1);
+        None
+    }
+}
+impl mod_api::prelude::TagsHost for World {
+    fn tags(&self) -> &dyn Tags {
+        &self.3
+    }
+}
 impl Host for World {
     fn backend(&self) -> Option<BackendRef<'_>> {
         Some(BackendRef::of(self))
@@ -15,7 +30,7 @@ impl Host for World {
 }
 impl Backend for World {}
 mod_api::impl_backend_areas!(World, except(levels));
-mod_api::impl_host_areas!(World, except(levels, keys));
+mod_api::impl_host_areas!(World, except(levels, keys, tags));
 impl mod_api::prelude::LevelsHost for World {
     fn is_loaded(&self, id: &str) -> bool {
         if id == "datapack_fixture_completed" {
@@ -162,11 +177,17 @@ fn real_wasm_datapack_reads_preserve_values_and_ordering() {
             DatapackRegistrySet::first(candidate, 8),
             std::cell::Cell::new([0; 3]),
             std::cell::Cell::new(false),
+            CountingTags::default(),
         );
         mod_api::testing::with_mods(loaded.mods.into(), || {
             mod_api::__private::mark_game_thread();
             let _phase = mod_api::__private::PhaseOwner::scope(mod_api::__private::ModPhase::World);
             mod_api::dispatch_server_started(&mut world, true);
+            assert_eq!(
+                world.3.0.get(),
+                1,
+                "the guest's tags() reaches the host's tags"
+            );
             assert!(
                 world.2.get(),
                 "all assertions in the guest must finish; calls: {:?}",

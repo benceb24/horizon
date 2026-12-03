@@ -18,7 +18,6 @@ pub const SLOTS: usize = 10;
 pub const INPUT: usize = 0;
 pub const OUTPUTS: std::ops::Range<usize> = 1..10;
 const TIMER: &str = "Timer";
-const SCAN: &str = "Scan";
 
 pub fn container() -> ModContainer {
     let mut faces: [Vec<usize>; 6] = std::array::from_fn(|_| OUTPUTS.collect());
@@ -51,21 +50,13 @@ pub fn tick(
         return false;
     }
     let speed = get_f32(nbt, SPEED);
-    if speed == 0.0 {
-        return false;
+    // Items dropped on top go in whether it turns or not (`MillstoneBlock.updateEntityAfterFallOn`).
+    let mut changed = false;
+    if slots[INPUT].is_none() {
+        changed = pull_from_above(host, level, pos, slots);
     }
-    let changed;
-    // Items dropped on top.
-    let scan = get_i32(nbt, SCAN);
-    if scan > 0 {
-        nbt.insert(SCAN.into(), Tag::Int(scan - 1));
-        changed = true;
-    } else {
-        nbt.insert(SCAN.into(), Tag::Int(10));
-        changed = true;
-        if slots[INPUT].is_none() {
-            pull_from_above(host, level, pos, slots);
-        }
+    if speed == 0.0 {
+        return changed;
     }
     if OUTPUTS
         .into_iter()
@@ -118,7 +109,7 @@ fn pull_from_above(
     level: LevelRef,
     pos: [i32; 3],
     slots: &mut [Option<ItemStack>],
-) {
+) -> bool {
     let lo = [pos[0] as f64, pos[1] as f64 + 0.5, pos[2] as f64];
     let hi = [
         pos[0] as f64 + 1.0,
@@ -126,19 +117,24 @@ fn pull_from_above(
         pos[2] as f64 + 1.0,
     ];
     let Some(entities) = level.entities_in(&*host, lo, hi) else {
-        return;
+        return false;
     };
     for entity in entities {
         let Some(item) = host.item_entity(entity) else {
             continue;
         };
+        // An item goes in as it lands (`updateEntityAfterFallOn`).
+        if entity.on_ground(&*host) != Some(true) {
+            continue;
+        }
         let Some(stack) = item.stack(&*host) else {
             continue;
         };
         slots[INPUT] = Some(stack);
         let _ = entity.discard(host);
-        return;
+        return true;
     }
+    false
 }
 
 /// An empty hand takes the outputs, or the input when there are none.

@@ -16,7 +16,7 @@ use mod_api::{
 
 use crate::kinetics::geometry::{Axis, Dir};
 use crate::kinetics::kinds::{Desc, Look};
-use crate::kinetics::world::{SPEED, describe_state, get_f32};
+use crate::kinetics::world::{SOURCE, SPEED, describe_state, get_f32};
 use crate::processing::press;
 
 /// The standalone models the renderers draw, by `<part>/<direction>`.
@@ -25,43 +25,112 @@ pub struct Models {
     refs: Mutex<HashMap<String, ModelRef>>,
 }
 
-/// The parts, each with the direction it points to in its own file.
-const PARTS: [(&str, &str, Dir); 11] = [
+/// The parts, each with the direction it points to in its own file: Create's `partialFacing`
+/// draws a part pointing south, `partialFacingVertical` one pointing up.
+const PARTS: [(&str, &str, Dir); 27] = [
+    (
+        "blaze_inert",
+        "create:block/blaze_burner/blaze/inert",
+        Dir::Up,
+    ),
+    (
+        "blaze_idle",
+        "create:block/blaze_burner/blaze/idle",
+        Dir::Up,
+    ),
+    (
+        "blaze_active",
+        "create:block/blaze_burner/blaze/active",
+        Dir::Up,
+    ),
+    (
+        "blaze_super",
+        "create:block/blaze_burner/blaze/super",
+        Dir::Up,
+    ),
+    (
+        "blaze_super_active",
+        "create:block/blaze_burner/blaze/super_active",
+        Dir::Up,
+    ),
+    (
+        "blaze_rods_small",
+        "create:block/blaze_burner/rods_small",
+        Dir::Up,
+    ),
+    (
+        "blaze_rods_large",
+        "create:block/blaze_burner/rods_large",
+        Dir::Up,
+    ),
+    (
+        "blaze_super_rods_small",
+        "create:block/blaze_burner/superheated_rods_small",
+        Dir::Up,
+    ),
+    (
+        "blaze_super_rods_large",
+        "create:block/blaze_burner/superheated_rods_large",
+        Dir::Up,
+    ),
+    ("blaze_flame", "create:block/blaze_burner/flame", Dir::Up),
     ("shaft_half", "create:block/shaft_half", Dir::South),
-    ("crank_handle", "create:block/hand_crank/handle", Dir::North),
+    ("crank_handle", "create:block/hand_crank/handle", Dir::South),
     (
         "press_head",
         "create:block/mechanical_press/head",
-        Dir::North,
-    ),
-    (
-        "millstone_inner",
-        "create:block/millstone/inner",
         Dir::South,
     ),
+    ("millstone_inner", "create:block/millstone/inner", Dir::Up),
+    ("mixer_pole", "create:block/mechanical_mixer/pole", Dir::Up),
+    ("mixer_head", "create:block/mechanical_mixer/head", Dir::Up),
+    ("cog_shaftless", "create:block/cogwheel_shaftless", Dir::Up),
     (
-        "mixer_pole",
-        "create:block/mechanical_mixer/pole",
-        Dir::South,
-    ),
-    (
-        "mixer_head",
-        "create:block/mechanical_mixer/head",
-        Dir::South,
-    ),
-    (
-        "cog_shaftless",
-        "create:block/cogwheel_shaftless",
-        Dir::South,
+        "large_cog_shaftless",
+        "create:block/large_cogwheel_shaftless",
+        Dir::Up,
     ),
     (
         "fan_propeller",
         "create:block/encased_fan/propeller",
-        Dir::Up,
+        Dir::South,
     ),
     ("belt_start", "create:block/belt/start", Dir::South),
     ("belt_middle", "create:block/belt/middle", Dir::South),
     ("belt_end", "create:block/belt/end", Dir::South),
+    (
+        "belt_start_bottom",
+        "create:block/belt/start_bottom",
+        Dir::South,
+    ),
+    (
+        "belt_middle_bottom",
+        "create:block/belt/middle_bottom",
+        Dir::South,
+    ),
+    (
+        "belt_end_bottom",
+        "create:block/belt/end_bottom",
+        Dir::South,
+    ),
+    ("belt_pulley", "create:block/belt_pulley", Dir::Up),
+    (
+        "water_wheel",
+        "create:block/water_wheel/wheel_spruce",
+        Dir::Up,
+    ),
+];
+
+/// The large water wheel's models, drawn as `partialFacingVertical` towards its axis' positive end.
+const LARGE_WHEELS: [(&str, &str); 2] = [
+    (
+        "large_water_wheel",
+        "create:block/large_water_wheel/block_spruce",
+    ),
+    (
+        "large_water_wheel_extension",
+        "create:block/large_water_wheel/block_extension_spruce",
+    ),
 ];
 
 /// The blockstate quarter turns (x, y) that point a model drawn towards `from` towards `to`.
@@ -109,7 +178,8 @@ impl Models {
     /// The rotated forms, registered before resources load.
     pub fn forms() -> Vec<StandaloneModelForm> {
         let mut out = Vec::new();
-        for (part, model, native) in PARTS {
+        let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
+        for (part, model, native) in PARTS.into_iter().chain(large) {
             for d in Dir::ALL {
                 out.push(StandaloneModelForm::Rotated {
                     id: model_id(part, d),
@@ -127,7 +197,8 @@ impl Models {
         let assets = host.render_assets();
         let mut refs = self.refs.lock().unwrap();
         refs.clear();
-        for (part, _, _) in PARTS {
+        let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
+        for (part, _, _) in PARTS.into_iter().chain(large) {
             for d in Dir::ALL {
                 let id = model_id(part, d);
                 if let Ok(id_value) =
@@ -165,6 +236,19 @@ pub fn rotation_offset(desc: &Desc, axis: Axis, pos: [i32; 3]) -> f32 {
     }
 }
 
+/// `EncasedFanRenderer`: the propeller turns at five times the speed, between 80 and 1280.
+pub fn propeller_degrees_per_tick(speed: f32) -> f32 {
+    let s = speed * 5.0;
+    let s = if s > 0.0 {
+        s.clamp(80.0, 1280.0)
+    } else if s < 0.0 {
+        s.clamp(-1280.0, -80.0)
+    } else {
+        0.0
+    };
+    degrees_per_tick(s)
+}
+
 /// Degrees per tick at `speed` rpm (`speed * 3/10`).
 pub fn degrees_per_tick(speed: f32) -> f32 {
     speed * 0.3
@@ -194,8 +278,52 @@ pub fn draw(
             .flatten()
             .map(str::to_owned)
     };
+    let spin_kinetic = |draw: &mut dyn BlockEntityDrawContext| {
+        draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+    };
     match desc.look {
-        Look::Whole | Look::Wheel => {
+        Look::Wheel => {
+            // `WaterWheelRenderer`: the wheel model (the small one's block model is its static
+            // frame), turned to face the facing or the axis' positive end.
+            let (part, towards) = if prop("facing").is_some() {
+                let facing = prop("facing")
+                    .and_then(|f| Dir::parse(&f))
+                    .unwrap_or(Dir::Up);
+                ("water_wheel", facing)
+            } else {
+                let part = if prop("extension").as_deref() == Some("true") {
+                    "large_water_wheel_extension"
+                } else {
+                    "large_water_wheel"
+                };
+                (part, Dir::of(axis, true))
+            };
+            if let Some(model) = models.get(part, towards) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
+        Look::EncasedCog => {
+            let part = if desc.is_large_cog() {
+                "large_cog_shaftless"
+            } else {
+                "cog_shaftless"
+            };
+            if let Some(model) = models.get(part, Dir::of(axis, true)) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+            for d in Dir::ALL.into_iter().filter(|d| desc.has_shaft(*d)) {
+                if let Some(model) = models.get("shaft_half", d) {
+                    spin_kinetic(draw);
+                    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                    draw.still();
+                }
+            }
+        }
+        Look::Whole => {
             draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
             let mut props: Vec<(String, String)> = Vec::new();
             for key in ["axis", "facing"] {
@@ -211,12 +339,26 @@ pub fn draw(
             draw.still();
         }
         Look::ShaftHalves => {
+            // `GearboxRenderer` / `SplitShaftRenderer`: each half turns about its own face's
+            // axis, by the face's modifier from the side the rotation comes in through, with
+            // that axis' offset.
+            let entry = usize::try_from(crate::kinetics::world::get_i32(nbt, SOURCE))
+                .ok()
+                .and_then(|i| Dir::ALL.get(i).copied())
+                .filter(|_| speed != 0.0);
             for d in Dir::ALL {
                 if !desc.has_shaft(d) {
                     continue;
                 }
                 if let Some(model) = models.get("shaft_half", d) {
-                    draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                    let m = crate::kinetics::network::axis_modifier(&desc, entry, d);
+                    let face_phase = rotation_offset(&desc, d.axis(), pos);
+                    draw.spin(
+                        d.axis().unit(),
+                        pivot,
+                        degrees_per_tick(speed * m),
+                        face_phase,
+                    );
                     let _ = draw.terrain_model(model, TerrainModelOptions::default());
                     draw.still();
                 }
@@ -232,13 +374,16 @@ pub fn draw(
             }
         }
         Look::Crank => {
-            // The base stays; the handle turns.
+            // `HandCrankRenderer`: the block model (its shaft) turns with the network, the
+            // handle (`getRenderedHandle`, facing away) by its own angle, with no offset.
             let facing = prop("facing")
                 .and_then(|f| Dir::parse(&f))
                 .unwrap_or(Dir::Up);
+            spin_kinetic(draw);
             draw.block(state.block(), &[("facing", facing.name())]);
-            if let Some(model) = models.get("crank_handle", facing) {
-                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+            draw.still();
+            if let Some(model) = models.get("crank_handle", facing.opposite()) {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), 0.0);
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
             }
@@ -279,14 +424,14 @@ pub fn draw(
             }
         }
         Look::Millstone => {
-            if let Some(model) = models.get("millstone_inner", Dir::South) {
+            if let Some(model) = models.get("millstone_inner", Dir::Up) {
                 draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
             }
         }
         Look::Mixer => {
-            if let Some(cog) = models.get("cog_shaftless", Dir::South) {
+            if let Some(cog) = models.get("cog_shaftless", Dir::Up) {
                 draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
                 let _ = draw.terrain_model(cog, TerrainModelOptions::default());
                 draw.still();
@@ -318,14 +463,15 @@ pub fn draw(
             };
             draw.push();
             draw.translate([0.0, -offset, 0.0]);
-            if let Some(pole) = models.get("mixer_pole", Dir::South) {
+            if let Some(pole) = models.get("mixer_pole", Dir::Up) {
                 let _ = draw.terrain_model(pole, TerrainModelOptions::default());
             }
-            if let Some(head) = models.get("mixer_head", Dir::South) {
+            if let Some(head) = models.get("mixer_head", Dir::Up) {
+                // `MechanicalMixerRenderer`: `time * speed * 6 / 10` degrees, about up.
                 draw.spin(
                     axis.unit(),
                     [0.5, 0.5 - offset, 0.5],
-                    degrees_per_tick(head_speed),
+                    degrees_per_tick(head_speed) * 2.0,
                     0.0,
                 );
                 let _ = draw.terrain_model(head, TerrainModelOptions::default());
@@ -340,8 +486,8 @@ pub fn draw(
             let facing = prop("facing")
                 .and_then(|f| Dir::parse(&f))
                 .unwrap_or(Dir::Up);
-            if let Some(model) = models.get("fan_propeller", facing) {
-                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+            if let Some(model) = models.get("fan_propeller", facing.opposite()) {
+                draw.spin(axis.unit(), pivot, propeller_degrees_per_tick(speed), 0.0);
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
             }
@@ -361,21 +507,134 @@ pub fn draw(
                 "end" => "belt_end",
                 _ => "belt_middle",
             };
-            if let Some(m) = models.get(model, facing) {
-                let _ = draw.terrain_model(m, TerrainModelOptions::default());
+            // `BeltRenderer`: the top and the bottom of the belt, facing its facing.
+            for m in [model.to_owned(), format!("{model}_bottom")] {
+                if let Some(m) = models.get(&m, facing) {
+                    let _ = draw.terrain_model(m, TerrainModelOptions::default());
+                }
             }
+            // The pulley (`BELT_PULLEY`) at either end, turning with the network.
             if part != "middle"
-                && let Some(shaft) =
-                    host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+                && let Some(pulley) = models.get("belt_pulley", Dir::of(axis, true))
             {
-                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
-                draw.block(shaft.block(), &[("axis", axis.name())]);
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(pulley, TerrainModelOptions::default());
                 draw.still();
             }
         }
         Look::None => {}
     }
     draw.keep();
+}
+
+/// `LightTexture.FULL_BRIGHT` in the draw context's packing.
+const FULL_BRIGHT: u32 = 0xF0F0;
+
+/// The blaze in a burner (`BlazeBurnerRenderer.renderShared`), drawn every frame: it bobs. The
+/// head faces the burner's front (Create turns an idle one towards the nearest player), sinks
+/// and shows its active face and flames over a basin.
+pub fn draw_burner(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    pos: [i32; 3],
+    state: BlockState,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    use crate::processing::burner::HeatLevel as H;
+    let states = host.block_states();
+    let prop = |key: &str| {
+        state
+            .property(&states, key)
+            .ok()
+            .flatten()
+            .map(str::to_owned)
+    };
+    let heat = prop("blaze").map(|b| H::parse(&b)).unwrap_or(H::None);
+    if heat == H::None {
+        return;
+    }
+    let facing = prop("facing")
+        .and_then(|f| Dir::parse(&f))
+        .unwrap_or(Dir::South);
+    // `isValidBlockAbove`: a basin over a burning burner (`headAnimation` chases 1 there).
+    let above = host
+        .level(host.dimension())
+        .and_then(|l| l.block(host, [pos[0], pos[1] + 1, pos[2]]))
+        .map(|b| b.id(host));
+    let active = heat >= H::Fading && above.as_deref() == Some("create:basin");
+    let animation = if active { 0.175 } else { 0.0 };
+    let block_above = animation > 0.125;
+    let time = draw.animation_time() as f32;
+    let render_tick = time + (pos[0] * 31 + pos[2] * 17).rem_euclid(13) as f32 * 16.0;
+    let mult = if heat >= H::Fading { 64.0 } else { 16.0 };
+    let wave = |shift: f32| ((render_tick / 16.0 + shift) % std::f32::consts::TAU).sin() / mult;
+    let (offset, offset1, offset2) = (
+        wave(0.0),
+        wave(std::f32::consts::PI),
+        wave(std::f32::consts::FRAC_PI_2),
+    );
+    let head_y = offset - animation * 0.75;
+    // `headAngle`: `horizontalAngle(facing) + 180`.
+    let angle = match facing {
+        Dir::South => 0.0,
+        Dir::West => 90.0,
+        Dir::North => 180.0,
+        _ => 270.0,
+    } + 180.0;
+    let blaze = match heat {
+        H::Seething if block_above => "blaze_super_active",
+        H::Seething => "blaze_super",
+        H::Kindled if block_above => "blaze_active",
+        H::Fading | H::Kindled => "blaze_idle",
+        _ => "blaze_inert",
+    };
+    draw.set_light(FULL_BRIGHT);
+    let part = |draw: &mut dyn BlockEntityDrawContext, name: &str, y: f32, turn: bool| {
+        if let Some(model) = models.get(name, Dir::Up) {
+            draw.push();
+            draw.translate([0.0, y, 0.0]);
+            if turn {
+                draw.rotate_about([0.0, 1.0, 0.0], angle, [0.5, 0.0, 0.5]);
+            }
+            let _ = draw.terrain_model(model, TerrainModelOptions::default());
+            draw.pop();
+        }
+    };
+    part(draw, blaze, head_y, true);
+    if heat >= H::Fading {
+        let seething = heat == H::Seething;
+        let (small, large) = if seething {
+            ("blaze_super_rods_small", "blaze_super_rods_large")
+        } else {
+            ("blaze_rods_small", "blaze_rods_large")
+        };
+        part(draw, small, offset1 + animation + 0.125, false);
+        part(draw, large, offset2 + animation - 3.0 / 16.0, false);
+    }
+    if active && block_above {
+        part(draw, "blaze_flame", 0.0, true);
+    }
+}
+
+/// The stack falling through a chute (`ChuteRenderer.renderItem`): at its position, half size,
+/// turning half a turn about x and y as it falls. Drawn every frame: it moves.
+pub fn draw_chute(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let stacks = crate::processing::items::read_display(host, nbt);
+    let Some(Some(stack)) = stacks.first() else {
+        return;
+    };
+    let position = get_f32(nbt, crate::logistics::chute::POSITION);
+    draw.push();
+    draw.translate([0.5, position, 0.5]);
+    draw.scale([0.5, 0.5, 0.5]);
+    draw.rotate_about([1.0, 0.0, 0.0], position * 180.0, [0.0, 0.0, 0.0]);
+    draw.rotate_about([0.0, 1.0, 0.0], position * 180.0, [0.0, 0.0, 0.0]);
+    draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, 0);
+    draw.pop();
 }
 
 /// The basin's items lying inside it (`BasinRenderer`).
@@ -399,29 +658,93 @@ pub fn draw_basin(
     draw.keep();
 }
 
-/// The depot's held stack lying on top, and its outputs beside it (`DepotRenderer`).
+/// `java.util.Random`, for the angles Create draws depot outputs at (`new Random(i + 1)`).
+pub struct JavaRandom(u64);
+
+impl JavaRandom {
+    pub fn new(seed: i64) -> JavaRandom {
+        JavaRandom((seed as u64 ^ 0x5DEE_CE66D) & ((1 << 48) - 1))
+    }
+
+    fn next(&mut self, bits: u32) -> u32 {
+        self.0 = (self.0.wrapping_mul(0x5DEE_CE66D).wrapping_add(0xB)) & ((1 << 48) - 1);
+        (self.0 >> (48 - bits)) as u32
+    }
+
+    pub fn next_float(&mut self) -> f32 {
+        self.next(24) as f32 / (1u32 << 24) as f32
+    }
+}
+
+/// `DepotRenderer.renderItem`: a stack lying flat (a block item standing), turned `angle`
+/// degrees, one copy more for each power of four in its count.
+fn lying_item(
+    draw: &mut dyn BlockEntityDrawContext,
+    stack: &mod_api::ItemStack,
+    block_item: bool,
+    angle: f32,
+    rng: &mut JavaRandom,
+    seed: i32,
+) {
+    let count = (stack.count().max(1) as f32).log2() as i32 / 2;
+    draw.push();
+    draw.rotate_about([0.0, 1.0, 0.0], angle, [0.0, 0.0, 0.0]);
+    for i in 0..=count {
+        draw.push();
+        if block_item {
+            let (dx, dz) = (rng.next_float(), rng.next_float());
+            draw.translate([dx * 0.0625 * i as f32, 0.0, dz * 0.0625 * i as f32]);
+        }
+        draw.scale([0.5, 0.5, 0.5]);
+        if !block_item {
+            draw.translate([0.0, -3.0 / 16.0, 0.0]);
+            draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0, 0.0, 0.0]);
+        }
+        draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, seed);
+        draw.pop();
+        if !block_item {
+            draw.rotate_about([0.0, 1.0, 0.0], 10.0, [0.0, 0.0, 0.0]);
+        }
+        draw.translate([0.0, if block_item { 1.0 / 64.0 } else { 1.0 / 16.0 }, 0.0]);
+    }
+    draw.pop();
+}
+
+/// Whether the stack is a block's item (`BakedModel.isGui3d`, near enough).
+fn is_block_item(host: &dyn mod_api::ClientHost, stack: &mod_api::ItemStack) -> bool {
+    host.item_block(stack.item()).is_some()
+}
+
+/// The depot's held stack lying on top, and its outputs in a ring (`DepotRenderer`).
 pub fn draw_depot(
     host: &dyn mod_api::ClientHost,
     nbt: &Compound,
     draw: &mut dyn BlockEntityDrawContext,
 ) {
     let stacks = crate::processing::items::read_display(host, nbt);
+    draw.push();
+    draw.translate([0.5, 15.0 / 16.0, 0.5]);
     for (i, stack) in stacks.iter().enumerate() {
         let Some(stack) = stack else { continue };
-        // The held stack in the middle; outputs in a ring.
-        let (x, z) = if i == 0 {
-            (0.5, 0.5)
-        } else {
-            let a = (i as f32 - 1.0) / 8.0 * std::f32::consts::TAU;
-            (0.5 + 0.3 * a.cos(), 0.5 + 0.3 * a.sin())
-        };
+        let block_item = is_block_item(host, stack);
         draw.push();
-        draw.translate([x, 13.0 / 16.0 + 0.01 * i as f32, z]);
-        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0, 0.0, 0.0]);
-        draw.scale([0.5, 0.5, 0.5]);
-        draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, i as i32);
+        if i == 0 {
+            // `TransportedItemStack.angle`: Create picks it at random when the stack arrives.
+            let angle =
+                (crate::processing::items::item_id(host, stack).len() as f32 * 47.0) % 360.0;
+            lying_item(draw, stack, block_item, angle, &mut JavaRandom::new(0), 0);
+        } else {
+            let n = (i - 1) as f32;
+            draw.translate([0.0, n / 1024.0, 0.0]);
+            draw.rotate_about([0.0, 1.0, 0.0], 45.0 * n, [0.0, 0.0, 0.0]);
+            draw.translate([0.35, 0.0, 0.0]);
+            let mut rng = JavaRandom::new(i as i64);
+            let angle = (360.0 * rng.next_float()).floor();
+            lying_item(draw, stack, block_item, angle, &mut rng, i as i32);
+        }
         draw.pop();
     }
+    draw.pop();
     draw.keep();
 }
 
@@ -435,6 +758,21 @@ mod tests {
         assert_eq!(turns(Dir::South, Dir::North), [0, 2, 0]);
         assert_eq!(turns(Dir::North, Dir::East), [0, 1, 0]);
         assert_eq!(turns(Dir::North, Dir::Up), [3, 0, 0]);
+    }
+
+    #[test]
+    fn java_random_matches_the_jdk() {
+        // `new Random(1).nextFloat()` and `new Random(0).nextFloat()` in the JDK.
+        assert_eq!(JavaRandom::new(1).next_float(), 0.7308782);
+        assert_eq!(JavaRandom::new(0).next_float(), 0.73096776);
+    }
+
+    #[test]
+    fn a_fan_propeller_turns_five_times_faster_within_its_limits() {
+        assert_eq!(propeller_degrees_per_tick(0.0), 0.0);
+        assert_eq!(propeller_degrees_per_tick(4.0), 80.0 * 0.3);
+        assert_eq!(propeller_degrees_per_tick(-32.0), -160.0 * 0.3);
+        assert_eq!(propeller_degrees_per_tick(256.0), 1280.0 * 0.3);
     }
 
     #[test]

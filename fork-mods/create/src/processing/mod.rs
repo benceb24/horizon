@@ -1,5 +1,7 @@
 //! Create's processing: recipes read from data, and the machines that use them.
 pub mod basin;
+pub mod burner;
+pub mod crusher;
 pub mod depot;
 pub mod fan;
 pub mod items;

@@ -2,6 +2,7 @@
 //! adds up (`network`), and the game glue (`world`).
 pub mod geometry;
 pub mod kinds;
+pub mod large_wheel;
 pub mod network;
 pub mod water;
 pub mod world;

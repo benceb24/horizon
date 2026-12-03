@@ -72,6 +72,9 @@ pub enum Look {
     Fan,
     /// A belt part, with a pulley at its ends.
     Belt,
+    /// `EncasedCogRenderer`: the cog (no shaft) turns inside the casing, with shaft halves on
+    /// the faces that have a shaft.
+    EncasedCog,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -207,7 +210,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 } else {
                     Cog::Small
                 },
-                look: Look::None,
+                look: Look::EncasedCog,
                 ..Desc::new(a, shafts)
             }
         }
@@ -299,7 +302,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         }
         "turntable" => Desc {
             impact: 4.0,
-            look: Look::None,
+            look: Look::Whole,
             ..Desc::new(Axis::Y, Dir::Down.bit())
         },
         "crushing_wheel" => {

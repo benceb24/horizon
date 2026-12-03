@@ -167,6 +167,16 @@ SHAPES = {
     "smart_chute": fixed([[1, 8, 1, 15, 16, 15], [2, 0, 2, 14, 8, 14]]),
 }
 
+# `FunnelBlock.getShape`: floor (facing up), ceiling (down), wall (drawn facing north).
+FUNNEL_WALL = [[2, 2, 14, 14, 14, 18], [1, 8, 12, 15, 15, 14], [0.1, 13, 7, 15.9, 15, 11],
+               [0.1, 9, 8, 15.9, 13, 12], [0.1, 5, 9, 15.9, 9, 13], [0.1, 1, 10, 15.9, 5, 14],
+               [0.1, -1, 11, 15.9, 1, 15]]
+_funnel = dict(horizontal(FUNNEL_WALL, "north"))
+_funnel["up"] = [[2, -2, 2, 14, 8, 14], [1, 1, 1, 15, 8, 15], [0, 4, 0, 16, 10, 16]]
+_funnel["down"] = [[2, 8, 2, 14, 18, 14], [1, 8, 1, 15, 15, 15], [0, 6, 0, 16, 12, 16]]
+for _m in ["andesite", "brass"]:
+    SHAPES[f"{_m}_funnel"] = table("facing", _funnel)
+
 # Per-colour families share one shape.
 COLOURS = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray",
            "cyan", "purple", "blue", "brown", "green", "red", "black"]

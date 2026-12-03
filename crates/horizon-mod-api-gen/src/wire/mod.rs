@@ -126,6 +126,11 @@ pub(super) const REACHED: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Frame resources a few calls lend directly (a loot function's `Tags`) that every other call
+/// reaches through the host it lends: the host's zero-argument accessor of the resource. Only the
+/// generated host changes; the guest still calls the resource's methods as imports.
+pub(super) const HOST_FALLBACK: &[(&str, &str)] = &[("Tags", "tags")];
+
 /// Bounded file-capability selectors, shared by the guest proxy and host dispatch.
 pub(super) const FILE_ROOTS: &[(u8, &str, &str)] = &[
     (0, "Host", "config_files"),

@@ -14,7 +14,7 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
    ],
    "horizon": [
-    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 1"
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
    ],
    "steps": [
     {
@@ -117,7 +117,7 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
    ],
    "horizon": [
-    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 1"
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
    ],
    "steps": [
     {
@@ -260,7 +260,7 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:3}}"
    ],
    "horizon": [
-    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 3"
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:3}}"
    ],
    "steps": [
     {
@@ -355,8 +355,8 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:2}}"
    ],
    "horizon": [
-    "setblock @(0,2,0) create:creative_motor[facing=east]{MotorSpeed:64}",
-    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 2"
+    "setblock @(0,2,0) create:creative_motor[facing=east]{ScrollValue:64}",
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:2}}"
    ],
    "steps": [
     {
@@ -440,7 +440,7 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:dirt\",count:1}}"
    ],
    "horizon": [
-    "item replace block @(2,0,0) container.0 with minecraft:dirt 1"
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:dirt\",count:1}}"
    ],
    "steps": [
     {
@@ -481,7 +481,7 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:sugar_cane\",count:2}}"
    ],
    "horizon": [
-    "item replace block @(2,0,0) container.0 with minecraft:sugar_cane 2"
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:sugar_cane\",count:2}}"
    ],
    "steps": [
     {
@@ -874,7 +874,7 @@
     "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(3,3,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ]
   },
   {
@@ -1171,7 +1171,7 @@
     "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(3,3,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ]
   },
   {
@@ -1201,12 +1201,12 @@
     "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(3,3,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ]
   },
   {
    "name": "mixing_brass_heated",
-   "what": "Copper + zinc over a kindled blaze burner -> 2 brass. Burner lit through NBT (Create: blaze=kindled + burnTimeRemaining; port: BurnTime). Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).",
+   "what": "Copper + zinc over a kindled blaze burner -> 2 brass. Burner lit through NBT. Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).",
    "setup": [
     "setblock @(2,1,0) create:basin",
     "setblock @(2,3,0) create:mechanical_mixer",
@@ -1219,8 +1219,8 @@
     "setblock @(3,4,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}",
-    "setblock @(3,4,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}",
+    "setblock @(3,4,0) create:creative_motor[facing=down]{ScrollValue:64}"
    ],
    "steps": [
     {
@@ -1276,7 +1276,7 @@
      ],
      "key": {
       "oracle": "burnTimeRemaining",
-      "horizon": "BurnTime"
+      "horizon": "burnTimeRemaining"
      }
     }
    ]
@@ -1289,7 +1289,7 @@
     "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
    ],
    "horizon": [
-    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}"
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
    ],
    "steps": [
     {
@@ -1318,7 +1318,7 @@
      ],
      "key": {
       "oracle": "burnTimeRemaining",
-      "horizon": "BurnTime"
+      "horizon": "burnTimeRemaining"
      }
     }
    ]
@@ -1456,7 +1456,7 @@
     "setblock @(2,0,0) create:creative_motor[facing=up]{ScrollValue:128}"
    ],
    "horizon": [
-    "setblock @(2,0,0) create:creative_motor[facing=up]{MotorSpeed:128}"
+    "setblock @(2,0,0) create:creative_motor[facing=up]{ScrollValue:128}"
    ],
    "steps": [
     {
@@ -1538,7 +1538,7 @@
     "setblock @(2,0,0) create:creative_motor[facing=up]{ScrollValue:128}"
    ],
    "horizon": [
-    "setblock @(2,0,0) create:creative_motor[facing=up]{MotorSpeed:128}"
+    "setblock @(2,0,0) create:creative_motor[facing=up]{ScrollValue:128}"
    ],
    "steps": [
     {
@@ -1998,7 +1998,7 @@
     "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:5}}"
    ],
    "horizon": [
-    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 5"
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:5}}"
    ],
    "steps": [
     {
@@ -2110,7 +2110,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:128}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:128}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:128}"
    ]
   },
   {
@@ -2174,7 +2174,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:128}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:128}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:128}"
    ]
   },
   {
@@ -2289,7 +2289,7 @@
     "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
    ],
    "horizon": [
-    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}"
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
    ]
   },
   {
@@ -2341,7 +2341,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:64}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
    ]
   },
   {
@@ -2479,7 +2479,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:-16}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:-16}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:-16}"
    ],
    "steps": [
     {

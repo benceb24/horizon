@@ -45,8 +45,26 @@ pub enum Rule {
     Directional,
     /// `CreativeMotorBlock`: towards the shaft beside it.
     Motor,
-    /// `HorizontalKineticBlock`: along the shaft beside it, or from the player.
+    /// `MechanicalPressBlock`: along the shaft beside it, or from the player.
     HorizontalKinetic,
+    /// `CogWheelBlock.getAxisForPlacement`: the clicked face's axis when sneaking, the axis of a
+    /// small cog it is placed against, the shaft line it touches, else the clicked face's axis.
+    Cog,
+    /// `EncasedCogwheelBlock`: a pillar, or the axis of a small cog it is placed against.
+    EncasedCog,
+    /// `EncasedFanBlock`: towards a chute, or away from the shaft beside it (towards it when
+    /// sneaking), or from the player's look.
+    Fan,
+    /// `LargeWaterWheelBlock`: a pillar with room for its 3x3, `extension` behind another one.
+    LargeWheel,
+    /// `facing` down.
+    Down,
+    /// `FunnelBlock`: facing away from the face it is placed on (the player's look), extracting
+    /// unless sneaking.
+    Funnel,
+    /// `BlazeBurnerBlock`: placed from its item with the blaze in it (smouldering), facing the
+    /// player.
+    BlazeBurner,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -56,21 +74,28 @@ pub fn declared(path: &str) -> Option<Placement> {
 pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
     Some(match path {
         "shaft"
-        | "cogwheel"
-        | "large_cogwheel"
         | "andesite_encased_shaft"
         | "brass_encased_shaft"
-        | "andesite_encased_cogwheel"
-        | "brass_encased_cogwheel"
-        | "andesite_encased_large_cogwheel"
-        | "brass_encased_large_cogwheel"
         | "clutch"
         | "gearshift"
         | "crushing_wheel" => Rule::Pillar,
+        "cogwheel" | "large_cogwheel" => Rule::Cog,
+        "andesite_encased_cogwheel"
+        | "brass_encased_cogwheel"
+        | "andesite_encased_large_cogwheel"
+        | "brass_encased_large_cogwheel" => Rule::EncasedCog,
         "gearbox" => Rule::Gearbox,
         "hand_crank" => Rule::Crank,
         "creative_motor" => Rule::Motor,
-        "water_wheel" | "large_water_wheel" | "encased_fan" => Rule::Directional,
+        // `WaterWheelBlock` sets its facing positive after the directional rule, but drops the
+        // result (`state.setValue` unassigned): the directional rule stands.
+        "water_wheel" => Rule::Directional,
+        "large_water_wheel" => Rule::LargeWheel,
+        "encased_fan" => Rule::Fan,
+        "blaze_burner" => Rule::BlazeBurner,
+        // `ChuteBlock`: straight down (diagonal chutes aren't ported).
+        "chute" => Rule::Down,
+        "andesite_funnel" | "brass_funnel" => Rule::Funnel,
         "mechanical_press" => Rule::HorizontalKinetic,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
@@ -78,50 +103,66 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
     })
 }
 
+/// What the network makes of the Create block at `pos`.
+fn desc_at(level: &dyn LevelHost, pos: [i32; 3]) -> Option<crate::kinetics::kinds::Desc> {
+    let state = level.block_state(pos)?;
+    let name = level.state_block(state)?;
+    let path = name.strip_prefix("create:")?;
+    let prop = |key: &str| level.state_property(state, key).map(str::to_owned);
+    describe(path, &prop)
+}
+
 /// Whether the block at `pos` has a shaft on its face `face`.
 fn shaft_towards(level: &dyn LevelHost, pos: [i32; 3], face: Dir) -> bool {
-    let Some(state) = level.block_state(pos) else {
-        return false;
-    };
-    let Some(name) = level.state_block(state) else {
-        return false;
-    };
-    let Some(path) = name.strip_prefix("create:") else {
-        return false;
-    };
-    let prop = |key: &str| level.state_property(state, key).map(str::to_owned);
-    describe(path, &prop).is_some_and(|d| d.has_shaft(face))
+    desc_at(level, pos).is_some_and(|d| d.has_shaft(face))
+}
+
+/// The axis of a small cog at `pos` (`ICogWheel.isSmallCog`), if there is one.
+fn small_cog_axis(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
+    desc_at(level, pos)
+        .filter(|d| d.is_small_cog())
+        .map(|d| d.axis)
+}
+
+/// The sides with a shaft facing the position, in `Iterate.directions` order.
+fn shaft_sides(level: &dyn LevelHost, pos: [i32; 3], horizontal: bool) -> Vec<Dir> {
+    Dir::ALL
+        .into_iter()
+        .filter(|side| !(horizontal && side.axis() == Axis::Y))
+        .filter(|side| shaft_towards(level, add(pos, side.normal()), side.opposite()))
+        .collect()
+}
+
+/// `getPreferredFacing` (and `getPreferredHorizontalFacing`) over the sides with a shaft: none
+/// when two lie on different axes, else the last one found.
+pub fn preferred_of(sides: &[Dir]) -> Option<Dir> {
+    let mut found: Option<Dir> = None;
+    for side in sides {
+        if let Some(f) = found
+            && f.axis() != side.axis()
+        {
+            return None;
+        }
+        found = Some(*side);
+    }
+    found
 }
 
 /// `getPreferredAxis`: the axis of the one line of shafts the position touches.
 fn preferred_axis(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
-    let mut found = None;
-    for side in Dir::ALL {
-        if shaft_towards(level, add(pos, side.normal()), side.opposite()) {
-            match found {
-                Some(a) if a != side.axis() => return None,
-                _ => found = Some(side.axis()),
-            }
-        }
-    }
-    found
+    preferred_of(&shaft_sides(level, pos, false)).map(Dir::axis)
 }
 
-/// `getPreferredFacing`: the one side with a shaft facing the position.
 fn preferred_facing(level: &dyn LevelHost, pos: [i32; 3], horizontal: bool) -> Option<Dir> {
-    let mut found = None;
-    for side in Dir::ALL {
-        if horizontal && side.axis() == Axis::Y {
-            continue;
-        }
-        if shaft_towards(level, add(pos, side.normal()), side.opposite()) {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(side);
-        }
-    }
-    found
+    preferred_of(&shaft_sides(level, pos, horizontal))
+}
+
+/// The chute blocks (`AbstractChuteBlock.isChute`).
+fn is_chute(level: &dyn LevelHost, pos: [i32; 3]) -> bool {
+    level
+        .block_state(pos)
+        .and_then(|s| level.state_block(s))
+        .is_some_and(|n| n == "create:chute" || n == "create:smart_chute")
 }
 
 fn horizontal_looking(yaw: f32) -> Dir {
@@ -130,12 +171,12 @@ fn horizontal_looking(yaw: f32) -> Dir {
     [Dir::South, Dir::West, Dir::North, Dir::East][i as usize]
 }
 
-/// The state to place, or None to keep the game's.
+/// The state to place (`Some(None)` refuses the placement), or None to keep the game's.
 pub fn place(
     level: &dyn LevelHost,
     event: &StateForPlacementEvent<'_>,
     rule: Rule,
-) -> Option<BlockState> {
+) -> Option<Option<BlockState>> {
     let ctx = event.context;
     let pos: [i32; 3] = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
     let sneaking = ctx.sneaking;
@@ -152,7 +193,79 @@ pub fn place(
             };
             set.push(("axis", axis.name()));
         }
+        Rule::Cog => {
+            let placed_on = add(pos, face.opposite().normal());
+            let axis = if sneaking {
+                face.axis()
+            } else if let Some(a) = small_cog_axis(level, placed_on) {
+                a
+            } else {
+                preferred_axis(level, pos).unwrap_or(face.axis())
+            };
+            set.push(("axis", axis.name()));
+        }
+        Rule::EncasedCog => {
+            let placed_on = add(pos, face.opposite().normal());
+            let axis = match (small_cog_axis(level, placed_on), preferred_axis(level, pos)) {
+                (Some(a), _) => a,
+                (None, Some(a)) if !sneaking => a,
+                (None, Some(_)) => face.axis(),
+                (None, None) => looking.axis(),
+            };
+            set.push(("axis", axis.name()));
+        }
+        Rule::LargeWheel => {
+            let axis = match preferred_axis(level, pos) {
+                Some(a) if !sneaking => a,
+                Some(_) => face.axis(),
+                None => looking.axis(),
+            };
+            // `LargeWaterWheelBlock.getStateForPlacement`: the 3x3 around it must be free.
+            for d in Dir::ALL.into_iter().filter(|d| d.axis() != axis) {
+                for e in Dir::ALL
+                    .into_iter()
+                    .filter(|e| e.axis() != axis && e.axis() != d.axis())
+                {
+                    for at in [add(pos, d.normal()), add(add(pos, d.normal()), e.normal())] {
+                        if !replaceable(level, at) {
+                            return Some(None);
+                        }
+                    }
+                }
+            }
+            let behind = add(pos, Dir::of(axis, false).normal());
+            let extension = level
+                .block_state(behind)
+                .and_then(|s| level.state_block(s))
+                .is_some_and(|n| n == "create:large_water_wheel");
+            set.push(("axis", axis.name()));
+            set.push(("extension", if extension { "true" } else { "false" }));
+        }
+        Rule::Fan => {
+            let facing = if is_chute(level, add(pos, face.opposite().normal())) {
+                face.opposite()
+            } else if is_chute(level, add(pos, face.normal())) {
+                face
+            } else {
+                let preferred = preferred_facing(level, pos, false).unwrap_or(looking);
+                if sneaking {
+                    preferred
+                } else {
+                    preferred.opposite()
+                }
+            };
+            set.push(("facing", facing.name()));
+        }
         Rule::Gearbox => set.push(("axis", "y")),
+        Rule::Down => set.push(("facing", "down")),
+        Rule::Funnel => {
+            set.push(("facing", looking.opposite().name()));
+            set.push(("extracting", if sneaking { "false" } else { "true" }));
+        }
+        Rule::BlazeBurner => {
+            set.push(("blaze", "smouldering"));
+            set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()));
+        }
         Rule::Crank => {
             let facing = match preferred_facing(level, pos, false) {
                 Some(p) if !sneaking => p.opposite(),
@@ -178,8 +291,8 @@ pub fn place(
         }
         Rule::HorizontalKinetic => {
             let facing = match preferred_facing(level, pos, true) {
-                Some(p) if !sneaking => p,
-                _ => horizontal_looking(ctx.yaw).opposite(),
+                Some(p) => p,
+                None => horizontal_looking(ctx.yaw).opposite(),
             };
             set.push(("facing", facing.name()));
         }
@@ -194,7 +307,33 @@ pub fn place(
         }
         Rule::Generic(Placement::None) => return None,
     }
-    with_properties(level, event.state, &set)
+    with_properties(level, event.state, &set).map(Some)
+}
+
+/// `BlockState.canBeReplaced` for the blocks a large wheel's 3x3 may take.
+fn replaceable(level: &dyn LevelHost, pos: [i32; 3]) -> bool {
+    let Some(state) = level.block_state(pos) else {
+        return false;
+    };
+    let Some(name) = level.state_block(state) else {
+        return false;
+    };
+    matches!(
+        name,
+        "minecraft:air"
+            | "minecraft:cave_air"
+            | "minecraft:void_air"
+            | "minecraft:water"
+            | "minecraft:short_grass"
+            | "minecraft:tall_grass"
+            | "minecraft:fern"
+            | "minecraft:large_fern"
+            | "minecraft:snow"
+            | "minecraft:seagrass"
+            | "minecraft:tall_seagrass"
+            | "minecraft:dead_bush"
+            | "minecraft:vine"
+    )
 }
 
 /// `state` with the properties `set`, through the block state parser.
@@ -254,5 +393,14 @@ mod tests {
         assert_eq!(horizontal_looking(90.0), Dir::West);
         assert_eq!(horizontal_looking(-90.0), Dir::East);
         assert_eq!(horizontal_looking(180.0), Dir::North);
+    }
+
+    #[test]
+    fn shafts_on_one_line_prefer_the_last_side_and_two_lines_none() {
+        // `getPreferredFacing`: sides on the same axis keep the later one found.
+        assert_eq!(preferred_of(&[Dir::North, Dir::South]), Some(Dir::South));
+        assert_eq!(preferred_of(&[Dir::Down, Dir::East]), None);
+        assert_eq!(preferred_of(&[Dir::West]), Some(Dir::West));
+        assert_eq!(preferred_of(&[]), None);
     }
 }

@@ -80,6 +80,46 @@ pub fn refresh_display(
     let _ = entity.merge_data(host, data);
 }
 
+/// `SharedDepotBlockMethods.onLanded`: a dropped stack lying on the depot (its block position is
+/// the depot's) goes onto an empty depot whole. True when one did.
+pub fn catch_landed(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    slots: &mut [Option<ItemStack>],
+) -> bool {
+    if slots[HELD].is_some() {
+        return false;
+    }
+    let lo = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
+    let hi = [lo[0] + 1.0, lo[1] + 1.0, lo[2] + 1.0];
+    let Some(entities) = level.entities_in(&*host, lo, hi) else {
+        return false;
+    };
+    for entity in entities {
+        let Some(item) = host.item_entity(entity) else {
+            continue;
+        };
+        // An item goes in as it lands (`updateEntityAfterFallOn`).
+        if entity.on_ground(&*host) != Some(true) {
+            continue;
+        }
+        let Some(at) = entity.position(&*host) else {
+            continue;
+        };
+        if at.map(|v| v.floor() as i32) != pos {
+            continue;
+        }
+        let Some(stack) = item.stack(&*host) else {
+            continue;
+        };
+        slots[HELD] = Some(stack);
+        let _ = entity.discard(host);
+        return true;
+    }
+    false
+}
+
 /// A right-click on the depot's top.
 pub fn on_use(
     host: &mut dyn ServerHost,
