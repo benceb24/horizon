@@ -178,7 +178,7 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 | logistics | 8 | 8 | 0 | 0 | 0 | 25/25 |
 | processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
-| contraptions | 6 | 6 | 0 | 0 | 0 | 89/89 |
+| contraptions | 9 | 9 | 0 | 0 | 0 | 119/119 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
@@ -556,7 +556,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x13, wheat x1, wheat_seeds x4 | wheat_flour x9, wheat x1, wheat_seeds x1 | **✗** |
+| 1200 | millstone | wheat_flour x7, wheat x1, wheat_seeds x3 | wheat_flour x9, wheat x1, wheat_seeds x2 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1033,6 +1033,60 @@ The piston loses its motor after 40 ticks: it puts everything down where it got 
 | 50 | block x=6 | `minecraft:air` | `minecraft:air` | ✓ |
 | 50 | block x=7 | `minecraft:air` | `minecraft:air` | ✓ |
 | 50 | block x=8 | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `pulley_bare_rope`: MATCH (10/10)
+
+A rope pulley with nothing hanging, over stone on the ground: the rope goes down to the stone.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | running +10 | `1` | `1` | ✓ |
+| 10 | offset +10 | `0.25` | `0.28125` | ✓ |
+| 160 | offset | `3.0` | `3.0` | ✓ |
+| 160 | running | `0` | `0` | ✓ |
+| 160 | y=0 | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 160 | y=1 | `create:pulley_magnet` | `create:pulley_magnet` | ✓ |
+| 160 | y=2 | `create:rope` | `create:rope` | ✓ |
+| 160 | y=3 | `create:rope` | `create:rope` | ✓ |
+| 160 | y=4 | `create:rope_pulley` | `create:rope_pulley` | ✓ |
+| 160 | planks | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `pulley_motor_east`: MATCH (10/10)
+
+The same pulley driven from the east (the other way round).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | running +10 | `1` | `1` | ✓ |
+| 10 | offset +10 | `0.75` | `0.71875` | ✓ |
+| 160 | offset | `0.0` | `0.0` | ✓ |
+| 160 | running | `0` | `0` | ✓ |
+| 160 | y=0 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | y=1 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | y=2 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | y=3 | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 160 | y=4 | `create:rope_pulley` | `create:rope_pulley` | ✓ |
+| 160 | planks | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+
+#### `pulley_motor_west`: MATCH (10/10)
+
+Rope pulley with stone hanging under its magnet, driven from the west.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | running +10 | `1` | `1` | ✓ |
+| 10 | offset +10 | `1.25` | `1.28125` | ✓ |
+| 160 | offset | `3.0` | `3.0` | ✓ |
+| 160 | running | `0` | `0` | ✓ |
+| 160 | y=0 | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 160 | y=1 | `create:pulley_magnet` | `create:pulley_magnet` | ✓ |
+| 160 | y=2 | `create:rope` | `create:rope` | ✓ |
+| 160 | y=3 | `create:rope` | `create:rope` | ✓ |
+| 160 | y=4 | `create:rope_pulley` | `create:rope_pulley` | ✓ |
+| 160 | planks | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
 
 #### `sticky_piston_pulls_back`: MATCH (18/18)
 
