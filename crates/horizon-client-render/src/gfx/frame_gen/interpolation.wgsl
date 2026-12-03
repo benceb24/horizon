@@ -28,17 +28,23 @@
 //   or an entity's own where `object_motion` has one;
 // - the vector fields and reconstructed depths are storage buffers of atomics;
 // - both inpainting pyramids are a pass per level, and textures of their own;
-// - the interpolation writes one texture and the inpainting another (rgba16float can't
-//   be read_write everywhere);
+// - the inpainting is the fragment program that draws the made frame onto its target
+//   (AMD: a compute pass into the output, then a copy), so the picture is written once;
+// - the vector fields and depths may be half the depth's size (`Params.depth_scale` 2):
+//   `prepare` then takes each texel's nearest depth from 4x4 of the depth, as AMD's fields
+//   are smaller than the display under upscaling;
+// - the optical flow may be at half the display's size: its vectors scale by
+//   `optical_flow_scale` either way, and its vector field has buffers of its own size;
 // - NaNs AMD's hardware turns into 0 (max(0, NaN)) are avoided up front.
 
 struct Params {
     // This frame's unjittered clip space to the previous frame's.
     reproject: mat4x4<f32>,
     device_to_view: vec4<f32>,
+    // The vector fields' and reconstructed depths' size: the depth's over `depth_scale`.
     render_size: vec2<i32>,
     display_size: vec2<i32>,
-    // FSR's jitterOffset: render pixels.
+    // FSR's jitterOffset: the depth's pixels.
     jitter: vec2<f32>,
     optical_flow_scale: vec2<f32>,
     // GetOpticalFlowSize2.
@@ -47,7 +53,9 @@ struct Params {
     tan_half_fov: f32,
     // A mip level's size, for the pyramid passes.
     level_size: vec2<i32>,
-    _pad: vec2<u32>,
+    // The depth's (and object motion's) texels per texel of `render_size`, each way: 1 or 2.
+    depth_scale: i32,
+    _pad: u32,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -87,7 +95,6 @@ struct Params {
 @group(0) @binding(30) var disocclusion: texture_2d<f32>;
 @group(0) @binding(31) var interpolated_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(32) var interpolated: texture_2d<f32>;
-@group(0) @binding(33) var output: texture_storage_2d<rgba16float, write>;
 // What moved on its own (motion.wgsl): xy its motion vector where z is 1.
 @group(0) @binding(34) var object_motion: texture_2d<f32>;
 
@@ -97,6 +104,12 @@ const COUNTER_FRAME_INDEX_SINCE_LAST_RESET: u32 = 1u;
 
 fn render_index(p: vec2<i32>) -> u32 {
     return u32(p.y * params.render_size.x + p.x);
+}
+
+// The optical flow's vector field has a texel per flow block (AMD indexes it as the render
+// size's, which it is never larger than; here it has its own, smaller buffers).
+fn flow_index(p: vec2<i32>) -> u32 {
+    return u32(p.y * params.optical_flow_size.x + p.x);
 }
 
 fn is_on_screen(p: vec2<i32>, size: vec2<i32>) -> bool {
@@ -297,7 +310,7 @@ fn sample_optical_flow_field(uv: vec2<f32>) -> VectorFieldEntry {
         let p = b.base + bilinear_offset(i);
         if is_on_screen(p, size) {
             let w = b.weights[i];
-            let j = render_index(p);
+            let j = flow_index(p);
             let s = unpack_entries(vec2(of_field_x_in[j], of_field_y_in[j]));
             e.motion_vector += s.motion_vector * w;
             e.high_priority += s.high_priority * w;
@@ -323,7 +336,7 @@ fn has_scene_changed() -> bool {
 // ffx_frameinterpolation_reconstruct_dilated_velocity_and_previous_depth.h, with the
 // motion vectors computed from the depth and the camera.
 fn camera_motion_vector(p: vec2<i32>, depth: f32) -> vec2<f32> {
-    let size = vec2<f32>(params.render_size);
+    let size = vec2<f32>(textureDimensions(input_depth));
     let uv = (vec2<f32>(p) + 0.5) / size - params.jitter / size;
     let ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let previous = params.reproject * vec4(ndc, depth, 1.0);
@@ -332,7 +345,7 @@ fn camera_motion_vector(p: vec2<i32>, depth: f32) -> vec2<f32> {
 }
 
 fn load_input_depth(p: vec2<i32>) -> f32 {
-    if !is_on_screen(p, params.render_size) {
+    if !is_on_screen(p, vec2<i32>(textureDimensions(input_depth))) {
         return 0.0;
     }
     return textureLoad(input_depth, p, 0).r;
@@ -344,15 +357,16 @@ fn prepare_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     if !is_on_screen(p, params.render_size) {
         return;
     }
-    let offsets = array(
-        vec2(0, 0), vec2(1, 0), vec2(0, 1), vec2(0, -1), vec2(-1, 0),
-        vec2(-1, 1), vec2(1, 1), vec2(-1, -1), vec2(1, -1),
-    );
-    var nearest = load_input_depth(p);
-    var nearest_coord = p;
-    for (var i = 1; i < 9; i++) {
-        let q = p + offsets[i];
-        if is_on_screen(q, params.render_size) {
+    // The nearest depth of the texel's own depth texels and the ring around them: AMD's 3x3
+    // where the fields are the depth's size, 4x4 where they are half of it. The texel's own
+    // (first) depth texel wins a tie.
+    let scale = params.depth_scale;
+    var nearest_coord = p * scale;
+    var nearest = load_input_depth(nearest_coord);
+    for (var dy = -1; dy <= scale; dy++) {
+        for (var dx = -1; dx <= scale; dx++) {
+            let q = p * scale + vec2(dx, dy);
+            // Off the depth it reads 0, the far plane: never nearer.
             let d = load_input_depth(q);
             if d > nearest {
                 nearest_coord = q;
@@ -361,7 +375,7 @@ fn prepare_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let object = textureLoad(object_motion, nearest_coord, 0);
-    var mv = camera_motion_vector(nearest_coord, load_input_depth(nearest_coord));
+    var mv = camera_motion_vector(nearest_coord, nearest);
     if object.z > 0.5 {
         mv = object.xy;
     }
@@ -578,7 +592,7 @@ fn optical_flow_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>)
         for (var i = 0; i < 4; i++) {
             let q = b.base + bilinear_offset(i);
             if is_on_screen(q, params.optical_flow_size) {
-                let j = render_index(q);
+                let j = flow_index(q);
                 atomicMax(&of_field_x[j], packed.x);
                 atomicMax(&of_field_y[j], packed.y);
             }
@@ -798,15 +812,19 @@ fn compute_inpainting(p: vec2<i32>) -> vec3<f32> {
     return select(vec3(0.0), color.rgb / color.w, color.w > 0.0);
 }
 
-@compute @workgroup_size(8, 8)
-fn inpainting_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let p = vec2<i32>(gid.xy);
-    if !is_on_screen(p, params.display_size) {
-        return;
-    }
+// The made frame onto its target: a full-screen triangle, the target at the display's size.
+@vertex
+fn vs_made(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_made(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(position.xy);
     var c = textureLoad(interpolated, p, 0);
     if c.w > EPSILON {
         c = vec4(mix(c.rgb, compute_inpainting(p), c.w), 1.0);
     }
-    textureStore(output, p, c);
+    return c;
 }
