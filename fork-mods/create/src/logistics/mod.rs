@@ -9,6 +9,9 @@ pub mod arm;
 pub mod filter;
 pub mod arm_item;
 pub mod deployer;
+pub mod filter_screen;
+pub mod value_box;
+pub mod value_settings;
 
 /// Arms and deployers whose neighbours changed, by dimension: they read their redstone signal on
 /// their next tick (`redstoneUpdate` from `neighborChanged`; Create doesn't read it when they

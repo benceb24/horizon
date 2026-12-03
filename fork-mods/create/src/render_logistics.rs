@@ -523,3 +523,100 @@ pub fn front_light(
     let block = get(mod_api::LightLayer::Block);
     draw.set_light((sky * 16) | ((block * 16) << 8));
 }
+
+/// `FilteringRenderer.renderOnBlockEntity`: each filter in its slot, as
+/// `ValueBoxRenderer.renderItemIntoValueBox` draws it (half the box, a flat item half again and
+/// pushed in).
+pub fn draw_filters(host: &dyn mod_api::ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let pos = event.pos;
+    let draws = crate::logistics::value_box::filter_draws(host, level, pos, &event.entity.nbt);
+    if draws.is_empty() {
+        return;
+    }
+    let draw = &mut *event.draw;
+    for d in draws {
+        let Some(stack) = mod_api::ItemStack::from_nbt(host, &d.filter) else {
+            continue;
+        };
+        front_light(host, pos, d.side, draw);
+        draw.push();
+        draw.translate([d.offset[0] as f32, d.offset[1] as f32, d.offset[2] as f32]);
+        for (axis, deg) in &d.rotations {
+            draw.rotate_about(*axis, *deg, [0.0; 3]);
+        }
+        draw.scale([0.5, 0.5, 0.5]);
+        let block_item = host.block_key(&stack.item().id(host)).is_some();
+        let s = if block_item { 1.0 } else { 0.5 } + 1.0 / 64.0;
+        draw.scale([s, s, s]);
+        if !block_item {
+            draw.translate([0.0, 0.0, -0.15]);
+        }
+        draw.item(&stack, ItemDisplayContext::Fixed, None, 0);
+        draw.pop();
+    }
+}
+
+/// `SawRenderer.renderItems`: what an upward saw holds, lying on its blade, moving across it as
+/// the recipe runs (the input in the first half, the results in the second).
+pub fn draw_saw_items(host: &dyn mod_api::ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+    use crate::processing::saw;
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let pos = event.pos;
+    if level.block(host, pos).map(|b| b.id(host)).as_deref() != Some("create:mechanical_saw")
+        || level.block_property(host, pos, "facing").as_deref() != Some("up")
+    {
+        return;
+    }
+    let nbt = &event.entity.nbt;
+    let stacks = saw::read(host, nbt);
+    if stacks.is_empty() {
+        return;
+    }
+    let along_z = level.block_property(host, pos, "axis_along_first").as_deref() != Some("true");
+    let speed = get_f32(nbt, SPEED);
+    let duration = get_f32(nbt, saw::DURATION);
+    let applied = crate::kinetics::world::get_bool(nbt, saw::APPLIED);
+    let moving = duration != 0.0;
+    let mut offset = if moving { get_f32(nbt, saw::REMAINING) / duration } else { 0.0 };
+    let processing = (speed.abs() / 32.0).clamp(1.0, 128.0);
+    let partial = event.draw.partial();
+    if moving {
+        offset = (offset + (-partial + 0.5) * processing / duration).clamp(0.125, 1.0);
+        if !applied {
+            offset += 1.0;
+        }
+        offset /= 2.0;
+    }
+    if speed == 0.0 {
+        offset = 0.5;
+    }
+    if (speed < 0.0) ^ along_z {
+        offset = 1.0 - offset;
+    }
+    let outputs = if applied { stacks.len() } else { 0 };
+    let draw = &mut *event.draw;
+    draw.push();
+    if along_z {
+        draw.rotate_about([0.0, 1.0, 0.0], 90.0, [0.0; 3]);
+    }
+    draw.translate([if outputs <= 1 { 0.5 } else { 0.25 }, 0.0, offset]);
+    draw.translate([if along_z { -1.0 } else { 0.0 }, 0.0, 0.0]);
+    for (i, stack) in stacks.iter().enumerate() {
+        let block_item = host.block_key(&stack.item().id(host)).is_some();
+        draw.push();
+        draw.translate([0.0, if block_item { 0.925 } else { 0.8125 }, 0.0]);
+        if applied && outputs > 1 {
+            draw.translate([0.5 / (outputs - 1) as f32 * i as f32, 0.0, 0.0]);
+        }
+        draw.scale([0.5, 0.5, 0.5]);
+        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
+        draw.item(stack, ItemDisplayContext::Fixed, None, 0);
+        draw.pop();
+    }
+    draw.pop();
+}

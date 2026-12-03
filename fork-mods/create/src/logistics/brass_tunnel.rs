@@ -115,7 +115,7 @@ fn tunnel_axis(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Opti
 }
 
 /// The tunnel's open sides (`sides`, its flaps).
-fn sides(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Vec<Dir> {
+pub fn open_sides(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Vec<Dir> {
     let Some(axis) = tunnel_axis(host, level, pos) else {
         return Vec::new();
     };
@@ -124,11 +124,11 @@ fn sides(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Vec<Dir> {
 }
 
 /// `hasDistributionBehaviour`: a side across the belt is open.
-fn distributes(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
+pub fn has_distribution(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
     let Some(axis) = tunnel_axis(host, level, pos) else {
         return false;
     };
-    sides(host, level, pos).iter().any(|d| d.axis() != axis)
+    open_sides(host, level, pos).iter().any(|d| d.axis() != axis)
 }
 
 /// The belt's speed and movement under the tunnel.
@@ -156,7 +156,7 @@ pub fn on_belt(
     };
     let data = entity.data(&*host).unwrap_or_default();
     let from = moving.opposite();
-    let distribution = distributes(&*host, level, pos);
+    let distribution = has_distribution(&*host, level, pos);
     // `stuckAtTunnel`: `canInsert`.
     let held = stack(&*host, &data).is_some();
     if !flap_accepts(&*host, level, pos, &data, from, &t.stack) || (distribution && held) {
@@ -253,7 +253,7 @@ fn opposite_api(d: Dir) -> Direction {
 
 /// `addValidOutputsOf(this)`: the open sides across the belt first, then along it.
 fn outputs(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3], speed: f32, moving: Dir) -> Vec<Dir> {
-    let open = sides(host, level, pos);
+    let open = open_sides(host, level, pos);
     let below = [pos[0], pos[1] - 1, pos[2]];
     let mut out = Vec::new();
     for side_pass in [true, false] {

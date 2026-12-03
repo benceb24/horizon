@@ -386,7 +386,13 @@ impl BlockEntityPart for ChuteEntity {
         event: &mut BlockEntityUpdateTagEvent<'_>,
     ) -> Option<Compound> {
         let mut tag = Compound::new();
-        for key in [processing::items::DISPLAY, logistics::chute::POSITION] {
+        for key in [
+            processing::items::DISPLAY,
+            logistics::chute::POSITION,
+            logistics::filter::FILTER,
+            logistics::filter::AMOUNT,
+            logistics::filter::UP_TO,
+        ] {
             if let Some(v) = event.entity.nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
             }
@@ -396,6 +402,7 @@ impl BlockEntityPart for ChuteEntity {
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         render::draw_chute(host, &event.entity.nbt, &mut *event.draw);
+        render_logistics::draw_filters(host, event);
     }
 }
 
@@ -419,6 +426,32 @@ impl BlockEntityPart for FunnelEntity {
             *event.reply = mod_api::BlockEntityTickReply::Unchanged;
         }
     }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        Some(copy_keys(
+            &event.entity.nbt,
+            &[logistics::filter::FILTER, logistics::filter::AMOUNT, logistics::filter::UP_TO],
+        ))
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render_logistics::draw_filters(host, event);
+        event.draw.keep();
+    }
+}
+
+/// The keys of `nbt` clients are sent.
+fn copy_keys(nbt: &Compound, keys: &[&str]) -> Compound {
+    let mut tag = Compound::new();
+    for key in keys {
+        if let Some(v) = nbt.get(&(*key).into()) {
+            tag.insert((*key).into(), v.clone());
+        }
+    }
+    tag
 }
 
 /// A brass tunnel's block entity: the stack it hands out.
@@ -440,6 +473,18 @@ impl BlockEntityPart for BrassTunnelEntity {
         if !logistics::brass_tunnel::tick(host, level, event.pos, &mut event.entity.nbt) {
             *event.reply = mod_api::BlockEntityTickReply::Unchanged;
         }
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        Some(copy_keys(&event.entity.nbt, &["Filters", kw::SCROLL_VALUE]))
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render_logistics::draw_filters(host, event);
+        event.draw.keep();
     }
 }
 
@@ -1001,8 +1046,18 @@ impl BlockEntityPart for KineticEntity {
                 }
                 return;
             }
+            let shown = |n: &Compound| {
+                (
+                    n.get(&processing::saw::ITEMS.into()).cloned(),
+                    n.get(&processing::saw::APPLIED.into()).cloned(),
+                )
+            };
+            let before = shown(&event.entity.nbt);
             if !processing::saw::tick(host, &self.book, level, pos, &mut event.entity.nbt) {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            } else if shown(&event.entity.nbt) != before {
+                // The items it holds are drawn on clients.
+                self.kinetics.sync(level.dimension_id(), pos);
             }
             return;
         }
@@ -1128,6 +1183,13 @@ impl BlockEntityPart for KineticEntity {
             logistics::deployer::TIMER,
             logistics::deployer::MODE,
             logistics::filter::FILTER,
+            logistics::filter::AMOUNT,
+            logistics::filter::UP_TO,
+            kw::SCROLL_VALUE,
+            processing::saw::ITEMS,
+            processing::saw::REMAINING,
+            processing::saw::DURATION,
+            processing::saw::APPLIED,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1145,6 +1207,8 @@ impl BlockEntityPart for KineticEntity {
             &event.entity.nbt,
             &mut *event.draw,
         );
+        render_logistics::draw_filters(host, event);
+        render_logistics::draw_saw_items(host, event);
     }
 }
 
@@ -1290,6 +1354,8 @@ impl BlockEntityPart for BasinEntity {
 impl Hooks for Mod {
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         recipes::register(registrar);
+        logistics::value_settings::register(registrar);
+        logistics::filter_screen::register(registrar);
 
         let kind = registrar
             .block_entity_type("kinetic")
@@ -1582,13 +1648,107 @@ impl Hooks for Mod {
         host: HostSide,
         event: &mut mod_api::RightClickBlockEvent<'_>,
     ) -> mod_api::Flow {
-        logistics::arm_item::right_click(host, event)
+        let host = match host {
+            HostSide::Server(h) => {
+                if logistics::arm_item::right_click(HostSide::Server(&mut *h), event)
+                    == mod_api::Flow::Cancel
+                {
+                    return mod_api::Flow::Cancel;
+                }
+                HostSide::Server(h)
+            }
+            HostSide::Client(h) => {
+                if logistics::arm_item::right_click(HostSide::Client(&mut *h), event)
+                    == mod_api::Flow::Cancel
+                {
+                    return mod_api::Flow::Cancel;
+                }
+                HostSide::Client(h)
+            }
+        };
+        logistics::value_settings::right_click(host, event)
+    }
+
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {
+        logistics::value_settings::client_tick(host);
+        logistics::filter_screen::client_tick(host);
+        if logistics::filter_screen::take_close() {
+            host.mod_screen_close("create");
+        }
+    }
+
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        logistics::value_settings::render(host, event);
+        logistics::filter_screen::render(host, event);
+    }
+
+    fn right_click_item(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::RightClickItemEvent<'_>,
+    ) -> mod_api::Flow {
+        logistics::filter_screen::right_click(host, event)
+    }
+
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        if host.mod_screen() == Some("create")
+            && logistics::filter_screen::is_open()
+            && logistics::filter_screen::clicked(
+                host,
+                event.button as i32,
+                event.screen.mouse,
+                host.modifiers().shift(),
+            )
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseScrolledPreEvent<'_>,
+    ) -> mod_api::Flow {
+        if host.mod_screen() == Some("create")
+            && logistics::filter_screen::scrolled(host, event.screen.mouse, event.scroll[1] as f32)
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+    fn screen_mouse_button_released_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        if host.mod_screen() == Some("create")
+            && logistics::value_settings::mouse_released(
+                event.button as i32,
+                event.screen.mouse,
+                host.modifiers().shift(),
+            )
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
     }
 
     fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
         let HostSide::Server(host) = host else { return };
         if !event.level.in_place(&*host) {
             return;
+        }
+        for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
+            self.kinetics.sync(&dimension, pos);
+            if kinetic {
+                self.kinetics.changed(&dimension, pos);
+            }
         }
         self.kinetics.tick(host, event.level);
         let level = event.level;

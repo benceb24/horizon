@@ -410,6 +410,49 @@
      ]
     }
    ]
+  },
+  {
+   "name": "saw_recipe_filter",
+   "what": "An upward saw with a filter (`forRecipes`, `outputMatchesFilter`) cuts oak planks only into the recipe whose result the filter names: slabs, not the first of the nine planks recipes.",
+   "setup": [
+    "setblock @(2,0,0) create:mechanical_saw[facing=up,axis_along_first=false]{Filter:{id:\"minecraft:oak_slab\",count:1}}",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:oak_planks\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "saw @20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 140
+    },
+    {
+     "probe": "items around @160",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 4
+    },
+    {
+     "probe": "saw @160",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
   }
  ]
 }
