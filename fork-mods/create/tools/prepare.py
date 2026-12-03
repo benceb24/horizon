@@ -260,7 +260,7 @@ SPECIAL_TEMPLATES = {
 }
 
 # Default values of declared properties (the first value otherwise).
-PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "axis_along_first": "false",
+PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "axis_along_first": "true",
                       "powered": "false", "waterlogged": "false", "part": "single", "shape": "straight",
                       "flame_type": "none", "type": "default", "state": "retracted", "size": "small",
                       "casing": "false", "slope": "horizontal", "attachment": "floor", "face": "floor",

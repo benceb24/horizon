@@ -47,6 +47,8 @@ pub enum Generator {
     Motor {
         facing: Dir,
     },
+    /// `WindmillBearingBlockEntity`: 1 rpm per 8 sails (1 to 16) while assembled.
+    Windmill,
 }
 
 /// Which renderer draws the block's turning parts.
@@ -72,6 +74,11 @@ pub enum Look {
     Fan,
     /// A belt part, with a pulley at its ends.
     Belt,
+    /// `BearingRenderer`: the top turns with the bearing's angle, the shaft behind it with the
+    /// network (mechanical and windmill bearings).
+    Bearing,
+    /// A mechanical piston: its shaft turns; poles and head are drawn while it moves.
+    Piston,
     /// `EncasedCogRenderer`: the cog (no shaft) turns inside the casing, with shaft halves on
     /// the faces that have a shaft.
     EncasedCog,
@@ -181,6 +188,10 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "green_valve_handle",
     "red_valve_handle",
     "black_valve_handle",
+    "mechanical_bearing",
+    "windmill_bearing",
+    "mechanical_piston",
+    "sticky_mechanical_piston",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -414,6 +425,34 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 look: Look::Belt,
                 belt: Some(chain),
                 ..Desc::new(a, if pulley { both(a) } else { 0 })
+            }
+        }
+        "mechanical_bearing" => {
+            // `BearingBlock`: its shaft is behind it.
+            let f = facing()?;
+            Desc {
+                impact: 4.0,
+                look: Look::Bearing,
+                ..Desc::new(f.axis(), f.opposite().bit())
+            }
+        }
+        "windmill_bearing" => {
+            let f = facing()?;
+            Desc {
+                generator: Generator::Windmill,
+                capacity: 512.0,
+                look: Look::Bearing,
+                ..Desc::new(f.axis(), f.opposite().bit())
+            }
+        }
+        "mechanical_piston" | "sticky_mechanical_piston" => {
+            // `MechanicalPistonBlock` (`DirectionalAxisKineticBlock`): a shaft across its facing.
+            let f = facing()?;
+            let a = gauge_axis(f, flag("axis_along_first"));
+            Desc {
+                impact: 4.0,
+                look: Look::Piston,
+                ..Desc::new(a, both(a))
             }
         }
         "speedometer" | "stressometer" => {

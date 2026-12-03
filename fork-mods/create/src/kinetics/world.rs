@@ -506,6 +506,16 @@ pub fn generated_speed(desc: &Desc, nbt: &Compound) -> f32 {
         Generator::WaterWheel { size } => {
             get_i32(nbt, FLOW).clamp(-1, 1) as f32 * 8.0 / size as f32
         }
+        Generator::Windmill => {
+            if get_bool(nbt, crate::contraptions::bearing::RUNNING) {
+                crate::contraptions::bearing::windmill_speed(get_i32(
+                    nbt,
+                    crate::contraptions::bearing::SAILS,
+                ))
+            } else {
+                0.0
+            }
+        }
         Generator::Motor { facing } => {
             // Create's `ScrollValue` (an int), else the port's older `MotorSpeed` (an int or a
             // float: `get_f32` reads both); 16 rpm by default.

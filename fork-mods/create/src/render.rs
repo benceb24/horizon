@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 31] = [
+const PARTS: [(&str, &str, Dir); 32] = [
     ("pump_cog", "create:block/mechanical_pump/cog", Dir::Up),
     (
         "blaze_inert",
@@ -115,6 +115,7 @@ const PARTS: [(&str, &str, Dir); 31] = [
         Dir::South,
     ),
     ("belt_pulley", "create:block/belt_pulley", Dir::Up),
+    ("bearing_top", "create:block/bearing/top", Dir::Up),
     (
         "belt_diagonal_start",
         "create:block/belt/diagonal_start",
@@ -646,6 +647,80 @@ pub fn draw(
                     }
                     return;
                 }
+            }
+        }
+        Look::Bearing => {
+            // `BearingRenderer`: the shaft behind turns with the network, the top by the
+            // bearing's angle about its facing.
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            if let Some(model) = models.get("shaft_half", facing.opposite()) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+            if let Some(model) = models.get("bearing_top", facing) {
+                let running =
+                    crate::kinetics::world::get_bool(nbt, crate::contraptions::bearing::RUNNING);
+                let angle = get_f32(nbt, crate::contraptions::bearing::ANGLE);
+                let rpm = if !running {
+                    0.0
+                } else if desc.generator == crate::kinetics::kinds::Generator::Windmill {
+                    crate::contraptions::bearing::windmill_speed(crate::kinetics::world::get_i32(
+                        nbt,
+                        crate::contraptions::bearing::SAILS,
+                    )) * speed.signum()
+                } else {
+                    speed
+                };
+                let a = facing.axis().unit();
+                draw.spin(a, pivot, degrees_per_tick(rpm), angle);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
+        Look::Piston => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            // While it moves, its poles and head (taken out of the level) are drawn here,
+            // between the last two offsets the server sent.
+            use crate::contraptions::piston;
+            if crate::kinetics::world::get_bool(nbt, piston::RUNNING) {
+                let facing = prop("facing")
+                    .and_then(|f| Dir::parse(&f))
+                    .unwrap_or(Dir::Up);
+                let len = crate::kinetics::world::get_i32(nbt, piston::LENGTH);
+                let m = piston::movement_speed(speed, facing);
+                let o = (get_f32(nbt, piston::OFFSET) + m * draw.partial())
+                    .max(0.0)
+                    .min(len as f32);
+                let head = host.block_state_id(&format!(
+                    "create:mechanical_piston_head[facing={}]",
+                    facing.name()
+                ));
+                let pole = host.block_state_id(&format!(
+                    "create:piston_extension_pole[facing={}]",
+                    facing.name()
+                ));
+                let n = facing.normal();
+                for k in 0..=len {
+                    let at = o - k as f32;
+                    if at <= -(len as f32) - 0.01 || (k > 0 && at.abs() < 0.99 && at > -0.99) {
+                        continue;
+                    }
+                    let state = if k == 0 { head } else { pole };
+                    let Some(state) = state else { continue };
+                    draw.push();
+                    draw.translate([n[0] as f32 * at, n[1] as f32 * at, n[2] as f32 * at]);
+                    draw.block(state.block(), &[("facing", facing.name())]);
+                    draw.pop();
+                }
+                return;
             }
         }
         Look::None => {}

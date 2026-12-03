@@ -15,6 +15,7 @@ use mod_api::{
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
+pub mod contraptions;
 pub mod fluids;
 pub mod kinetics;
 pub mod logistics;
@@ -29,6 +30,10 @@ use kinetics::world::{self as kw, Kinetics};
 
 /// A valve handle's ticks before it can be used again (`ValveHandleBlockEntity.cooldown`).
 const VALVE_COOLDOWN: &str = "Cooldown";
+
+/// Glued areas (super glue), by level.
+static GLUE: std::sync::LazyLock<contraptions::glue::Glues> =
+    std::sync::LazyLock::new(Default::default);
 
 /// Players' first belt connector clicks.
 static BELT_CLICKS: std::sync::LazyLock<logistics::belt::Pending> =
@@ -606,6 +611,15 @@ impl BlockPart for CreateBlock {
             }
             return Some(InteractionResult::Success);
         }
+        if self.path == "windmill_bearing" {
+            // `WindmillBearingBlock.useWithoutItem`: toggles the next tick.
+            let level = host.level(event.click.dimension.key().id())?;
+            let entity = host.block_entity(level, event.click.pos)?;
+            let mut data = Compound::new();
+            contraptions::bearing::use_windmill(&mut data);
+            let _ = entity.merge_data(host, data);
+            return Some(InteractionResult::Success);
+        }
         match self.path {
             "depot" => return processing::depot::on_use(host, event.click),
             "millstone" => return processing::millstone::on_use(host, event.click),
@@ -691,6 +705,10 @@ impl BlockEntityPart for KineticEntity {
                 | "crushing_wheel"
                 | "mechanical_pump"
                 | "mechanical_saw"
+                | "mechanical_bearing"
+                | "windmill_bearing"
+                | "mechanical_piston"
+                | "sticky_mechanical_piston"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -725,6 +743,40 @@ impl BlockEntityPart for KineticEntity {
             kinetics::kinds::Look::Press => {
                 let out =
                     processing::press::tick(host, &self.book, level, pos, &mut event.entity.nbt);
+                if out.sync {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Bearing => {
+                let windmill = matches!(desc.generator, Generator::Windmill);
+                let glue = GLUE.of(level.dimension_id());
+                let out = contraptions::bearing::tick(
+                    host,
+                    level,
+                    pos,
+                    &mut event.entity.nbt,
+                    windmill,
+                    &glue,
+                );
+                if out.toggled {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                    if windmill {
+                        self.kinetics.changed(level.dimension_id(), pos);
+                    }
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Piston => {
+                let glue = GLUE.of(level.dimension_id());
+                let out =
+                    contraptions::piston::tick(host, level, pos, &mut event.entity.nbt, &glue);
                 if out.sync {
                     self.kinetics.sync(level.dimension_id(), pos);
                 }

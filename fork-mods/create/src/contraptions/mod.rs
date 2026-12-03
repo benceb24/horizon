@@ -1,0 +1,226 @@
+//! Contraptions: blocks Create's controllers take out of the level and move as one, on the
+//! engine's moving structures (`assemble_structure`, `set_structure_pose`,
+//! `disassemble_structure`).
+//!
+//! `search` gathers what a controller carries as `Contraption.searchMovedStructure` does: from
+//! the blocks it starts with, every block stuck to them (slime and honey), attached to them
+//! (`BlockMovementChecks.isBlockAttachedTowards`: torches, buttons, levers, ladders, signs, rails,
+//! carpets and the like resting on or hanging from them) or glued to them (super glue), up to
+//! `MAX_BLOCKS`. Not ported: chassis, the movement checks of other mods' blocks.
+
+pub mod bearing;
+pub mod glue;
+pub mod piston;
+
+use std::collections::{HashSet, VecDeque};
+
+use mod_api::{Host, LevelRef};
+
+use crate::kinetics::geometry::Dir;
+
+/// `contraptions.maxBlocksMoved`.
+pub const MAX_BLOCKS: usize = 2048;
+/// `kinetics.maxChassisRange` (how far a piston pushes a line of blocks).
+pub const MAX_CHASSIS_RANGE: i32 = 16;
+
+pub fn id_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> String {
+    level
+        .block(host, pos)
+        .map(|b| b.id(host))
+        .unwrap_or_default()
+}
+
+pub fn add(p: [i32; 3], d: Dir, n: i32) -> [i32; 3] {
+    let v = d.normal();
+    [p[0] + v[0] * n, p[1] + v[1] * n, p[2] + v[2] * n]
+}
+
+/// `BlockMovementChecks.isMovementNecessary`: not air (nor a replaceable fluid or plant).
+pub fn movement_necessary(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    let id = id_at(host, level, pos);
+    !crate::fluids::pipes::replaceable(host, level, pos, &id)
+}
+
+/// `BlockMovementChecks.isMovementAllowed`: what can't be moved (unbreakable blocks and the ones
+/// vanilla's pistons refuse).
+pub fn movement_allowed(id: &str) -> bool {
+    !matches!(
+        id,
+        "minecraft:bedrock"
+            | "minecraft:obsidian"
+            | "minecraft:crying_obsidian"
+            | "minecraft:respawn_anchor"
+            | "minecraft:reinforced_deepslate"
+            | "minecraft:end_portal_frame"
+            | "minecraft:end_portal"
+            | "minecraft:end_gateway"
+            | "minecraft:nether_portal"
+            | "minecraft:barrier"
+            | "minecraft:command_block"
+            | "minecraft:chain_command_block"
+            | "minecraft:repeating_command_block"
+            | "minecraft:structure_block"
+            | "minecraft:jigsaw"
+            | "minecraft:light"
+            | "minecraft:piston_head"
+            | "minecraft:moving_piston"
+    )
+}
+
+fn sticky(id: &str) -> bool {
+    matches!(id, "minecraft:slime_block" | "minecraft:honey_block")
+}
+
+/// `canStickTo` both ways: one of them sticky, never slime to honey.
+fn stick(a: &str, b: &str) -> bool {
+    let pair = |x: &str, y: &str| x == "minecraft:slime_block" && y == "minecraft:honey_block";
+    (sticky(a) || sticky(b)) && !pair(a, b) && !pair(b, a)
+}
+
+/// Blocks that stand on the block below them and go with it.
+fn rests_on_below(id: &str) -> bool {
+    let path = id.split(':').nth(1).unwrap_or("");
+    matches!(
+        path,
+        "torch"
+            | "soul_torch"
+            | "redstone_torch"
+            | "copper_torch"
+            | "redstone_wire"
+            | "repeater"
+            | "comparator"
+            | "rail"
+            | "powered_rail"
+            | "detector_rail"
+            | "activator_rail"
+            | "lantern"
+            | "soul_lantern"
+            | "flower_pot"
+            | "snow"
+            | "lever"
+    ) || path.ends_with("_carpet")
+        || path.ends_with("_pressure_plate")
+        || path.ends_with("_sign") && !path.contains("wall") && !path.contains("hanging")
+        || path.ends_with("_banner") && !path.contains("wall")
+        || path.ends_with("_button")
+        || path.ends_with("_door")
+}
+
+/// `BlockMovementChecks.isBlockAttachedTowards(state at pos, direction)`: the block at `pos`
+/// holds on to its neighbour towards `d`.
+pub fn attached_towards(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir) -> bool {
+    let id = id_at(host, level, pos);
+    let path = id.split(':').nth(1).unwrap_or("");
+    let prop = |k: &str| level.block_property(host, pos, k);
+    let facing = prop("facing").and_then(|f| Dir::parse(&f));
+    // Buttons, levers, grindstones: `face` and `facing`.
+    if let Some(face) = prop("face") {
+        return match face.as_str() {
+            "floor" => d == Dir::Down,
+            "ceiling" => d == Dir::Up,
+            _ => facing.is_some_and(|f| f.opposite() == d),
+        };
+    }
+    if path.contains("wall_")
+        || path == "ladder"
+        || path.ends_with("wall_sign")
+        || path.ends_with("wall_banner")
+        || path == "tripwire_hook"
+        || path == "cocoa"
+    {
+        return facing.is_some_and(|f| f.opposite() == d);
+    }
+    if prop("hanging").as_deref() == Some("true") {
+        return d == Dir::Up;
+    }
+    if path.ends_with("_hanging_sign") && !path.contains("wall") {
+        return d == Dir::Up;
+    }
+    if path.ends_with("_door") {
+        // The halves hold each other; the lower one stands on its block.
+        let lower = prop("half").as_deref() == Some("lower");
+        return if lower {
+            d == Dir::Up || d == Dir::Down
+        } else {
+            d == Dir::Down
+        };
+    }
+    if rests_on_below(&id) {
+        return d == Dir::Down;
+    }
+    false
+}
+
+/// What `searchMovedStructure` gathers from `start` (`frontier`): every block reached through
+/// sticking, attachment or glue, leaving out `exclude` (the controller and what it keeps).
+/// None when a block that can't move is reached.
+pub fn search(
+    host: &dyn Host,
+    level: LevelRef,
+    frontier: Vec<[i32; 3]>,
+    exclude: &HashSet<[i32; 3]>,
+    glue: &[glue::Glue],
+) -> Option<Vec<[i32; 3]>> {
+    let mut seen: HashSet<[i32; 3]> = HashSet::new();
+    let mut out = Vec::new();
+    let mut queue: VecDeque<[i32; 3]> = frontier.into_iter().collect();
+    while let Some(pos) = queue.pop_front() {
+        if seen.contains(&pos) || exclude.contains(&pos) {
+            continue;
+        }
+        seen.insert(pos);
+        if !movement_necessary(host, level, pos) {
+            continue;
+        }
+        let id = id_at(host, level, pos);
+        if !movement_allowed(&id) {
+            return None;
+        }
+        out.push(pos);
+        if out.len() > MAX_BLOCKS {
+            return None;
+        }
+        for d in Dir::ALL {
+            let next = add(pos, d, 1);
+            if seen.contains(&next) || exclude.contains(&next) {
+                continue;
+            }
+            if !movement_necessary(host, level, next) {
+                continue;
+            }
+            let other = id_at(host, level, next);
+            let glued = glue.iter().any(|g| g.joins(pos, next));
+            let attached = attached_towards(host, level, pos, d)
+                || attached_towards(host, level, next, d.opposite());
+            if stick(&id, &other) || attached || glued {
+                queue.push_back(next);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The engine's id of a structure kept in a block entity's data, if any.
+pub fn structure_id(nbt: &mod_api::Compound) -> Option<mod_api::MovingStructureId> {
+    match nbt.get(&STRUCTURE.into()) {
+        Some(mod_api::Tag::Long(v)) if *v > 0 => {
+            Some(mod_api::MovingStructureId::from_raw(*v as u64))
+        }
+        _ => None,
+    }
+}
+
+/// The block entity key the port keeps its structure's id in.
+pub const STRUCTURE: &str = "HorizonStructure";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slime_sticks_to_stone_but_not_to_honey() {
+        assert!(stick("minecraft:slime_block", "minecraft:stone"));
+        assert!(!stick("minecraft:stone", "minecraft:dirt"));
+        assert!(!stick("minecraft:slime_block", "minecraft:honey_block"));
+    }
+}
