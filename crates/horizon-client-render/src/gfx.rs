@@ -13238,6 +13238,18 @@ impl Renderer {
                 let format = self.output.frame.format;
                 self.frame_gen.world(&self.device, &self.config, format)
             });
+            // The Upscaling Sharpness: the pack draws onto a copy, sharpened onto its frame
+            // after it (`Post::pack_sharpen_target`).
+            let picture_format = if fg_world.is_some() {
+                self.output.frame.format
+            } else {
+                target_texture.format().remove_srgb_suffix()
+            };
+            let sharpen_from = self.world_post.pack_sharpen_target(
+                &self.device,
+                [self.config.width, self.config.height],
+                picture_format,
+            );
             let weather = match &self.hud.atlas_texture {
                 Some(atlas) if pack_draws_weather => self
                     .pack_weather
@@ -13373,7 +13385,9 @@ impl Renderer {
                 &mut encoder,
                 color,
                 depth,
-                fg_world.as_ref().unwrap_or(&view_target),
+                (sharpen_from.as_ref())
+                    .or(fg_world.as_ref())
+                    .unwrap_or(&view_target),
                 frame,
                 &frame.pack,
                 size,
@@ -13384,6 +13398,13 @@ impl Renderer {
             // Keep the capacity, not the buffers: a page the arena frees must not stay alive
             // here until the next shader-pack frame (or forever once the pack is off).
             self.pack_pages.clear();
+            if drawn && sharpen_from.is_some() {
+                self.world_post.sharpen_pack(
+                    &mut encoder,
+                    fg_world.as_ref().unwrap_or(&view_target),
+                    self.own_timing.as_mut(),
+                );
+            }
             let pack_depth = post.depth().cloned();
             self.pack_post = Some((dimension, Some(post)));
             // No room for what the pack draws into (#13624): it kept nothing that failed, and
