@@ -411,6 +411,139 @@
      "cmd": "fill @(-2,0,-1) @(16,3,1) minecraft:air"
     }
    ]
+  },
+  {
+   "name": "cart_activator_rail_ejects",
+   "what": "A powered activator rail at x=6 ejects the contraption a plain cart picked up at x=0 (`Minecart.activateMinecart`): it is put down there, and the cart rolls on empty.",
+   "setup": [
+    "kill @e[type=minecraft:minecart]",
+    "fill @(-2,0,-1) @(16,3,1) minecraft:air",
+    "fill @(-1,0,0) @(14,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(15,0,0) minecraft:stone",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(6,-1,0) minecraft:redstone_block",
+    "setblock @(6,0,0) minecraft:activator_rail[shape=east_west,powered=true]",
+    "setblock @(0,1,0) minecraft:oak_planks",
+    "summon minecraft:minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "start empty",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=5",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "put down at x=6",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=7",
+     "block": [
+      7,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "kill @e[type=minecraft:minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,-1,-1) @(16,3,1) minecraft:air"
+    },
+    {
+     "cmd": "fill @(-2,-1,-1) @(16,-1,1) minecraft:grass_block"
+    }
+   ]
+  },
+  {
+   "name": "furnace_cart_burns_carried_coal",
+   "what": "A furnace cart takes a chest holding two coal off a powered assembler and burns one of them (`powerFurnaceCartWithFuelFromStorage`: fuel under 5 takes a coal, 3600 ticks).",
+   "setup": [
+    "kill @e[type=minecraft:furnace_minecart]",
+    "fill @(-2,0,-1) @(40,3,1) minecraft:air",
+    "fill @(-1,0,0) @(38,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(39,0,0) minecraft:stone",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(0,1,0) minecraft:chest[facing=north]{Items:[{Slot:0b,id:\"minecraft:coal\",count:2}]}",
+    "summon minecraft:furnace_minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "chest taken",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:chest[facing=north]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "fuel",
+     "entity": [
+      10,
+      0,
+      0
+     ],
+     "r": 20,
+     "type": "minecraft:furnace_minecart",
+     "key": "Fuel",
+     "tol": 30
+    },
+    {
+     "cmd": "kill @e[type=minecraft:furnace_minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,0,-1) @(40,3,1) minecraft:air"
+    }
+   ]
   }
  ]
 }

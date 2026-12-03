@@ -124,6 +124,10 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
   contraption entity rides a minecart: the vehicle counts as ridden (a minecart slows as a ridden
   one and takes no other rider). The structure doesn't follow it by itself: the mod sets its pose
   each tick. The seat isn't saved; seat it again after a load.
+- `remove_structure(id)` takes a structure away without putting its blocks back and returns them
+  (`CarriedBlock`s, as `structure_blocks` lists them); `restore_structure(level, &assembly, &blocks)`
+  makes one from such blocks, positioned about `assembly.anchor`, without touching the level. Create
+  keeps a picked-up minecart contraption in an item this way.
 - On a client, `host.client_structures()` lists the structures the client was sent with their pose
   this tick and the server's mod data: what a client mod draws extra parts on.
 

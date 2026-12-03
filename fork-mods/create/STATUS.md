@@ -2,7 +2,44 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/moving-contraption-rendering` (this file's current state). Each slice ends built, checked and committed.
+
+## Moving contraption rendering round (`t3/moving-contraption-rendering`)
+
+- **Block entities drawn on every moving structure** (engine, `native_moving_structure_draw.rs`;
+  Create's `ClientContraption.renderedBlockEntities`). The server now sends clients each carried
+  block's block-entity data (without `Items`; again when that part changes). Vanilla
+  block-entity models (chests with the lid shut, sign text) are meshed with the structure; a mod
+  block entity is drawn by its mod's `block_entity_submit` in its block's frame each frame (kept
+  geometry is reused) and moved with the structure, with `HorizonCarriedBy` (the structure id)
+  added to its data. The port answers it as Create does: carried kinetic parts stand still
+  (`postprocessReadBlockEntity` sets speed 0), actors with a movement renderer
+  (`disableBlockEntityRendering`: drills, deployers, interfaces) draw their moving parts in
+  their own frame (`draw_carried_actor`), so they now show on gantries too. Harvesters have no
+  block entity in the port: their blades are still drawn by the controller (bearings, pistons,
+  pulleys, cart assemblers), not on gantries. Saws keep their standing renderer (blade still).
+- **Gantry carriage parts while moving**: the carriage assembles from its own block-entity
+  tick, where its data is checked out, so it rode with none; the port now writes it onto the
+  structure, and the carriage's shaft and pinion cog are drawn on the move.
+- **Carried chest menus**: clicks worked on the server (pick up, split, place, shift-move); the
+  client kept showing the old cursor, because the hub settles the cursor when the click arrives,
+  before mods answer it. Engine fix: the cursor is sent again after a mod answers a click.
+- **Furnace carts** burn coal or charcoal from the contraption's inventories when under 5 fuel
+  and run at full speed while fuelled (`powerFurnaceCartWithFuelFromStorage`, on the engine's
+  `MinecartRef` fuel).
+- **Activator rails**: a powered one under a plain cart puts its contraption down there
+  (`Minecart.activateMinecart` ejects, `OrientedContraptionEntity.stopRiding` disassembles).
+- **Minecart contraption item**: a wrench used on a plain, furnace or chest cart carrying a
+  contraption takes both into `create:(furnace_|chest_)minecart_contraption` (blocks, block
+  entities, the contraption's and its actors' data in the item's custom data); the item used on
+  a rail summons the cart and the contraption riding it, facing the player's way. Engine:
+  `remove_structure` and `restore_structure`.
+- Harness scenes added (`carts.json`): `cart_activator_rail_ejects`,
+  `furnace_cart_burns_carried_coal`. Not run this round: the oracle's NeoForge install was gone
+  from this machine (needs `run.py up` again).
+- Not yet: minecart coupling, the cart's own inventory as storage (the engine has entity slots
+  through `ENTITY_ITEMS`; the port's storage only knows carried blocks), banner patterns and
+  player head skins on structures, a stalled-or-moving saw's active blade texture on a structure.
 
 ## Machine visibility round (`t3/create-machine-visibility`)
 
@@ -66,10 +103,8 @@ the full run; the 28 scenarios after it were rerun on a restarted server.
   `CART_ASSEMBLER`, it has no collision (Create keeps one for players; the engine has one shape).
   The assembler that took a contraption draws its actors' parts (drill heads) while it is drawn.
   Clients draw a seated structure where they draw its cart (a remote cart lags ~3 ticks).
-- Not yet: minecart coupling, furnace carts burning the contraption's fuel, the cart's own
-  inventory as contraption storage, the minecart contraption item (wrench pickup), activator
-  rails ejecting the contraption, players riding seats on carts, chests drawn on any moving
-  structure (block-entity-rendered blocks aren't meshed: carried chests are invisible).
+- Not yet (see the rendering round for what came since): minecart coupling, the cart's own
+  inventory as contraption storage, players riding seats on carts.
 - **In game** (single player, real clicks, `ingame.py carts deployer_down`, all pass): a player
   builds two assemblers by right-clicking a powered rail and a plain rail with the assembler item,
   places planks on one and a redstone block beside it, and puts a minecart on a powered rail: the
@@ -482,8 +517,8 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   mod's level tick (the moving gantry belongs to no block entity), stops where the shaft ends,
   is powered or stops turning, or when it would hit a block. A powered shaft turns the carriage
   through its pinion (`getGantryPinionModifier`); the carriage draws its shaft and its cogs
-  turning at half its speed (`GantryCarriageRenderer`; checked in game standing). Not yet: the
-  carriage's parts and its actors drawn while the gantry moves.
+  turning at half its speed (`GantryCarriageRenderer`; checked in game standing). The
+  carriage's parts and its actors are drawn while the gantry moves (rendering round).
 - Not yet: cart assemblers and minecart contraptions (the assembler is no rail in the port: its
   `rail_shape` property, `minecart_pass`, a structure following the cart), seats, fluid
   interfaces, clockwork hands' actors on the minute hand.
