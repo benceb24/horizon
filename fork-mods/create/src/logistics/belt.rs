@@ -533,6 +533,7 @@ pub fn chain_speed(facing: Dir, speed: f32) -> f32 {
 pub enum Processor {
     Press,
     Spout,
+    Deployer,
 }
 
 pub fn processor_above(host: &dyn Host, level: LevelRef, segment: [i32; 3]) -> Option<Processor> {
@@ -540,6 +541,11 @@ pub fn processor_above(host: &dyn Host, level: LevelRef, segment: [i32; 3]) -> O
     match id_at(host, level, above).as_deref() {
         Some("create:mechanical_press") => Some(Processor::Press),
         Some("create:spout") => Some(Processor::Spout),
+        Some("create:deployer")
+            if level.block_property(host, above, "facing").as_deref() == Some("down") =>
+        {
+            Some(Processor::Deployer)
+        }
         _ => None,
     }
 }
@@ -555,6 +561,14 @@ fn takes(
     match processor_above(host, level, segment) {
         Some(Processor::Press) => press_takes(host, book, level, segment, stack),
         Some(Processor::Spout) => spout_takes(host, book, level, segment, stack),
+        Some(Processor::Deployer) => crate::logistics::deployer::belt_holds(
+            host,
+            book,
+            level,
+            [segment[0], segment[1] + 2, segment[2]],
+            stack,
+            false,
+        ),
         None => false,
     }
 }
@@ -576,6 +590,9 @@ fn holds(
             running || press_takes(host, book, level, segment, stack)
         }
         Some(Processor::Spout) => spout_takes(host, book, level, segment, stack),
+        Some(Processor::Deployer) => {
+            crate::logistics::deployer::belt_holds(host, book, level, above, stack, true)
+        }
         None => false,
     }
 }
@@ -723,6 +740,17 @@ pub fn tick(
     for t in items.iter_mut() {
         t.prev = t.pos;
     }
+    // Items held by something outside the belt this tick (`lockedExternally`: an arm reaching
+    // for them), by position.
+    let external: Vec<f32> = take_external_locks(level.dimension_id(), &line)
+        .into_iter()
+        .filter_map(|s| {
+            items
+                .iter()
+                .find(|t| (t.pos - (s as f32 + 0.5)).abs() < 0.51)
+                .map(|t| t.pos)
+        })
+        .collect();
     let landed = take_landed(host, level, &line, speed, &mut items);
     let v = chain_speed(facing, speed);
     if v != 0.0 {
@@ -741,6 +769,11 @@ pub fn tick(
         let mut front: Option<f32> = None;
         let next_pos = line.segment(if positive { len } else { -1 });
         for mut t in std::mem::take(&mut items) {
+            if external.contains(&t.pos) {
+                front = Some(t.pos);
+                out.push(t);
+                continue;
+            }
             let mut movement = v;
             let mut no_movement = false;
             if let Some(f) = front {
@@ -1319,4 +1352,81 @@ mod tests {
         assert_eq!(movement(Dir::South, -32.0), Dir::North);
         assert_eq!(movement(Dir::East, 32.0), Dir::West);
     }
+}
+
+/// Belt parts whose first item is held this tick (`TransportedItemStack.lockedExternally`), by
+/// dimension.
+static EXTERNAL_LOCKS: std::sync::LazyLock<Mutex<Vec<(String, [i32; 3])>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Holds the first item on the belt part at `pos` for the belt's next tick
+/// (`BeltPoint.keepAlive`).
+pub fn lock_externally(dimension: &str, pos: [i32; 3]) {
+    let mut locks = EXTERNAL_LOCKS.lock().unwrap();
+    if !locks.iter().any(|(d, p)| d == dimension && *p == pos) {
+        locks.push((dimension.to_owned(), pos));
+    }
+}
+
+fn take_external_locks(dimension: &str, line: &Line) -> Vec<i32> {
+    let mut locks = EXTERNAL_LOCKS.lock().unwrap();
+    let mut out = Vec::new();
+    locks.retain(|(d, p)| {
+        if d != dimension {
+            return true;
+        }
+        match (0..line.len).find(|&i| line.segment(i) == *p) {
+            Some(i) => {
+                out.push(i);
+                false
+            }
+            None => true,
+        }
+    });
+    out
+}
+
+/// `ItemHandlerBeltSegment`: the stack lying on the belt part at `pos` (`getStackAtOffset`).
+pub fn segment_stack(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<ItemStack> {
+    let (line, index) = line_of(host, level, pos)?;
+    let data = host.block_entity(level, line.start)?.data(host)?;
+    let items = read_items(host, &data);
+    at_offset(&items, index).map(|i| items[i].stack.clone())
+}
+
+fn at_offset(items: &[Transported], offset: i32) -> Option<usize> {
+    let (min, max) = (offset as f32, offset as f32 + 1.0);
+    items.iter().position(|t| t.pos <= max && t.pos > min)
+}
+
+/// `ItemHandlerBeltSegment.extractItem`: up to `amount` of the stack on the belt part at `pos`.
+pub fn segment_extract(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    amount: u32,
+    simulate: bool,
+) -> Option<ItemStack> {
+    let (line, index) = line_of(&*host, level, pos)?;
+    let entity = host.block_entity(level, line.start)?;
+    let mut data = entity.data(&*host)?;
+    let mut items = read_items(&*host, &data);
+    let i = at_offset(&items, index)?;
+    let n = amount.min(items[i].stack.count());
+    if n == 0 {
+        return None;
+    }
+    let mut out = items[i].stack.clone();
+    let _ = out.set_count(n);
+    if !simulate {
+        let left = items[i].stack.count() - n;
+        if left == 0 {
+            items.remove(i);
+        } else {
+            let _ = items[i].stack.set_count(left);
+        }
+        data.insert(INVENTORY.into(), items_tag(&*host, &items));
+        let _ = entity.merge_data(host, data);
+    }
+    Some(out)
 }

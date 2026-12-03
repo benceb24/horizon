@@ -27,7 +27,7 @@ const COOLDOWN: &str = "TransferCooldown";
 /// `logistics.defaultExtractionTimer`.
 pub const EXTRACTION_TIMER: i32 = 8;
 
-fn api_dir(d: Dir) -> Direction {
+pub fn api_dir(d: Dir) -> Direction {
     match d {
         Dir::Down => Direction::Down,
         Dir::Up => Direction::Up,

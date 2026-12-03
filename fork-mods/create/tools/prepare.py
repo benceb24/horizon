@@ -615,6 +615,7 @@ def item_declaration(name):
 # NeoForge's convention tags Create's recipes use, with their vanilla members (`c:` is not vanilla's).
 
 DYES = COLOURS
+WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"]
 CONVENTION_ITEM_TAGS = {
     "ingots/copper": ["minecraft:copper_ingot"], "ingots/iron": ["minecraft:iron_ingot"],
     "ingots/gold": ["minecraft:gold_ingot"], "ingots/netherite": ["minecraft:netherite_ingot"],
@@ -642,6 +643,11 @@ CONVENTION_ITEM_TAGS = {
     "ender_pearls": ["minecraft:ender_pearl"], "bones": ["minecraft:bone"], "rods/blaze": ["minecraft:blaze_rod"],
     **{f"dyes/{c}": [f"minecraft:{c}_dye"] for c in DYES},
     "dyes": [f"#c:dyes/{c}" for c in DYES],
+    "stripped_logs": [f"minecraft:stripped_{w}_log" for w in WOODS]
+    + ["minecraft:stripped_crimson_stem", "minecraft:stripped_warped_stem", "minecraft:stripped_bamboo_block"],
+    "stripped_woods": [f"minecraft:stripped_{w}_wood" for w in WOODS]
+    + ["minecraft:stripped_crimson_hyphae", "minecraft:stripped_warped_hyphae"],
+    "sands/colorless": ["minecraft:sand"], "sands/red": ["minecraft:red_sand"],
 }
 
 

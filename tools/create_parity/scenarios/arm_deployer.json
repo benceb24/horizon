@@ -1,0 +1,519 @@
+{
+ "feature": "arm_deployer",
+ "scenarios": [
+  {
+   "name": "arm_depot_to_depot",
+   "what": "Mechanical arm at 64 rpm takes a stack of 5 iron ingots from one depot and puts it on another.",
+   "setup": [
+    "setblock @(2,0,1) create:cogwheel[axis=y]",
+    "setblock @(2,1,1) create:creative_motor[facing=down]{ScrollValue:64}",
+    "setblock @(0,0,0) create:depot",
+    "setblock @(4,0,0) create:depot",
+    "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:5}}",
+    "setblock @(2,0,0) create:mechanical_arm{InteractionPoints:[{Type:\"create:depot\",Pos:[I;-2,0,0],Mode:\"TAKE\"},{Type:\"create:depot\",Pos:[I;2,0,0],Mode:\"DEPOSIT\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "arm +20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "input +20",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "arm +40",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "output +40",
+     "contents": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "input +80",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "output +80",
+     "contents": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "arm +80",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "arm_round_robin",
+   "what": "Arm with two inputs (iron, gold) and two outputs: round robin puts one stack on each output.",
+   "setup": [
+    "setblock @(2,0,1) create:cogwheel[axis=y]",
+    "setblock @(2,1,1) create:creative_motor[facing=down]{ScrollValue:64}",
+    "setblock @(0,0,0) create:depot",
+    "setblock @(0,0,-1) create:depot",
+    "setblock @(4,0,0) create:depot",
+    "setblock @(4,0,-1) create:depot",
+    "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:3}}",
+    "summon item @(0.5,0.9,-0.5) {Item:{id:\"minecraft:gold_ingot\",count:2}}",
+    "setblock @(2,0,0) create:mechanical_arm{InteractionPoints:[{Type:\"create:depot\",Pos:[I;-2,0,0],Mode:\"TAKE\"},{Type:\"create:depot\",Pos:[I;-2,0,-1],Mode:\"TAKE\"},{Type:\"create:depot\",Pos:[I;2,0,0],Mode:\"DEPOSIT\"},{Type:\"create:depot\",Pos:[I;2,0,-1],Mode:\"DEPOSIT\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "output 1",
+     "contents": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "output 2",
+     "contents": [
+      4,
+      0,
+      -1
+     ]
+    },
+    {
+     "probe": "inputs",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "input 2",
+     "contents": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "arm_belt_to_depot",
+   "what": "Arm takes the item riding a slow belt (holding it there as it reaches) and puts it on a depot.",
+   "setup": [
+    "setblock @(2,0,1) create:cogwheel[axis=y]",
+    "setblock @(2,1,1) create:creative_motor[facing=down]{ScrollValue:64}",
+    "setblock @(2,0,-2) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,-2)],Length:3,Index:0,IsController:1b}",
+    "setblock @(3,0,-2) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,-2)],Length:3,Index:1}",
+    "setblock @(4,0,-2) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,-2)],Length:3,Index:2}",
+    "setblock @(2,0,-3) create:shaft[axis=z]",
+    "setblock @(2,0,-4) create:creative_motor[facing=south]{ScrollValue:-16}",
+    "setblock @(2,0,2) create:depot",
+    "setblock @(2,0,0) create:mechanical_arm{InteractionPoints:[{Type:\"create:belt\",Pos:[I;1,0,-2],Mode:\"TAKE\"},{Type:\"create:depot\",Pos:[I;0,0,2],Mode:\"DEPOSIT\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,-1.5) {Item:{id:\"minecraft:copper_ingot\",count:4}}"
+    },
+    {
+     "tick": 15
+    },
+    {
+     "probe": "belt +15",
+     "belt": [
+      2,
+      0,
+      -2
+     ],
+     "axis": "x",
+     "length": 3,
+     "tol": 0.2
+    },
+    {
+     "probe": "arm +15",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Phase"
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "belt +35",
+     "belt": [
+      2,
+      0,
+      -2
+     ],
+     "axis": "x",
+     "length": 3,
+     "tol": 0.2
+    },
+    {
+     "probe": "arm +35",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 85
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      2,
+      0,
+      2
+     ]
+    },
+    {
+     "probe": "arm",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "belt",
+     "belt": [
+      2,
+      0,
+      -2
+     ],
+     "axis": "x",
+     "length": 3,
+     "tol": 0.2
+    },
+    {
+     "probe": "loose",
+     "items": [
+      4,
+      0,
+      -2
+     ],
+     "r": 4
+    }
+   ]
+  },
+  {
+   "name": "arm_depot_to_funnel_chest",
+   "what": "Arm puts what it takes into a funnel on a chest (the chest gets it).",
+   "setup": [
+    "setblock @(2,0,1) create:cogwheel[axis=y]",
+    "setblock @(2,1,1) create:creative_motor[facing=down]{ScrollValue:64}",
+    "setblock @(0,0,0) create:depot",
+    "setblock @(4,0,0) minecraft:chest",
+    "setblock @(4,1,0) create:andesite_funnel[facing=up,extracting=false]",
+    "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:redstone\",count:7}}",
+    "setblock @(2,0,0) create:mechanical_arm{InteractionPoints:[{Type:\"create:depot\",Pos:[I;-2,0,0],Mode:\"TAKE\"},{Type:\"create:funnel\",Pos:[I;2,1,0],Mode:\"DEPOSIT\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 120
+    },
+    {
+     "probe": "chest",
+     "contents": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "arm_redstone_locked",
+   "what": "Redstone placed next to a working arm stops it before it takes anything; taken away, it goes on. (An arm placed by a command beside a redstone block is not locked: Create reads the signal on neighbour changes only.)",
+   "setup": [
+    "setblock @(2,0,1) create:cogwheel[axis=y]",
+    "setblock @(2,1,1) create:creative_motor[facing=down]{ScrollValue:64}",
+    "setblock @(0,0,0) create:depot",
+    "setblock @(4,0,0) create:depot",
+    "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:5}}",
+    "setblock @(2,0,0) create:mechanical_arm{InteractionPoints:[{Type:\"create:depot\",Pos:[I;-2,0,0],Mode:\"TAKE\"},{Type:\"create:depot\",Pos:[I;2,0,0],Mode:\"DEPOSIT\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,0,-1) minecraft:redstone_block"
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "input",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "output",
+     "contents": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,0,-1) minecraft:air"
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "output after",
+     "contents": [
+      4,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "deployer_places_block",
+   "what": "Deployer facing north at 64 rpm places the stone it holds two blocks ahead.",
+   "setup": [
+    "setblock @(3,0,0) create:creative_motor[facing=west]{ScrollValue:64}",
+    "setblock @(2,0,0) create:deployer[facing=north,axis_along_first=true]{Mode:\"USE\",Inventory:[{Slot:0b,id:\"minecraft:stone\",count:4}]}"
+   ],
+   "steps": [
+    {
+     "tick": 100
+    },
+    {
+     "probe": "placed",
+     "block": [
+      2,
+      0,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "deployer",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "deployer_applies_on_depot",
+   "what": "Deployer facing down onto a depot applies andesite alloy to stripped oak logs (andesite casing), one per cycle.",
+   "setup": [
+    "setblock @(3,2,0) create:creative_motor[facing=west]{ScrollValue:64}",
+    "setblock @(2,0,0) create:depot",
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:stripped_oak_log\",count:2}}",
+    "setblock @(2,2,0) create:deployer[facing=down,axis_along_first=true]{Mode:\"USE\",Inventory:[{Slot:0b,id:\"create:andesite_alloy\",count:3}]}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "deployer",
+     "contents": [
+      2,
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "deployer_on_belt",
+   "what": "Deployer over a belt applies andesite alloy to the stripped logs riding under it; casings ride on to a depot.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:4,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:4,Index:3}",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]{ScrollValue:32}",
+    "setblock @(6,0,0) create:depot",
+    "setblock @(4,2,0) create:deployer[facing=down,axis_along_first=false]{Mode:\"USE\",Inventory:[{Slot:0b,id:\"create:andesite_alloy\",count:5}]}",
+    "setblock @(4,2,1) create:shaft[axis=z]",
+    "setblock @(4,2,2) create:creative_motor[facing=north]{ScrollValue:64}"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:stripped_oak_log\",count:2}}"
+    },
+    {
+     "tick": 300
+    },
+    {
+     "probe": "end depot",
+     "contents": [
+      6,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "deployer",
+     "contents": [
+      4,
+      2,
+      0
+     ]
+    },
+    {
+     "probe": "belt",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 4,
+     "tol": 0.2
+    }
+   ]
+  },
+  {
+   "name": "deployer_punches_dirt",
+   "what": "Punching deployer holding a stick breaks the dirt two blocks ahead.",
+   "setup": [
+    "setblock @(3,0,0) create:creative_motor[facing=west]{ScrollValue:64}",
+    "setblock @(2,0,-2) minecraft:dirt",
+    "setblock @(2,0,0) create:deployer[facing=north,axis_along_first=true]{Mode:\"PUNCH\",Inventory:[{Slot:0b,id:\"minecraft:stick\",count:1}]}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "dirt +60",
+     "block": [
+      2,
+      0,
+      -2
+     ],
+     "is": [
+      "minecraft:dirt",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 140
+    },
+    {
+     "probe": "dirt +200",
+     "block": [
+      2,
+      0,
+      -2
+     ],
+     "is": [
+      "minecraft:dirt",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "deployer_filter_refuses",
+   "what": "A deployer whose filter is gold refuses iron from a hopper above.",
+   "setup": [
+    "setblock @(3,0,0) create:creative_motor[facing=west]{ScrollValue:64}",
+    "setblock @(2,0,0) create:deployer[facing=north,axis_along_first=true]{Mode:\"USE\",Filter:{id:\"minecraft:gold_ingot\",count:1}}",
+    "setblock @(2,1,0) minecraft:hopper[facing=down]{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:2},{Slot:1b,id:\"minecraft:gold_ingot\",count:2}]}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "deployer",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "hopper",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

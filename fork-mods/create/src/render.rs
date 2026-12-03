@@ -196,7 +196,8 @@ impl Models {
     pub fn forms() -> Vec<StandaloneModelForm> {
         let mut out = Vec::new();
         let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
-        for (part, model, native) in PARTS.into_iter().chain(large) {
+        let logistics = crate::render_logistics::PARTS.map(|(part, model)| (part, model, Dir::Up));
+        for (part, model, native) in PARTS.into_iter().chain(large).chain(logistics) {
             for d in Dir::ALL {
                 out.push(StandaloneModelForm::Rotated {
                     id: model_id(part, d),
@@ -215,7 +216,8 @@ impl Models {
         let mut refs = self.refs.lock().unwrap();
         refs.clear();
         let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
-        for (part, _, _) in PARTS.into_iter().chain(large) {
+        let logistics = crate::render_logistics::PARTS.map(|(part, model)| (part, model, Dir::Up));
+        for (part, _, _) in PARTS.into_iter().chain(large).chain(logistics) {
             for d in Dir::ALL {
                 let id = model_id(part, d);
                 if let Ok(id_value) =
@@ -228,7 +230,7 @@ impl Models {
         }
     }
 
-    fn get(&self, part: &str, d: Dir) -> Option<ModelRef> {
+    pub(crate) fn get(&self, part: &str, d: Dir) -> Option<ModelRef> {
         self.refs
             .lock()
             .unwrap()
@@ -758,6 +760,25 @@ pub fn draw(
                 }
                 return;
             }
+        }
+        Look::Arm => {
+            let ceiling = prop("ceiling").as_deref() == Some("true");
+            crate::render_logistics::draw_arm(host, models, pos, ceiling, nbt, draw);
+            return;
+        }
+        Look::Deployer => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Down);
+            let along_first = prop("axis_along_first").as_deref() == Some("true");
+            crate::render_logistics::draw_deployer(host, models, facing, along_first, nbt, draw);
+            return;
         }
         Look::None => {}
     }

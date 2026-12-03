@@ -70,6 +70,8 @@ pub enum Rule {
     /// `BlazeBurnerBlock`: placed from its item with the blaze in it (smouldering), facing the
     /// player.
     BlazeBurner,
+    /// `ArmBlock`: on the ceiling when placed against a block's underside.
+    Arm,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -104,6 +106,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "andesite_tunnel" | "brass_tunnel" => Rule::Tunnel,
         "mechanical_press" => Rule::HorizontalKinetic,
         "item_vault" => Rule::Vault,
+        "mechanical_arm" => Rule::Arm,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         _ => Rule::Generic(declared?),
@@ -325,6 +328,7 @@ pub fn place(
             set.push(("facing", facing.name()));
             set.push(("extracting", if sneaking { "false" } else { "true" }));
         }
+        Rule::Arm => set.push(("ceiling", if face == Dir::Down { "true" } else { "false" })),
         Rule::BlazeBurner => {
             set.push(("blaze", "smouldering"));
             set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()));

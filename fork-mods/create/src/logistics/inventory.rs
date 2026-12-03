@@ -93,3 +93,87 @@ pub fn extract(
     let _ = out.set_count(taken);
     Some(out)
 }
+
+/// The number of slots the block at `pos` shows `side` (`IItemHandler.getSlots`); 0 without one.
+pub fn slots(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], side: Option<Direction>) -> usize {
+    level
+        .capability(host, &ITEMS, pos, side)
+        .map_or(0, |h| h.size(host))
+}
+
+/// `IItemHandler.extractItem(slot, amount, simulate)`.
+pub fn extract_slot(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    side: Option<Direction>,
+    slot: usize,
+    amount: u32,
+    simulate: bool,
+) -> Option<ItemStack> {
+    let handler = level.capability(host, &ITEMS, pos, side)?;
+    if slot >= handler.size(host) || handler.amount(host, slot) == 0 {
+        return None;
+    }
+    let resource = handler.resource(host, slot)?;
+    let run = |host: &mut dyn ServerHost, tx: &mod_api::Transaction| {
+        handler.extract(host, tx, slot, &resource, amount)
+    };
+    let taken = if simulate {
+        match host.transaction(|host, tx| Err::<(), _>(run(host, tx))) {
+            Err(n) => n,
+            Ok(()) => 0,
+        }
+    } else {
+        host.transaction(|host, tx| Ok::<_, ()>(run(host, tx)))
+            .unwrap_or(0)
+    };
+    if taken == 0 {
+        return None;
+    }
+    let mut out = resource.as_stack().clone();
+    let _ = out.set_count(taken);
+    Some(out)
+}
+
+/// `ItemHandlerHelper.insertItem`: `stack` into the slots in order; what is left (None: all of
+/// it went in). Without a handler, all of it is left.
+pub fn insert_in_order(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    side: Option<Direction>,
+    stack: ItemStack,
+    simulate: bool,
+) -> Option<ItemStack> {
+    let Some(handler) = level.capability(host, &ITEMS, pos, side) else {
+        return Some(stack);
+    };
+    let resource = ItemResource::of(&stack);
+    let count = stack.count();
+    let run = |host: &mut dyn ServerHost, tx: &mod_api::Transaction| {
+        let mut left = count;
+        for i in 0..handler.size(host) {
+            if left == 0 {
+                break;
+            }
+            left -= handler.insert(host, tx, i, &resource, left).min(left);
+        }
+        left
+    };
+    let left = if simulate {
+        match host.transaction(|host, tx| Err::<(), _>(run(host, tx))) {
+            Err(n) => n,
+            Ok(()) => count,
+        }
+    } else {
+        host.transaction(|host, tx| Ok::<_, ()>(run(host, tx)))
+            .unwrap_or(count)
+    };
+    if left == 0 {
+        return None;
+    }
+    let mut rest = stack;
+    let _ = rest.set_count(left);
+    Some(rest)
+}
