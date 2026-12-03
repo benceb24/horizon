@@ -1,5 +1,123 @@
 # Create parity report
 
+Create 6.0.10 on NeoForge 21.1.233 (Minecraft 1.21.1) against Horizon's Create port (`fork-mods/create`,
+last changed in `94fa52d998`) on Horizon's dedicated server (26.3), built from branch `t3/create-parity`.
+How it runs: [README.md](README.md). Raw results: `.local/create-parity/results/<scenario>.json` (both sides'
+commands, raw command output and normalized values).
+
+**Functional pass: 99 scenarios, 75 match, 22 mismatch, 2 informational.** Two full runs gave the same
+verdicts. The kinetic core is right: speeds, directions, gear ratios, gearboxes, encased parts, stress,
+capacity, the overstress threshold and water wheel flow all match tick for tick. What differs is around it:
+redstone control, what breaks when the network fails, block entities' item pickup, block states the port
+lacks, the fan's air current on entities, belts' teardown, and a few machines' timing.
+
+## Mismatches by severity
+
+### Breaks a build or loses items
+
+1. **Clutch and gearshift ignore redstone** (`clutch`, `gearshift`). A redstone block next to them leaves
+   `powered=false` in the port, so a clutch never disconnects and a gearshift never reverses. Create sets
+   `powered=true` (`neighborChanged`) and then detaches (clutch: output 0 rpm) or reverses (gearshift:
+   output -16 rpm).
+2. **Breaking a blaze burner drops nothing** (`break_blaze_burner`, `break_blaze_burner_lit`). Create drops
+   `create:empty_blaze_burner` for an empty one and `create:blaze_burner` for one with a blaze; the port's
+   loot gives nothing, so the player loses the burner (and the blaze).
+3. **Two motors facing each other: the port breaks one** (`opposed_motors_break`). Create keeps both and the
+   line turns at 16 rpm with both capacities counted (524288 su); the port destroys the west motor (it drops
+   as an item) and runs on one (262144 su).
+4. **Overspeed breaks a different block** (`overspeed_breaks`): 256 rpm into a large cog meshed with a small
+   cog (512 rpm). Create destroys the **large** cogwheel (the block the propagation came from; it drops a
+   large cogwheel) and keeps the small one; the port destroys the small cog.
+5. **Breaking one belt block leaves the rest of the belt** (`belt_break_middle`). Create removes the whole
+   belt and puts shafts back at its two ends (`create:shaft` at the start and end, air between); the port
+   removes only the broken block and leaves `create:belt` standing on both sides. Both drop one belt connector.
+6. **Depots don't take dropped items** (`depot_accepts_dropped_item`). An item landing on a depot goes into
+   it in Create (`DepotBlock.updateEntityAfterFallOn`); in the port it stays an item entity on top, so a depot
+   can only be filled by hand or hopper. (The press scenarios fill the port's depot with `item replace` to test
+   the press itself.)
+7. **Mixer runs too slowly turning** (`mixing_below_medium_speed`). Create's mixer needs at least medium
+   speed (`IRotate.SpeedLevel.MEDIUM`, 30 rpm by default: `getMinimumRequiredSpeedLevel`); at 16 rpm Create
+   does nothing, the port mixes. Check the other machines Create gives a minimum speed level to.
+8. **The fan cooks food that Create burns** (`fan_blasting_lava_beef`). Raw beef in a blasting air current
+   (lava) is destroyed in Create (blasting only keeps items with a blasting recipe or a smelting recipe that
+   isn't food; others are "processed" into nothing) and becomes cooked beef in the port.
+
+### Missing behaviour
+
+9. **The fan doesn't move entities** (`fan_smoking_beef`, `fan_blasting_raw_iron`, `fan_haunting_potato`,
+   `fan_reversed_pull`). Create pushes items along the air current to its end (16 rpm: from x 4.5 to 6.2) and
+   pulls them towards the fan when reversed (4.5 to 3.1); in the port items stay where they fell. The
+   processing itself matches (smoking, blasting raw iron, haunting, washing, reach, reverse). STATUS.md
+   lists this gap.
+10. **Large water wheel: no 3x3 structure** (`large_water_wheel_place`). Create fills the ring around the
+    wheel with `create:water_wheel_structure` on placement; the port places the centre only (STATUS.md lists
+    it).
+11. **Blaze burner has no `blaze` block state** (`blaze_burner_states`). Create's heat level is the block
+    state `blaze=none|smouldering|kindled|fading|seething` (and `create:empty_blaze_burner` is its own block);
+    the port keeps heat in `BurnTime`/`Seething` only, so `setblock ...[blaze=kindled]` fails, and anything
+    reading the state (the model, comparators, `execute if block`) sees no heat. The burn time counts down the
+    same (9980 after 20 ticks on both).
+12. **Millstone doesn't pick up items while still** (`millstone_unpowered`). Create takes items dropped on
+    an unpowered millstone into its input; the port leaves them on top until it turns.
+
+### Timing and motion
+
+13. **Mixer: second batch late** (`mixing_timing`, `mixing_andesite_alloy`; 64 rpm, 2 andesite + 2 nuggets).
+    First alloy: Create tick 76, port tick 80. Second: Create 124, port after 144 (seen at 200).
+14. **Press over a depot: third item late** (`press_depot_three_ingots`, 16 rpm). Sheets at ticks 100, 200,
+    320 in Create; 100, 200 and then not before 400 in the port. One ingot and two ingots match exactly
+    (`press_depot_timing`: first sheet at tick 64 on both; `press_depot_64rpm`).
+15. **Millstone at 128 rpm: 2 ticks early on the second item** (`millstone_timing`: gravel at 34 and 68 in
+    Create, 34 and 66 in the port). At 16 rpm both give gravel at 260 and 520.
+16. **Items leave a belt's end slower** (`belt_no_depot_rolls_off`): the ingot lands at x 8.3 in Create and 7.3
+    in the port. Travel along the belt matches at 16 and 64 rpm (within 0.15 block), and so do pressing on a
+    belt and handing over to a depot.
+
+### Informational, not parity checks
+
+- `hand_crank_by_nbt`: Create starts a crank only from a player's click, so `InUse` set through NBT does
+  nothing there; the port turns it (32 rpm, 256 su). Cranking itself needs a player (below).
+- `millstone_wheat_chance`: chance outputs. Both mill 7 of 8 wheat in 1200 ticks (7 guaranteed flour); the
+  chance extras were 4 flour + 3 seeds in Create and 1 flour + 1 seed in the port in this run, within chance
+  for one run (one sample can't check the odds).
+
+### What matches (no action)
+
+Kinetics: motor facing each of the six directions, set speeds (64, -128 rpm), shafts on the wrong axis,
+meshing small cogs (side by side and vertical), small to large (-8 rpm) and large to small (-32 rpm), large to
+large at right angles (both diagonals), gearboxes on y and z axes, encased shaft and encased cogwheels, stress
+of presses (128 su each at 16 rpm), millstone (64), fan (32), mixer (64 at 16 rpm, 256 at 64), stress at
+mixed speeds, water wheels (8 rpm, 256 su, both flow sides, still water gives nothing), overstress at 320/256 and
+running at 256/256, recovery after removing a press, removing and replacing a shaft, removing the motor, gear
+loops. Processing: pressing (iron, sugar cane, no recipe), pressing an item one block below, compacting, mixing
+brass with heat and not without, millstone (cobblestone at 16 and 128 rpm), basin pickup, washing, smoking,
+blasting raw iron, haunting, fan reach and reverse, fans pointing up. Breaking: every other machine drops itself
+(16 blocks), depots and basins drop their contents. Belts: kinetics, travel, reverse, belt pressing, depot
+hand-over.
+
+## Version differences (1.21.1 oracle, 26.3 port)
+
+- Create runs only on 1.21.1; Horizon is 26.3. The scenarios use only blocks, items and recipes both have, and
+  compare Create's own effects. 26.3 renamed game rules (`advance_time`, `spawn_mobs`...): the harness sends
+  each side its own names.
+- Field names differ (mapping in README.md); `/tick sprint` in 1.21.1 runs one tick more than asked (the harness
+  corrects it). Create skips depot and press processing while the game is frozen, even under `/tick step`:
+  the harness steps with sprints.
+- Item entity physics differ slightly between 1.21.1 and 26.3, which can move where a dropped item comes to
+  rest (relevant to 16 above, possibly).
+- The port's creative motor speed is an int `MotorSpeed`; a float there is read as 0 rpm (the motor stops).
+  Not a player-facing bug (players set it with the scroll wheel, not NBT), but tools writing NBT should know.
+
+## Not comparable through commands
+
+Player actions need a client: turning a hand crank, the wrench (rotation and sneak pickup), placement rules
+(facing against neighbours), the belt connector, right-clicking depots, basins and burners. Rendering and
+animation are in the visual pass below.
+
+## Visual pass
+
+(in progress)
+
 <!-- generated: run.py report -->
 
 ## Results by scenario
