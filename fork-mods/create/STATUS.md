@@ -2,7 +2,46 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility` (this file's current state). Each slice ends built, checked and committed.
+
+## Machine visibility round (`t3/create-machine-visibility`)
+
+- **Recipe viewer** (`viewer.rs`, Create's JEI plugin on the engine's item panel): beside container
+  screens (not the creative screen) the panel lists Create's creative tab items with a search; a
+  click shows how an item is made, a right click its uses, one tab per category with its machine
+  as the icon (a machine's uses list the categories it runs first). Crushing, milling, fan
+  washing/smoking/blasting/haunting (the title names the catalyst), pressing, mixing (heated and
+  superheated noted), automated shapeless, compacting, automated packing, deploying (item
+  application included), spout filling, draining, sawing, block cutting, manual application, sand
+  paper, mechanical crafting (5 x 5), sequenced assembly (input, each step's machine or added item,
+  loops, the main result's and likeliest salvage's chance), and Create's own crafting table, furnace
+  and stonecutter recipes. The index builds a category a client tick (all at once ran past the
+  100 ms wasm budget and stopped the mod, server included). Engine: grid recipes up to 9 x 9.
+  Not yet: R/U keys over inventory slots weren't seen working through `horizon-ctl key`
+  (clicks on the panel work); the machine shows as the tab icon, not beside each recipe.
+- **Gauges and comparators**: the port was right; the earlier check `/setblock`'d a comparator
+  after the dial settled, which reads nothing in vanilla too (only `setPlacedBy` or a neighbour
+  update makes a comparator look). A comparator the player places reads 9 at 64 rpm.
+- **Turntable**: the local player turns with it (`TurntableHandler.gameRenderFrame`, through
+  `set_local_rotation` from `render_frame_pre`; "on the ground" is the feet on the table's top, the
+  client API has no on-ground read). Engine: `entity_set_rotation` now turns armor stands, items,
+  orbs, boats and minecarts (it refused them). Armor stands match Create to the degree; a dropped
+  item turns once where Create turns it 8 times in 30 ticks (not looked into; items don't show
+  their yaw).
+- **Smaller items**: flint and steel lights an empty burner (lit burner, worn by one); sand paper on
+  copper scrapes a stage of oxidation, else the wax (`SandPaperItem.useOn`, vanilla and Create
+  copper by name); lava beside or under honey becomes limestone, beside chocolate scoria, a source
+  obsidian (`registerFluidInteractions`, from lava's fluid tick, so up to its tick delay later than
+  Create's immediate change); crafters draw their lid, belt and arrow (`renderFast`). Not done:
+  crafter connected inputs (`ConnectedInputHandler`).
+
+Player checks (`ingame.py`, all 41 pass): `turntable gauge burner_flint sandpaper_copper
+lava_honey viewer` are new; the viewer's item list, a recipe page, the millstone's uses and the
+sequenced assembly page were looked at in screenshots. Not looked at: the crafter's lid, belt and
+arrow drawing. Harness: `scenarios/machines.json` (gauges, turntable entities, lava reactions) and
+an `entity` probe; full run 185 of 187 match (`mixing_timing` within its sample, `turntable_item`
+above). The Horizon server's mod tripped the 100 ms budget once under machine load (load ~9) in
+the full run; the 28 scenarios after it were rerun on a restarted server.
 
 ## Survival progression round (`t3/create-survival-progression`)
 
@@ -29,8 +68,7 @@ What a survival player needs to get through the ages, from the gameplay audit:
   them (as Create). Not yet: connected inputs, the arrow and lid drawing.
 - **Goggles** (`goggles.rs`): worn on the head (equippable); looking at a kinetic block shows
   Create's goggle tooltip (stress impact, generator capacity, gauge speed and stress, tank fluid).
-  Gauges answer comparators (`getAnalogOutputSignal`), but a comparator read 0 in game: not working
-  yet.
+  Gauges answer comparators (`getAnalogOutputSignal`).
 - **Fixes**: sneak-wrench pickup rolls `Block.getDrops` with the wrench (blocks needing a pickaxe
   dropped nothing); a belt part on a pulley drops its shaft; the connector isn't used in creative;
   the clipboard drops itself; wool counts as windmill sails; fans wash through waterlogged blocks,

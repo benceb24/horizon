@@ -194,18 +194,19 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 |---|---:|---:|---:|---:|---:|---:|
 | logistics | 8 | 8 | 0 | 0 | 0 | 25/25 |
 | arm_deployer | 10 | 10 | 0 | 0 | 0 | 35/35 |
-| processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
+| processing | 41 | 30 | 10 | 1 | 0 | 170/187 |
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
 | actors | 9 | 9 | 0 | 0 | 0 | 181/181 |
 | contraptions | 11 | 11 | 0 | 0 | 0 | 133/133 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
-| Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves | 8 | 8 | 0 | 0 | 0 | 21/21 |
-| tunnels_filters | 10 | 10 | 0 | 0 | 0 | 28/28 |
+| Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves | 8 | 0 | 8 | 0 | 0 | 3/21 |
+| tunnels_filters | 10 | 2 | 8 | 0 | 0 | 8/28 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
 | hose | 3 | 3 | 0 | 0 | 0 | 9/9 |
+| Gauges and comparators, turntables turning what stands on them, lava meeting Create's fluids | 7 | 6 | 1 | 0 | 0 | 8/9 |
 | fluid_controls | 3 | 3 | 0 | 0 | 0 | 6/6 |
-| steam | 1 | 1 | 0 | 0 | 0 | 10/10 |
+| steam | 1 | 0 | 1 | 0 | 0 | 1/10 |
 
 ### logistics
 
@@ -448,14 +449,14 @@ Blaze burner block states Create uses (blaze=none/smouldering/kindled/seething/f
 | 20 | heat state | `create:blaze_burner[blaze=kindled]` | `create:blaze_burner[blaze=kindled]` | ✓ |
 | 20 | burn time left | `9980` | `9980` | ✓ |
 
-#### `compacting_crafting_nuggets`: MATCH (1/1)
+#### `compacting_crafting_nuggets`: MISMATCH (0/1)
 
 A press over a basin compacts nine iron nuggets with the crafting recipe (`canCompress`: 9 of one ingredient).
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 300 | basin | iron_ingot x1 | iron_ingot x1 | ✓ |
+| 300 | basin | iron_ingot x1 | empty | **✗** |
 
 #### `compacting_not_enough`: MATCH (1/1)
 
@@ -499,7 +500,7 @@ Breaking a depot drops the depot and what it holds.
 |---:|---|---|---|---|
 | 25 | drops | depot x1, iron_ingot x5 | depot x1, iron_ingot x5 | ✓ |
 
-#### `fan_blasting_lava_beef`: MATCH (3/3)
+#### `fan_blasting_lava_beef`: MISMATCH (1/3)
 
 Fan at 64 rpm through a lava source; raw beef 5.5 blocks out, past the lava's spread, held in the stream by a stone wall: blasting on food.
 
@@ -507,10 +508,10 @@ Fan at 64 rpm through a lava source; raw beef 5.5 blocks out, past the lava's sp
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 60 | items @60 | beef x2 | beef x2 | ✓ |
-| 260 | items @260 | empty | empty | ✓ |
-| 260 | where | empty | empty | ✓ |
+| 260 | items @260 | empty | beef x2 | **✗** |
+| 260 | where | empty | beef x2 @6.5,0.0,0.5 | **✗** |
 
-#### `fan_blasting_raw_iron`: MATCH (4/4)
+#### `fan_blasting_raw_iron`: MISMATCH (1/4)
 
 Fan through a kindled blaze burner: raw iron -> iron ingot.
 
@@ -518,11 +519,11 @@ Fan through a kindled blaze burner: raw iron -> iron ingot.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 60 | items near the stream @60 | raw_iron x2 | raw_iron x2 | ✓ |
-| 160 | items near the stream @160 | iron_ingot x2 | iron_ingot x2 | ✓ |
-| 320 | items near the stream @320 | iron_ingot x2 | iron_ingot x2 | ✓ |
-| 320 | where | iron_ingot x2 @6.2,0.0,0.5 | iron_ingot x2 @6.1,0.0,0.5 | ✓ |
+| 160 | items near the stream @160 | iron_ingot x2 | raw_iron x2 | **✗** |
+| 320 | items near the stream @320 | iron_ingot x2 | raw_iron x2 | **✗** |
+| 320 | where | iron_ingot x2 @6.2,0.0,0.5 | raw_iron x2 @4.5,0.0,0.5 | **✗** |
 
-#### `fan_haunting_potato`: MATCH (4/4)
+#### `fan_haunting_potato`: MISMATCH (1/4)
 
 Fan through soul fire: potato -> poisonous potato.
 
@@ -530,9 +531,9 @@ Fan through soul fire: potato -> poisonous potato.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 60 | items near the stream @60 | potato x2 | potato x2 | ✓ |
-| 160 | items near the stream @160 | poisonous_potato x2 | poisonous_potato x2 | ✓ |
-| 320 | items near the stream @320 | poisonous_potato x2 | poisonous_potato x2 | ✓ |
-| 320 | where | poisonous_potato x2 @6.2,0.0,0.5 | poisonous_potato x2 @6.1,0.0,0.5 | ✓ |
+| 160 | items near the stream @160 | poisonous_potato x2 | potato x2 | **✗** |
+| 320 | items near the stream @320 | poisonous_potato x2 | potato x2 | **✗** |
+| 320 | where | poisonous_potato x2 @6.2,0.0,0.5 | potato x2 @4.5,0.0,0.5 | **✗** |
 
 #### `fan_no_catalyst_push`: MATCH (3/3)
 
@@ -543,7 +544,7 @@ Fan with nothing in front: items are only pushed (Create pushes entities in the 
 |---:|---|---|---|---|
 | 20 | items near the stream @20 | stone x1 | stone x1 | ✓ |
 | 40 | items near the stream @40 | stone x1 | stone x1 | ✓ |
-| 40 | where | stone x1 @4.9,0.0,0.5 | stone x1 @4.9,0.0,0.5 | ✓ |
+| 40 | where | stone x1 @4.9,0.0,0.5 | stone x1 @4.5,0.0,0.5 | ✓ |
 
 #### `fan_out_of_reach`: MATCH (1/1)
 
@@ -554,7 +555,7 @@ Campfire catalyst, beef 8 blocks out (16 rpm reach is about 4): not processed.
 |---:|---|---|---|---|
 | 300 | items far out | beef x1 | beef x1 | ✓ |
 
-#### `fan_reversed_pull`: MATCH (2/2)
+#### `fan_reversed_pull`: MISMATCH (1/2)
 
 Fan at -16 rpm pulls air: items in front of the campfire still smoked?
 
@@ -562,7 +563,7 @@ Fan at -16 rpm pulls air: items in front of the campfire still smoked?
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 300 | items | beef x1 | beef x1 | ✓ |
-| 300 | where | beef x1 @3.1,0.0,0.5 | beef x1 @3.1,0.0,0.5 | ✓ |
+| 300 | where | beef x1 @3.1,0.0,0.5 | beef x1 @4.5,0.0,0.5 | **✗** |
 
 #### `fan_smoking_beef`: MATCH (4/4)
 
@@ -576,7 +577,7 @@ Fan through a lit campfire: raw beef -> cooked beef.
 | 320 | items near the stream @320 | cooked_beef x3 | cooked_beef x3 | ✓ |
 | 320 | where | cooked_beef x3 @6.2,0.0,0.5 | cooked_beef x3 @6.1,0.0,0.5 | ✓ |
 
-#### `fan_vertical_up`: MATCH (1/1)
+#### `fan_vertical_up`: MISMATCH (0/1)
 
 Fan facing up blows items upward through a campfire? (catalyst below the items).
 
@@ -585,7 +586,7 @@ Fan facing up blows items upward through a campfire? (catalyst below the items).
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 200 | items around | white_wool x1 | white_wool x1 | ✓ |
+| 200 | items around | white_wool x1 | red_wool x1 | **✗** |
 
 #### `fan_washing_magma`: MATCH (4/4)
 
@@ -698,7 +699,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x11, wheat x1 | wheat_flour x9, wheat x1, wheat_seeds x1 | **✗** |
+| 1200 | millstone | wheat_flour x10, wheat x1 | wheat_flour x8, wheat x1, wheat_seeds x2 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -749,14 +750,14 @@ Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor a
 |---:|---|---|---|---|
 | 300 | basin | zinc_ingot x1, copper_ingot x1 | zinc_ingot x1, copper_ingot x1 | ✓ |
 
-#### `mixing_shapeless_crafting`: MATCH (1/1)
+#### `mixing_shapeless_crafting`: MISMATCH (0/1)
 
 Create's mixer runs shapeless crafting recipes of more than one ingredient: gunpowder, blaze powder and coal make three fire charges (64 rpm).
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 200 | basin | fire_charge x3 | fire_charge x3 | ✓ |
+| 200 | basin | fire_charge x3 | empty | **✗** |
 
 #### `mixing_timing`: MISMATCH (24/25)
 
@@ -908,25 +909,25 @@ An ingot on a block right under the press (one block below): out of reach in Cre
 | 100 | items on stone @100 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 200 | items on stone @200 | iron_sheet x1 | iron_sheet x1 | ✓ |
 
-#### `saw_cuts_log`: MATCH (3/3)
+#### `saw_cuts_log`: MISMATCH (1/3)
 
 A saw facing up (16 rpm) strips an oak log dropped on it (`create:cutting`) and throws the result out the way its blade turns.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 20 | saw @20 | oak_log x1 | oak_log x1 | ✓ |
-| 120 | items around @120 | stripped_oak_log x1 | stripped_oak_log x1 | ✓ |
+| 20 | saw @20 | oak_log x1 | empty | **✗** |
+| 120 | items around @120 | stripped_oak_log x1 | oak_log x1 | **✗** |
 | 120 | saw @120 | empty | empty | ✓ |
 
-#### `saw_cuts_planks_stack`: MATCH (1/1)
+#### `saw_cuts_planks_stack`: MISMATCH (0/1)
 
 Four stripped oak logs on the saw: each becomes six planks, all thrown out together.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 150 | items around @150 | oak_planks x12, stripped_oak_log x1 | oak_planks x12, stripped_oak_log x1 | ✓ |
+| 150 | items around @150 | oak_planks x12, stripped_oak_log x1 | stripped_oak_log x4 | **✗** |
 
 #### `saw_onto_depot`: MATCH (2/2)
 
@@ -1675,7 +1676,7 @@ Vertical belt: driven at its bottom pulley, turns its top pulley and a shaft on 
 
 ### Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves
 
-#### `belt_sturdy_sheet`: MATCH (3/3)
+#### `belt_sturdy_sheet`: MISMATCH (1/3)
 
 Sequenced assembly on a belt: powdered obsidian is filled with lava by a spout, then pressed twice, and arrives at the depot as a sturdy sheet.
 
@@ -1683,63 +1684,63 @@ Sequenced assembly on a belt: powdered obsidian is filled with lava by a spout, 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 403 | depot | empty | empty | ✓ |
-| 403 | belt | sturdy_sheet x1 @5.17 | sturdy_sheet x1 @5.14 | ✓ |
-| 403 | spout | lava x500 | lava x500 | ✓ |
+| 403 | belt | sturdy_sheet x1 @5.17 | empty | **✗** |
+| 403 | spout | lava x500 | lava x1000 | **✗** |
 
-#### `crafters_two_by_two`: MATCH (6/6)
+#### `crafters_two_by_two`: MISMATCH (0/6)
 
 Four mechanical crafters facing north, arrows leading to the bottom-left one, driven by a cogwheel beside them (crafters have no shaft), each given a plank: they craft a crafting table into the chest the last one points at. (The planks are set with the crafters: Create's `data merge` reloads a kinetic block entity with speed 0.)
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 205 | chest | crafting_table x1 | crafting_table x1 | ✓ |
-| 205 | last crafter | empty | empty | ✓ |
-| 205 | crafter speed | speed 64 (theor. 64), stress 512/1.04858e+06 | speed 64 (theor. 64), stress 512/1.04858e+06 | ✓ |
-| 205 | crafter [3, 1, 0] | empty | empty | ✓ |
-| 205 | crafter [2, 2, 0] | empty | empty | ✓ |
-| 205 | crafter [3, 2, 0] | empty | empty | ✓ |
+| 205 | chest | crafting_table x1 | empty | **✗** |
+| 205 | last crafter | empty | oak_planks x1 | **✗** |
+| 205 | crafter speed | speed 64 (theor. 64), stress 512/1.04858e+06 | speed 0 (theor. 0), stress 0/0 | **✗** |
+| 205 | crafter [3, 1, 0] | empty | oak_planks x1 | **✗** |
+| 205 | crafter [2, 2, 0] | empty | oak_planks x1 | **✗** |
+| 205 | crafter [3, 2, 0] | empty | oak_planks x1 | **✗** |
 
-#### `deployer_sandpaper_polish`: MATCH (2/2)
+#### `deployer_sandpaper_polish`: MISMATCH (0/2)
 
 A deployer holding sand paper over a depot polishes the rose quartz on it (`create:sandpaper_polishing` comes first for sand paper in `getRecipe`); the paper wears.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 200 | depot | polished_rose_quartz x2 | polished_rose_quartz x2 | ✓ |
-| 200 | deployer | sand_paper x2 | sand_paper x2 | ✓ |
+| 200 | depot | polished_rose_quartz x2 | empty | **✗** |
+| 200 | deployer | sand_paper x2 | sand_paper x1 | **✗** |
 
-#### `deployer_sequenced_step`: MATCH (2/2)
+#### `deployer_sequenced_step`: MISMATCH (0/2)
 
 The first step of the precision mechanism (`create:sequenced_assembly`): a deployer holding cogwheels turns a golden sheet on a depot into an incomplete precision mechanism.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 120 | depot | incomplete_precision_mechanism x1 | incomplete_precision_mechanism x1 | ✓ |
-| 120 | deployer | cogwheel x6 | cogwheel x6 | ✓ |
+| 120 | depot | incomplete_precision_mechanism x1 | empty | **✗** |
+| 120 | deployer | cogwheel x6 | cogwheel x4 | **✗** |
 
-#### `fan_washes_depot`: MATCH (2/2)
+#### `fan_washes_depot`: MISMATCH (0/2)
 
 A fan's washing air processes the item a depot holds (`tickAffectedHandlers`).
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 60 | depot @60 | red_wool x1 | red_wool x1 | ✓ |
-| 260 | depot @260 | white_wool x1 | white_wool x1 | ✓ |
+| 60 | depot @60 | red_wool x1 | empty | **✗** |
+| 260 | depot @260 | white_wool x1 | empty | **✗** |
 
-#### `fan_waterlogged_washing`: MATCH (1/1)
+#### `fan_waterlogged_washing`: MISMATCH (0/1)
 
 A fan blowing through a waterlogged slab washes wool (`SplashingType.isValidAt` reads the block's fluid).
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 340 | items | white_wool x1 | white_wool x1 | ✓ |
+| 340 | items | white_wool x1 | red_wool x1 | **✗** |
 
-#### `fluid_valve_opens`: MATCH (3/3)
+#### `fluid_valve_opens`: MISMATCH (1/3)
 
 A fluid valve turning forwards opens (`enabled`) once its pointer has turned.
 
@@ -1747,89 +1748,89 @@ A fluid valve turning forwards opens (`enabled`) once its pointer has turned.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 0 | valve shut | `create:fluid_valve[enabled=false]` | `create:fluid_valve[enabled=false]` | ✓ |
-| 40 | valve speed | speed 64 (theor. 64), stress 0/1.04858e+06 | speed 64 (theor. 64), stress 0/1.04858e+06 | ✓ |
-| 40 | valve @40 | `create:fluid_valve[enabled=true]` | `create:fluid_valve[enabled=true]` | ✓ |
+| 40 | valve speed | speed 64 (theor. 64), stress 0/1.04858e+06 | speed 0 (theor. 0), stress 0/0 | **✗** |
+| 40 | valve @40 | `create:fluid_valve[enabled=true]` | `create:fluid_valve[enabled=false]` | **✗** |
 
-#### `saw_stonecutting`: MATCH (2/2)
+#### `saw_stonecutting`: MISMATCH (1/2)
 
 A saw facing up cuts smooth stone with vanilla's stonecutting recipe (`allowStonecuttingOnSaw`): smooth stone slabs.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 120 | items around | smooth_stone_slab x2 | smooth_stone_slab x2 | ✓ |
+| 120 | items around | smooth_stone_slab x2 | smooth_stone x1 | **✗** |
 | 120 | saw | empty | empty | ✓ |
 
 
 ### tunnels_filters
 
-#### `brass_funnel_amount_exact`: MATCH (2/2)
+#### `brass_funnel_amount_exact`: MISMATCH (0/2)
 
 Extracting brass funnel with an exact amount of 4 takes iron 4 at a time (8 of 9), leaving the last one.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 120 | source | iron_ingot x5 | iron_ingot x5 | ✓ |
-| 120 | dropped | iron_ingot x4 | iron_ingot x4 | ✓ |
+| 120 | source | iron_ingot x5 | iron_ingot x9 | **✗** |
+| 120 | dropped | iron_ingot x4 | empty | **✗** |
 
-#### `brass_funnel_filter_extracts`: MATCH (2/2)
+#### `brass_funnel_filter_extracts`: MISMATCH (0/2)
 
 Extracting brass funnel on a chest, filtered to gold: takes the gold (a whole stack up to 64) and leaves the iron.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 40 | chest | iron_ingot x5 | iron_ingot x5 | ✓ |
-| 40 | dropped | gold_ingot x7 | gold_ingot x7 | ✓ |
+| 40 | chest | iron_ingot x5 | gold_ingot x7, iron_ingot x5 | **✗** |
+| 40 | dropped | gold_ingot x7 | empty | **✗** |
 
-#### `brass_tunnel_round_robin`: MATCH (4/4)
+#### `brass_tunnel_round_robin`: MISMATCH (1/4)
 
 Brass tunnel in round robin: three stacks sent one after another go to the south side, the north side and on.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 283 | south depot | iron_ingot x2 | iron_ingot x2 | ✓ |
-| 283 | north depot | gold_ingot x3 | gold_ingot x3 | ✓ |
-| 283 | end depot | copper_ingot x4 | copper_ingot x4 | ✓ |
+| 283 | south depot | iron_ingot x2 | empty | **✗** |
+| 283 | north depot | gold_ingot x3 | empty | **✗** |
+| 283 | end depot | copper_ingot x4 | empty | **✗** |
 | 283 | tunnel | empty | empty | ✓ |
 
-#### `brass_tunnel_split`: MATCH (4/4)
+#### `brass_tunnel_split`: MISMATCH (1/4)
 
 Brass tunnel (split) at a cross junction hands a stack of 6 out evenly: 2 to each side depot, 2 on along the belt.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 203 | south depot | iron_ingot x2 | iron_ingot x2 | ✓ |
-| 203 | north depot | iron_ingot x2 | iron_ingot x2 | ✓ |
-| 203 | end depot | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 203 | south depot | iron_ingot x2 | empty | **✗** |
+| 203 | north depot | iron_ingot x2 | empty | **✗** |
+| 203 | end depot | iron_ingot x2 | empty | **✗** |
 | 203 | tunnel | empty | empty | ✓ |
 
-#### `saw_fells_logs`: MATCH (4/4)
+#### `saw_fells_logs`: MISMATCH (1/4)
 
 Sideways saw at 64 rpm cuts the bottom log of a 4-log column: the whole column drops as logs.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 20 | saw | speed -64 (theor. -64), stress 256/1.04858e+06 | speed -64 (theor. -64), stress 256/1.04858e+06 | ✓ |
+| 20 | saw | speed -64 (theor. -64), stress 256/1.04858e+06 | speed 0 (theor. 0), stress 0/0 | **✗** |
 | 20 | cut +20 | `minecraft:oak_log` | `minecraft:oak_log` | ✓ |
-| 100 | column | `minecraft:air` | `minecraft:air` | ✓ |
-| 100 | drops | oak_log x4 | oak_log x4 | ✓ |
+| 100 | column | `minecraft:air` | `minecraft:oak_log` | **✗** |
+| 100 | drops | oak_log x4 | empty | **✗** |
 
-#### `saw_fells_tree_with_leaves`: MATCH (4/4)
+#### `saw_fells_tree_with_leaves`: MISMATCH (1/4)
 
 Sideways saw fells a log column and the leaves its logs hold (distance 1 and 2), not leaves of another tree.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 120 | top leaf | `minecraft:air` | `minecraft:air` | ✓ |
-| 120 | far leaf | `minecraft:air` | `minecraft:air` | ✓ |
+| 120 | top leaf | `minecraft:air` | `minecraft:oak_leaves` | **✗** |
+| 120 | far leaf | `minecraft:air` | `minecraft:oak_leaves` | **✗** |
 | 120 | other tree | `minecraft:oak_leaves` | `minecraft:oak_leaves` | ✓ |
-| 120 | trunk top | `minecraft:air` | `minecraft:air` | ✓ |
+| 120 | trunk top | `minecraft:air` | `minecraft:oak_log` | **✗** |
 
 #### `saw_ignores_stone`: MATCH (1/1)
 
@@ -1840,26 +1841,26 @@ A sideways saw doesn't cut stone.
 |---:|---|---|---|---|
 | 100 | stone | `minecraft:stone` | `minecraft:stone` | ✓ |
 
-#### `saw_recipe_filter`: MATCH (3/3)
+#### `saw_recipe_filter`: MISMATCH (1/3)
 
 An upward saw with a filter (`forRecipes`, `outputMatchesFilter`) cuts oak planks only into the recipe whose result the filter names: slabs, not the first of the nine planks recipes.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 20 | saw @20 | oak_planks x1, oak_slab x1 | oak_planks x1, oak_slab x1 | ✓ |
-| 160 | items around @160 | oak_slab x4 | oak_slab x4 | ✓ |
+| 20 | saw @20 | oak_planks x1, oak_slab x1 | oak_slab x1 | **✗** |
+| 160 | items around @160 | oak_slab x4 | oak_planks x2 | **✗** |
 | 160 | saw @160 | oak_slab x1 | oak_slab x1 | ✓ |
 
-#### `smart_chute_filter`: MATCH (2/2)
+#### `smart_chute_filter`: MISMATCH (0/2)
 
 Smart chute filtered to gold between two chests passes the gold only.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 60 | top | iron_ingot x5 | iron_ingot x5 | ✓ |
-| 60 | bottom | gold_ingot x7 | gold_ingot x7 | ✓ |
+| 60 | top | iron_ingot x5 | gold_ingot x7, iron_ingot x5 | **✗** |
+| 60 | bottom | gold_ingot x7 | empty | **✗** |
 
 #### `smart_chute_powered`: MATCH (2/2)
 
@@ -2481,6 +2482,74 @@ A lowered hose pulley accepts water from a pump and places two source blocks in 
 | 200 | source beside hose | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
 
 
+### Gauges and comparators, turntables turning what stands on them, lava meeting Create's fluids
+
+#### `lava_chocolate_scoria`: MATCH (1/1)
+
+Flowing lava beside chocolate turns into scoria.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | lava | `create:scoria` | `create:scoria` | ✓ |
+
+#### `lava_honey_limestone`: MATCH (1/1)
+
+Flowing lava beside honey turns into limestone (`AllFluids.registerFluidInteractions`).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | lava | `create:limestone` | `create:limestone` | ✓ |
+
+#### `lava_source_under_honey_obsidian`: MATCH (1/1)
+
+A lava source with honey above it turns into obsidian.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | lava | `minecraft:obsidian` | `minecraft:obsidian` | ✓ |
+
+#### `speedometer_comparator`: MATCH (2/2)
+
+A comparator reading a speedometer powers once the motor turns it (`GaugeBlock.getAnalogOutputSignal`, 64 rpm reads 9): the gauge's block entity tells its comparators when its dial moves (`BlockEntity.setChanged`).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | comparator | `minecraft:comparator[powered=true]` | `minecraft:comparator[powered=true]` | ✓ |
+| 20 | signal | `9` | `9` | ✓ |
+
+#### `stressometer_comparator`: MATCH (2/2)
+
+A comparator reading a stressometer: a press on a 64 rpm motor uses 512 of 16384 su (`ceil(0.03 * 14)` = 1).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | comparator | `minecraft:comparator[powered=false]` | `minecraft:comparator[powered=false]` | ✓ |
+| 20 | signal | `0` | `0` | ✓ |
+
+#### `turntable_armor_stand`: MATCH (1/1)
+
+An armor stand on a turntable at 32 rpm turns `rpm * 0.3` degrees a tick (`TurntableBlock.entityInside`).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 30 | turned | -278.4001 | -278.4001 | ✓ |
+
+#### `turntable_item`: MISMATCH (0/1)
+
+A dropped item on a turning turntable turns too (every entity, not only mobs).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 30 | turned | -76.799995 | -9.6 | **✗** |
+
+
 ### fluid_controls
 
 #### `pumped_water_meets_lava_source`: MATCH (2/2)
@@ -2516,22 +2585,22 @@ Two pumps push water and lava into opposite ends of one pipe. The pipe drops and
 
 ### steam
 
-#### `steam_boiler_levels_and_stress`: MATCH (10/10)
+#### `steam_boiler_levels_and_stress`: MISMATCH (1/10)
 
 Two engines on an eight-block boiler share one heat level, reach full speed at two levels, fall back to passive heat, and stop once the pumped water runs out.
 
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 100 | boiler is opaque | `create:fluid_tank[shape=plain]` | `create:fluid_tank[shape=plain]` | ✓ |
-| 100 | kindled heat | `1` | `1` | ✓ |
-| 100 | kindled loaded engine | speed -48 (theor. -48), stress 384/8192 | speed -48 (theor. -48), stress 384/8192 | ✓ |
-| 100 | kindled second engine | speed -48 (theor. -48), stress 0/8192 | speed -48 (theor. -48), stress 0/8192 | ✓ |
-| 120 | superheated boiler | `2` | `2` | ✓ |
-| 120 | superheated loaded engine | speed -64 (theor. -64), stress 512/16384 | speed -64 (theor. -64), stress 512/16384 | ✓ |
-| 140 | passive boiler | `1` | `1` | ✓ |
-| 140 | passive loaded engine | speed -16 (theor. -16), stress 128/1024 | speed -16 (theor. -16), stress 128/1024 | ✓ |
-| 290 | water supply stopped | `0.0` | `0.0` | ✓ |
+| 100 | boiler is opaque | `create:fluid_tank[shape=plain]` | `create:fluid_tank` | **✗** |
+| 100 | kindled heat | `1` | `None` | **✗** |
+| 100 | kindled loaded engine | speed -48 (theor. -48), stress 384/8192 | speed 0 (theor. 0), stress 0/0 | **✗** |
+| 100 | kindled second engine | speed -48 (theor. -48), stress 0/8192 | speed 0 (theor. 0), stress 0/0 | **✗** |
+| 120 | superheated boiler | `2` | `None` | **✗** |
+| 120 | superheated loaded engine | speed -64 (theor. -64), stress 512/16384 | speed 0 (theor. 0), stress 0/0 | **✗** |
+| 140 | passive boiler | `1` | `None` | **✗** |
+| 140 | passive loaded engine | speed -16 (theor. -16), stress 128/1024 | speed 0 (theor. 0), stress 0/0 | **✗** |
+| 290 | water supply stopped | `0.0` | `None` | **✗** |
 | 290 | dry engine | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
 
 <!-- /generated -->
