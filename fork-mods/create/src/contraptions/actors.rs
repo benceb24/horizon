@@ -34,6 +34,8 @@ pub enum Kind {
     Plough,
     /// A portable storage interface (`PortableStorageInterfaceMovement`).
     Psi,
+    /// `DeployerMovementBehaviour`.
+    Deployer,
 }
 
 impl Kind {
@@ -44,6 +46,7 @@ impl Kind {
             "create:mechanical_harvester" => Kind::Harvester,
             "create:mechanical_plough" => Kind::Plough,
             "create:portable_storage_interface" => Kind::Psi,
+            "create:deployer" => Kind::Deployer,
             _ => return None,
         })
     }
@@ -55,11 +58,12 @@ impl Kind {
             Kind::Harvester => "harvester",
             Kind::Plough => "plough",
             Kind::Psi => "psi",
+            Kind::Deployer => "deployer",
         }
     }
 
     fn parse(s: &str) -> Option<Kind> {
-        [Kind::Drill, Kind::Saw, Kind::Harvester, Kind::Plough, Kind::Psi]
+        [Kind::Drill, Kind::Saw, Kind::Harvester, Kind::Plough, Kind::Psi, Kind::Deployer]
             .into_iter()
             .find(|k| k.name() == s)
     }
@@ -70,12 +74,13 @@ impl Kind {
             Kind::Drill | Kind::Saw => 0.65,
             Kind::Harvester | Kind::Plough => 0.45,
             Kind::Psi => 1.85,
+            Kind::Deployer => 2.0,
         }
     }
 
     /// A `BlockBreakingMovementBehaviour`.
     fn breaks(self) -> bool {
-        !matches!(self, Kind::Harvester | Kind::Psi)
+        !matches!(self, Kind::Harvester | Kind::Psi | Kind::Deployer)
     }
 }
 
@@ -87,7 +92,7 @@ pub fn code_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> i32 
         Some(Kind::Saw) => 2,
         Some(Kind::Harvester) => 3,
         Some(Kind::Plough) => 4,
-        Some(Kind::Psi) => 0,
+        Some(Kind::Psi) | Some(Kind::Deployer) => 0,
     }
 }
 
@@ -441,6 +446,16 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
             }
         }
         a.position = Some(world);
+        if a.kind == Kind::Deployer {
+            if visit && !a.stall {
+                deployer_visit(host, &ctx, a, index, grid);
+                a.first = false;
+            } else if a.stall {
+                deployer_tick(host, &ctx, a, index);
+            }
+            stalled |= a.stall;
+            continue;
+        }
         if a.kind == Kind::Psi {
             if visit && !a.stall {
                 let mut data = std::mem::take(&mut a.data);
@@ -514,10 +529,153 @@ fn on_axis(p: [i32; 3], facing: Dir) -> bool {
     (0..3).all(|i| n[i] != 0 || p[i] == 0)
 }
 
+/// The deployer's own data the first time it works: its mode, filter and held item from the
+/// carried block (`MovementContext.blockEntityData`).
+fn deployer_data(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor) {
+    if a.data.contains_key(&"Loaded".into()) {
+        return;
+    }
+    a.data.insert("Loaded".into(), bool_tag(true));
+    let Some(b) = host
+        .structure_blocks(ctx.sid)
+        .and_then(|bs| bs.into_iter().find(|b| b.pos == a.local))
+    else {
+        return;
+    };
+    if let Some(nbt) = b.nbt {
+        for k in [
+            crate::logistics::deployer::MODE,
+            crate::logistics::deployer::HELD,
+            crate::logistics::filter::FILTER,
+        ] {
+            if let Some(v) = nbt.get(&k.into()) {
+                a.data.insert(k.into(), v.clone());
+            }
+        }
+    }
+}
+
+fn deployer_key(sid: MovingStructureId, local: [i32; 3]) -> [i32; 3] {
+    // The fake player is the deployer's: one per carried deployer of this structure.
+    [local[0] + 0x4000 * (sid.raw() as i32 & 0x3ff), local[1] - 0x2000, local[2]]
+}
+
+/// `DeployerMovementBehaviour.activate` on `pos` from where the moving deployer is now.
+fn deployer_act(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, pos: [i32; 3]) {
+    use crate::logistics::deployer;
+    let Some(f) = super::psi::current_facing(a.facing, ctx.info.pose.rotation) else {
+        return;
+    };
+    let Some(at) = a.position else { return };
+    let n = f.normal();
+    // `context.position - facing * 2`: the deployer's own centre.
+    let center = [
+        at[0] - n[0] as f64 * 2.0,
+        at[1] - n[1] as f64 * 2.0,
+        at[2] - n[2] as f64 * 2.0,
+    ];
+    let mut out = deployer::Out {
+        changed: false,
+        sync: Vec::new(),
+    };
+    let key = deployer_key(ctx.sid, a.local);
+    let mut data = std::mem::take(&mut a.data);
+    deployer::act(host, ctx.level, center, f, pos, key, &mut data, &mut out);
+    // `tryDisposeOfExcess`: what the fake player got goes into the contraption's inventories.
+    let extra = deployer::overflow(&*host, &data);
+    deployer::set_overflow(&*host, &mut data, &[]);
+    a.data = data;
+    for stack in extra {
+        collect_or_drop(host, ctx, a, stack);
+    }
+    a.stall = a.data.contains_key(&"BreakingPos".into());
+}
+
+fn deployer_visit(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, _index: usize, pos: [i32; 3]) {
+    use crate::logistics::deployer;
+    deployer_data(host, ctx, a);
+    // `tryGrabbingItem`: an empty hand takes one item its filter lets through.
+    if deployer::held(&*host, &a.data).is_none() && !ctx.storage.is_empty() {
+        let filter = crate::logistics::filter::of_nbt(&a.data);
+        let items = super::storage::ContraptionItems {
+            sid: ctx.sid,
+            locals: ctx.storage.clone(),
+        };
+        let size = mod_api::ResourceHandler::size(&items, host);
+        for i in 0..size {
+            let Some(res) = mod_api::ResourceHandler::resource(&items, host, i) else {
+                continue;
+            };
+            if let Some(fl) = &filter
+                && !crate::logistics::filter::test(&*host, fl, res.as_stack())
+            {
+                continue;
+            }
+            let took = mod_api::HostTransaction::transaction(host, |host, tx| {
+                Ok::<u32, ()>(mod_api::ResourceHandler::extract(&items, host, tx, i, &res, 1))
+            });
+            if took == Ok(1)
+                && let Some(stack) = res.to_stack(1)
+            {
+                deployer::set_held(&*host, &mut a.data, Some(&stack));
+                break;
+            }
+        }
+    }
+    let using = !deployer::punching(&a.data);
+    if using
+        && let Some(f) = super::psi::current_facing(a.facing, ctx.info.pose.rotation)
+    {
+        // `shouldActivate`: no placing the block that is already there.
+        let held = deployer::held(&*host, &a.data);
+        let behind = super::add(pos, f, -2);
+        if !deployer::should_activate(&*host, ctx.level, behind, f, held.as_ref()) {
+            return;
+        }
+    }
+    deployer_act(host, ctx, a, pos);
+}
+
+/// `DeployerMovementBehaviour.tick`: while it breaks a block it holds the contraption and
+/// punches again every 20 ticks.
+fn deployer_tick(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, _index: usize) {
+    let Some(p) = pos_of(&a.data, "BreakingPos") else {
+        a.stall = false;
+        return;
+    };
+    let timer = get_i32(&a.data, "Timer");
+    if timer < 20 {
+        a.data.insert("Timer".into(), Tag::Int(timer + 1));
+        return;
+    }
+    a.data.remove(&"Timer".into());
+    deployer_act(host, ctx, a, p);
+}
+
 /// The contraption stops: every actor lets go of what it was breaking (`stopMoving`,
-/// `cancelStall`).
+/// `cancelStall`); deployers keep what they hold.
 pub fn stop(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound) {
     let sid = super::structure_id(nbt);
+    if let Some(sid) = sid {
+        for a in read_all(nbt).iter().filter(|a| a.kind == Kind::Deployer) {
+            let Some(b) = host
+                .structure_blocks(sid)
+                .and_then(|bs| bs.into_iter().find(|b| b.pos == a.local))
+            else {
+                continue;
+            };
+            let mut data = b.nbt.unwrap_or_default();
+            match a.data.get(&crate::logistics::deployer::HELD.into()) {
+                Some(v) => {
+                    data.insert(crate::logistics::deployer::HELD.into(), v.clone());
+                }
+                None => {
+                    data.remove(&crate::logistics::deployer::HELD.into());
+                }
+            }
+            let _ = host.set_structure_block_entity(sid, a.local, Some(data));
+        }
+    }
     for (index, a) in read_all(nbt).iter().enumerate() {
         if let (Some(sid), Some(p)) = (sid, pos_of(&a.data, "BreakingPos")) {
             let _ = level.set_break_progress(host, breaker_id(sid, index), p, -1);
@@ -594,7 +752,7 @@ fn id_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> String {
 
 fn can_break(host: &dyn mod_api::Host, level: LevelRef, kind: Kind, pos: [i32; 3]) -> bool {
     match kind {
-        Kind::Psi => false,
+        Kind::Psi | Kind::Deployer => false,
         Kind::Drill => {
             breakable(host, level, pos).is_some()
                 && !no_collision(host, level, pos)

@@ -113,7 +113,7 @@ pub fn held(host: &dyn mod_api::Host, nbt: &Compound) -> Option<ItemStack> {
 }
 
 /// The hand, kept also as Create keeps its fake player's inventory (`Inventory`, slot 0).
-fn set_held(host: &dyn mod_api::Host, nbt: &mut Compound, stack: Option<&ItemStack>) {
+pub fn set_held(host: &dyn mod_api::Host, nbt: &mut Compound, stack: Option<&ItemStack>) {
     let saved = stack.and_then(|s| s.to_nbt(host));
     let mut inv = Vec::new();
     if let Some(mut c) = saved.clone() {
@@ -131,7 +131,7 @@ pub fn overflow(host: &dyn mod_api::Host, nbt: &Compound) -> Vec<ItemStack> {
     }
 }
 
-fn set_overflow(host: &dyn mod_api::Host, nbt: &mut Compound, stacks: &[ItemStack]) {
+pub fn set_overflow(host: &dyn mod_api::Host, nbt: &mut Compound, stacks: &[ItemStack]) {
     nbt.insert(
         OVERFLOW.into(),
         Tag::List(
@@ -343,7 +343,7 @@ pub fn tick(
 }
 
 /// `DeployerHandler.shouldActivate`.
-fn should_activate(
+pub fn should_activate(
     host: &dyn mod_api::Host,
     level: LevelRef,
     pos: [i32; 3],
@@ -413,15 +413,35 @@ fn activate(
         apply_below(host, book, level, clicked, nbt, out);
         return;
     }
-    let Some(player) = fake(host, level, pos) else {
-        return;
-    };
-    let n = f.normal();
     let center = [
         pos[0] as f64 + 0.5,
         pos[1] as f64 + 0.5,
         pos[2] as f64 + 0.5,
     ];
+    act(host, level, center, f, clicked, pos, nbt, out);
+}
+
+/// `DeployerHandler.activate`: the fake player keyed by `key` stands at `center` facing `f`
+/// and uses (or punches with) `HeldItem` from `nbt` on `clicked`; `nbt` takes back what it
+/// holds after (`HeldItem`, `Overflow`) and, punching, the block it is breaking
+/// (`BreakingPos`, `BreakingProgress`). A deployer on a contraption acts through it too
+/// (`DeployerMovementBehaviour.activate`).
+#[allow(clippy::too_many_arguments)]
+pub fn act(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    center: [f64; 3],
+    f: Dir,
+    clicked: [i32; 3],
+    key: [i32; 3],
+    nbt: &mut Compound,
+    out: &mut Out,
+) {
+    let pos = key;
+    let Some(player) = fake(host, level, pos) else {
+        return;
+    };
+    let n = f.normal();
     let along = |k: f64| {
         [
             center[0] + n[0] as f64 * k,

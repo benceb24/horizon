@@ -1581,6 +1581,19 @@ pub fn draw_actors(
                     let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 }
             }
+            Kind::Deployer => {
+                // `DeployerRenderer.renderInContraption`: pole and hand, drawn back.
+                let at = w.map(|v| v.floor() as i32);
+                crate::render_logistics::draw_deployer(
+                    host,
+                    models,
+                    at,
+                    facing,
+                    false,
+                    &Compound::new(),
+                    draw,
+                );
+            }
             Kind::Psi => {
                 // `renderInContraption`: drawn in, as the moving side shows it between stops.
                 draw_psi(models, draw, facing, false, 0.0);
