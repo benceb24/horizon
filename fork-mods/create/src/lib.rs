@@ -2586,6 +2586,9 @@ impl Hooks for Mod {
         for pos in removed {
             contraptions::bearing::removed(host, event.level, pos);
         }
+        if event.level.game_time(&*host).unwrap_or(0) % 20 == 0 {
+            contraptions::bearing::sweep(host, event.level);
+        }
         for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
             self.kinetics.sync(&dimension, pos);
             if kinetic {

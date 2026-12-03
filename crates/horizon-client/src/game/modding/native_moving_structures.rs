@@ -102,8 +102,11 @@ pub(crate) struct Body {
     pub(crate) shown: Pose,
     /// Where it was when what stands on it was last carried.
     pub(crate) carried: Pose,
-    /// A client's: a new pose came since its last tick (else it stands still at `pose`).
-    pub(crate) fresh: bool,
+    /// A client's: the poses the server sent that it hasn't moved to yet, oldest first. The
+    /// client takes one each of its own ticks (`advance_held_structures`): the server's ticks
+    /// and the window's don't line up, so a pose taken as it arrives would be drawn from
+    /// partway through the tick and then jump back when the tick starts again.
+    pub(crate) pending: std::collections::VecDeque<Pose>,
     pub(crate) motion: StructureMotion,
     pub(crate) data: Compound,
     /// The server's: the connections told of it, and whether its form changed since.
@@ -144,7 +147,7 @@ impl Body {
             pose,
             shown: pose,
             carried: pose,
-            fresh: false,
+            pending: Default::default(),
             motion: StructureMotion::default(),
             data,
             seen: BTreeSet::new(),
@@ -1364,15 +1367,18 @@ impl Game<'_> {
                         continue;
                     };
                     if let Some(body) = self.moving_structures.held.get_mut(&id) {
-                        body.shown = body.pose;
-                        body.pose = pose;
-                        body.fresh = true;
+                        body.pending.push_back(pose);
                     }
                 }
             }
             Message::Remove(ids) => {
                 for id in ids {
-                    if let Some(body) = self.moving_structures.held.remove(&id) {
+                    if let Some(mut body) = self.moving_structures.held.remove(&id) {
+                        // Where the server left it (the pose sent with its removal).
+                        if let Some(last) = body.pending.drain(..).last() {
+                            body.pose = last;
+                            body.shown = last;
+                        }
                         self.moving_structures.leaving.push(body);
                     }
                 }

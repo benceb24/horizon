@@ -154,6 +154,23 @@ pub(crate) fn push_out(bounds: &[f64; 6], boxes: &[[f64; 6]]) -> DVec3 {
     total
 }
 
+/// A client tick of the structures it holds: each is drawn over this tick from where it was to
+/// the next pose the server sent, one server pose a tick. One more stays queued against the
+/// next tick's packet coming late; more than that are skipped, so it never falls behind.
+pub(crate) fn advance_held_structures(held: &mut std::collections::BTreeMap<u64, Body>) {
+    for body in held.values_mut() {
+        body.shown = body.pose;
+        if let Some(next) = body.pending.pop_front() {
+            body.pose = next;
+        }
+        while body.pending.len() > 1 {
+            if let Some(next) = body.pending.pop_front() {
+                body.pose = next;
+            }
+        }
+    }
+}
+
 fn bounds_of(b: Aabb) -> [f64; 6] {
     let (lo, hi) = (b.min_position(), b.max_position());
     [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]
@@ -183,6 +200,7 @@ impl Game<'_> {
     /// Before the window's player moves: carried by each structure it stood on since the last
     /// tick, pushed out of any that moved into it.
     pub(in crate::game) fn carry_local_player(&mut self) {
+        advance_held_structures(&mut self.moving_structures.held);
         let leaving = std::mem::take(&mut self.moving_structures.leaving);
         if self.moving_structures.held.is_empty() && leaving.is_empty() {
             return;
@@ -210,10 +228,6 @@ impl Game<'_> {
         }
         for body in self.moving_structures.held.values_mut() {
             body.carried = body.pose;
-            // One that got no new pose for this tick stands still: drawn where it is.
-            if !std::mem::take(&mut body.fresh) {
-                body.shown = body.pose;
-            }
         }
         let Some(player) = self.player.as_mut() else {
             return;
@@ -366,6 +380,41 @@ mod tests {
             feet.y + 1.8,
             feet.z + 0.3,
         ]
+    }
+
+    #[test]
+    fn a_pose_arriving_mid_tick_waits_for_the_next_tick_and_late_ones_catch_up() {
+        let mut held = std::collections::BTreeMap::new();
+        held.insert(1, platform(at(0.0, 0.0, 0.0)));
+        let drawn = |held: &std::collections::BTreeMap<u64, Body>, alpha: f64| {
+            let b = &held[&1];
+            b.shown.lerp(b.pose, alpha).position.x
+        };
+        // One server pose a tick, arriving halfway through each client tick.
+        held.get_mut(&1).unwrap().pending.push_back(at(1.0, 0.0, 0.0));
+        advance_held_structures(&mut held);
+        let mut last = drawn(&held, 0.0);
+        for x in 2..6 {
+            for alpha in [0.25, 0.5] {
+                assert!(drawn(&held, alpha) >= last);
+                last = drawn(&held, alpha);
+            }
+            held.get_mut(&1).unwrap().pending.push_back(at(f64::from(x), 0.0, 0.0));
+            for alpha in [0.5, 0.75, 1.0] {
+                assert!(drawn(&held, alpha) >= last, "went back at {x} {alpha}");
+                last = drawn(&held, alpha);
+            }
+            advance_held_structures(&mut held);
+            assert_eq!(drawn(&held, 0.0), last);
+        }
+        // Three came in one tick: it keeps one for the next and skips the rest.
+        for x in 6..9 {
+            held.get_mut(&1).unwrap().pending.push_back(at(f64::from(x), 0.0, 0.0));
+        }
+        advance_held_structures(&mut held);
+        assert_eq!(held[&1].pose.position.x, 7.0);
+        advance_held_structures(&mut held);
+        assert_eq!(held[&1].pose.position.x, 8.0);
     }
 
     #[test]

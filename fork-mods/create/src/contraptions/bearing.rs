@@ -37,6 +37,11 @@ const ACTOR_ANGLE: &str = "HorizonActorAngle";
 /// Port key: an actor holds the contraption still (clients stop turning the top).
 pub const STALLED: &str = "HorizonStalled";
 
+/// The structure kind of a bearing's blocks, and the key of its data naming the bearing that
+/// owns it (written at assembly; structures from before it have none).
+pub const KIND: &str = "create:bearing";
+const OWNER: &str = "Owner";
+
 /// `minimumWindmillSails`, `windmillSailsPerRPM`.
 pub const MIN_SAILS: i32 = 8;
 pub const SAILS_PER_RPM: i32 = 8;
@@ -116,8 +121,11 @@ fn assemble(
         return false;
     }
     let front = add(pos, facing, 1);
-    let assembly =
-        StructureAssembly::new(front, blocks.clone(), [0.5, 0.5, 0.5]).with_kind("create:bearing");
+    let mut data = Compound::new();
+    data.insert(OWNER.into(), Tag::IntArray(pos.to_vec().into()));
+    let assembly = StructureAssembly::new(front, blocks.clone(), [0.5, 0.5, 0.5])
+        .with_kind(KIND)
+        .with_data(data);
     let Ok(id) = host.assemble_structure(level, &assembly) else {
         return false;
     };
@@ -153,38 +161,145 @@ fn disassemble(
     nbt.insert(SAILS.into(), Tag::Int(0));
 }
 
+fn is_bearing(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    level.block(host, pos).is_some_and(|b| {
+        matches!(
+            b.id(host).as_str(),
+            "create:mechanical_bearing" | "create:windmill_bearing"
+        )
+    })
+}
+
+/// The bearing that owns a structure, from its data.
+fn owner(info: &mod_api::MovingStructureInfo) -> Option<[i32; 3]> {
+    match info.data.get(&OWNER.into()) {
+        Some(Tag::IntArray(v)) if v.len() == 3 => Some([v[0], v[1], v[2]]),
+        _ => None,
+    }
+}
+
+/// Where the bearing owning `info` may stand: its owner, or for a structure saved before owners
+/// were written, next to its anchor.
+fn owner_places(info: &mod_api::MovingStructureInfo) -> Vec<[i32; 3]> {
+    match owner(info) {
+        Some(p) => vec![p],
+        None => Dir::ALL.iter().map(|d| add(info.origin, *d, 1)).collect(),
+    }
+}
+
+/// Whether the bearing at `pos` says it runs structure `id`.
+fn claims(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3], id: mod_api::MovingStructureId) -> bool {
+    is_bearing(host, level, pos)
+        && host
+            .block_entity(level, pos)
+            .and_then(|e| e.data(host))
+            .and_then(|n| super::structure_id(&n))
+            == Some(id)
+}
+
 /// `MechanicalBearingBlockEntity.remove`: a bearing that is gone puts its blocks back (turned to
 /// the nearest quarter, as when it stops), or they would hang frozen where it left them. The
 /// bearing's data is gone with it (a `/setblock` removal keeps none), so its structure is the
-/// bearing kind's next to where it stood, unless a bearing standing there now owns it.
+/// one whose owner stood at `pos`; for one saved before owners were written, the bearing kind's
+/// next to where it stood that no other bearing runs.
 pub fn removed(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
-    if level.block(&*host, pos).is_some_and(|b| {
-        matches!(
-            b.id(&*host).as_str(),
-            "create:mechanical_bearing" | "create:windmill_bearing"
-        )
-    }) {
-        let owned = host
-            .block_entity(level, pos)
-            .and_then(|e| e.data(&*host))
-            .and_then(|n| super::structure_id(&n));
-        if owned.is_some() {
-            return;
-        }
-    }
     for id in host.level_structures(level) {
         let Some(info) = host.structure_info(id) else {
             continue;
         };
-        if info.kind != "create:bearing" {
+        if info.kind != KIND || !owner_places(&info).contains(&pos) {
             continue;
         }
-        let d = [0, 1, 2].map(|i| info.origin[i] - pos[i]);
-        if d.iter().map(|v| v.abs()).sum::<i32>() != 1 {
-            continue;
+        let others = owner_places(&info)
+            .into_iter()
+            .any(|p| claims(&*host, level, p, id));
+        if !others {
+            let _ = host.disassemble_structure(id);
         }
-        let _ = host.disassemble_structure(id);
     }
+}
+
+/// Bearing structures no bearing runs, for `sweep`: seen once, put back the next time.
+static UNOWNED: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
+
+/// Puts back what no bearing runs any more: structures left in the air by a bearing broken in an
+/// earlier version (they were saved with the world and never put back), or whose bearing's data
+/// lost them. One is put back after two sweeps in a row find it unowned (a bearing that only now
+/// assembled has written its data by then), and only while the places its bearing could stand
+/// are loaded. The level's tick calls it every second.
+pub fn sweep(host: &mut dyn ServerHost, level: LevelRef) {
+    let dimension = level.dimension_id().to_string();
+    let mut unowned = Vec::new();
+    for id in host.level_structures(level) {
+        let Some(info) = host.structure_info(id) else {
+            continue;
+        };
+        if info.kind != KIND {
+            continue;
+        }
+        let places = owner_places(&info);
+        if places.iter().any(|p| !level.is_loaded(&*host, *p)) {
+            continue;
+        }
+        if places.iter().any(|p| claims(&*host, level, *p, id)) {
+            continue;
+        }
+        unowned.push(id.raw());
+    }
+    let mut seen = UNOWNED.lock().unwrap();
+    let before: Vec<u64> = seen
+        .iter()
+        .filter(|(d, _)| *d == dimension)
+        .map(|(_, id)| *id)
+        .collect();
+    seen.retain(|(d, _)| *d != dimension);
+    for id in unowned {
+        if before.contains(&id) {
+            let _ = host.disassemble_structure(mod_api::MovingStructureId::from_raw(id));
+        } else {
+            seen.push((dimension.clone(), id));
+        }
+    }
+}
+
+/// A bearing whose saved data says it runs a structure that isn't its own (gone, or another
+/// bearing's: a world saved by an earlier version, or saved without its structures) forgets it
+/// and stands stopped, or it would turn nothing, fight another bearing over its blocks, and take
+/// clicks to get going. A structure from before owners were written becomes its own.
+fn check_owned(host: &mut dyn ServerHost, pos: [i32; 3], facing: Dir, nbt: &mut Compound) -> bool {
+    let running = get_bool(nbt, RUNNING);
+    let id = super::structure_id(nbt);
+    if !running && id.is_none() {
+        return true;
+    }
+    let info = id.and_then(|id| host.structure_info(id));
+    let mine = info.as_ref().is_some_and(|i| {
+        i.kind == KIND && i.origin == add(pos, facing, 1) && owner(i).is_none_or(|o| o == pos)
+    });
+    if mine {
+        if let (Some(id), Some(info)) = (id, info)
+            && running
+            && owner(&info).is_none()
+        {
+            let mut data = info.data.clone();
+            data.insert(OWNER.into(), Tag::IntArray(pos.to_vec().into()));
+            let _ = host.set_structure_data(id, data);
+        }
+        if running {
+            return true;
+        }
+        // Stopped with a structure it does own: an older version left it; put it back.
+        if let Some(id) = id {
+            let _ = host.disassemble_structure(id);
+        }
+    }
+    nbt.remove(&STRUCTURE.into());
+    nbt.remove(&ACTOR_ANGLE.into());
+    nbt.remove(&STALLED.into());
+    nbt.insert(RUNNING.into(), bool_tag(false));
+    nbt.insert(ANGLE.into(), f32_tag(0.0));
+    nbt.insert(SAILS.into(), Tag::Int(0));
+    false
 }
 
 pub struct Out {
@@ -231,6 +346,10 @@ pub fn tick(
         nbt.insert(RUNNING.into(), bool_tag(false));
         nbt.insert(ANGLE.into(), f32_tag(0.0));
         out.changed = true;
+    }
+    if !check_owned(host, pos, facing, nbt) {
+        out.changed = true;
+        out.toggled = true;
     }
     let speed = get_f32(nbt, SPEED);
     let prev = get_f32(nbt, PREV_SPEED);

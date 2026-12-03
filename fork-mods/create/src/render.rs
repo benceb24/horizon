@@ -337,6 +337,13 @@ pub fn propeller_degrees_per_tick(speed: f32) -> f32 {
     degrees_per_tick(s)
 }
 
+/// The angle in degrees `rotation` (x, y, z, w) turns about the unit `axis`, counterclockwise seen
+/// from its positive end, for a turn about that axis.
+pub fn axis_angle(rotation: [f64; 4], axis: [f32; 3]) -> f32 {
+    let along = rotation[0] * axis[0] as f64 + rotation[1] * axis[1] as f64 + rotation[2] * axis[2] as f64;
+    (2.0 * along.atan2(rotation[3])).to_degrees() as f32
+}
+
 /// Degrees per tick at `speed` rpm (`speed * 3/10`).
 pub fn degrees_per_tick(speed: f32) -> f32 {
     speed * 0.3
@@ -777,7 +784,22 @@ pub fn draw(
                     speed
                 };
                 let a = facing.axis().unit();
-                draw.spin(a, pivot, degrees_per_tick(rpm), angle);
+                // The top turns with the blocks it carries: at the structure's angle as the
+                // window draws it this frame (a tick's turn behind the pose it was sent), not
+                // on the client's own clock, which has nothing to do with the server's angle.
+                // A stopped bearing's top is square.
+                let shown = if !running {
+                    0.0
+                } else {
+                    crate::contraptions::structure_id(nbt)
+                        .and_then(|id| host.client_structures().into_iter().find(|s| s.id == id))
+                        .map(|s| {
+                            axis_angle(s.pose.rotation, a)
+                                - degrees_per_tick(rpm) * (1.0 - draw.partial())
+                        })
+                        .unwrap_or(angle)
+                };
+                draw.spin(a, pivot, 0.0, shown);
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
                 if running {
