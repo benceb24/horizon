@@ -2,7 +2,22 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click`, `t3/fix-create-cart-movement` (this file's current state). Each slice ends built, checked and committed.
+
+## Cart movement fix (`t3/fix-create-cart-movement`)
+
+From a player's report (single player): a cart contraption assembled and picked up fine but never
+rolled. Reproduced in a real game (`ingame.py cart_rolls`): walking into it moved it 0 blocks.
+The carried blocks' collision boxes (a block wide) stopped the player's own move 0.01 short of the
+cart's 0.98 box, so `AbstractMinecart.push` never saw the player touch it; Create's player moves
+into the cart first and is put back out after (`ContraptionCollider`). The engine now counts a
+player within 1/16 of a cart a structure rides as touching it (`push_carts`). Slopes and powered
+rails already moved it. `cart_rolls` checks with player actions: assemble on a powered assembler,
+push, roll to the end; wrench pickup, put back on a slope (rolls down) and pushed; put back on a
+powered rail beside a block (starts off); pushed again after save, quit and reopen; screenshots
+side on while it runs (the blocks stay on the cart). `carts`, `cart_pickup`, `cart_activator`,
+`furnace_cart` still pass. Note for checks: a minecart used on an assembler's long side hits its
+movement-mode value box (Create too); use the rail's end.
 
 ## Bearing follow-up (`t3/fix-bearing-save-click`)
 
