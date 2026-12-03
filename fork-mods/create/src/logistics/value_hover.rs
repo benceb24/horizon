@@ -46,6 +46,8 @@ struct Target {
     pos: [i32; 3],
     id: String,
     face: Dir,
+    /// Where the crosshair meets the block.
+    hit: [f64; 3],
     found: Option<Found>,
     nbt: Option<Compound>,
 }
@@ -75,6 +77,7 @@ fn target(host: &dyn ClientHost) -> Option<Target> {
         pos,
         id,
         face,
+        hit: hit.point,
         found,
         nbt,
     })
@@ -249,8 +252,15 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
         };
         let hit = t.found.is_some_and(|f| f.index as usize == index);
         let n = t.face.normal().map(f64::from);
-        // A little off the face, so the outline isn't hidden in it.
-        let c = [0, 1, 2].map(|i| f64::from(t.pos[i]) + offset[i] + n[i] * 0.01);
+        // On the surface looked at (a slot may sit a little inside the casing), a little off it
+        // so the outline isn't hidden in it.
+        let c = [0, 1, 2].map(|i| {
+            if n[i] != 0.0 {
+                t.hit[i] + n[i] * 0.01
+            } else {
+                f64::from(t.pos[i]) + offset[i]
+            }
+        });
         let found = Found {
             index: index as u8,
             kind,

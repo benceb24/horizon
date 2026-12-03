@@ -932,6 +932,31 @@ def check_placement_helpers():
     return out
 
 
+def check_value_hover():
+    """Looking at a value box shows Create's hover tip under the crosshair (label in gold, then what a
+    click does), the box outlined and its value; a filter slot says "Click with item to set"."""
+    x, z = 400, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:48}}')
+    cmd(f'setblock {x + 7} {Y} {z + 4} create:smart_chute')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    to_hand_empty()
+    # The motor's north box: its centre, set back a sixteenth from the face behind its shaft.
+    ctl('look-at', x + 4.5 - 1 / 16, Y + 0.5, z + 4.0 + 3.5 / 16)
+    time.sleep(1)
+    motor = WORK / 'hover_motor.png'
+    ctl('screenshot', str(motor))
+    ctl('tp', x + 7.5, Y, z + 1.5)
+    time.sleep(0.5)
+    ctl('look-at', x + 7.5, Y + 11 / 16, z + 4.0)
+    time.sleep(1)
+    chute = WORK / 'hover_chute.png'
+    ctl('screenshot', str(chute))
+    return [('hover screenshots (look at them: tip, outline, value)', motor.exists() and chute.exists(),
+             f'{motor} {chute}')]
+
+
 def relaunch():
     """Open the same world again in a new game (after `quit`)."""
     game = WORK / 'game'
@@ -1434,7 +1459,7 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'carts': check_carts, 'deployer_down': check_deployer_down, 'survival': check_survival,
           'items': check_items, 'striated': check_striated, 'bearing': check_bearing,
           'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
-          'placement_helpers': check_placement_helpers}
+          'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover}
 
 
 def main():
