@@ -32,6 +32,8 @@ const ASSEMBLE: &str = "HorizonAssemble";
 pub const SAILS: &str = "HorizonSails";
 /// Port key: the angle the actors last saw (the contraption entity's `prevAngle`).
 const ACTOR_ANGLE: &str = "HorizonActorAngle";
+/// Port key: an actor holds the contraption still (clients stop turning the top).
+pub const STALLED: &str = "HorizonStalled";
 
 /// `minimumWindmillSails`, `windmillSailsPerRPM`.
 pub const MIN_SAILS: i32 = 8;
@@ -145,6 +147,8 @@ fn disassemble(
 
 pub struct Out {
     pub changed: bool,
+    /// Clients need the angle again (an actor stalled it or let it go).
+    pub sync: bool,
     /// The bearing started or stopped: a windmill's generated speed changed.
     pub toggled: bool,
 }
@@ -165,6 +169,7 @@ pub fn tick(
 ) -> Out {
     let mut out = Out {
         changed: false,
+        sync: false,
         toggled: false,
     };
     let Some(facing) = level
@@ -195,6 +200,10 @@ pub fn tick(
         };
         super::actors::tick(host, level, nbt, drive)
     };
+    if stalled != get_bool(nbt, STALLED) {
+        nbt.insert(STALLED.into(), bool_tag(stalled));
+        out.sync = true;
+    }
     if speed != prev {
         nbt.insert(PREV_SPEED.into(), f32_tag(speed));
         if !windmill {

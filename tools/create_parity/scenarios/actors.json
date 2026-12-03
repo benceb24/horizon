@@ -455,6 +455,30 @@
       0
      ],
      "r": 3
+    },
+    {
+     "probe": "slime",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:slime_block",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "chest block",
+     "block": [
+      6,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:chest",
+      "minecraft:air"
+     ]
     }
    ]
   },

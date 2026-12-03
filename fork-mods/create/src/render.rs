@@ -694,7 +694,8 @@ pub fn draw(
                 let running =
                     crate::kinetics::world::get_bool(nbt, crate::contraptions::bearing::RUNNING);
                 let angle = get_f32(nbt, crate::contraptions::bearing::ANGLE);
-                let rpm = if !running {
+                let stalled = crate::kinetics::world::get_bool(nbt, crate::contraptions::bearing::STALLED);
+                let rpm = if !running || stalled {
                     0.0
                 } else if desc.generator == crate::kinetics::kinds::Generator::Windmill {
                     crate::contraptions::bearing::windmill_speed(crate::kinetics::world::get_i32(
@@ -1250,9 +1251,11 @@ pub fn draw_actors(
             Kind::Drill => {
                 if let Some(model) = models.get("drill_head", facing) {
                     let speed = if shown.stalled { 700.0 } else { shown.anim };
-                    draw.spin(facing.normal().map(|v| v as f32), centre, speed / 20.0, 0.0);
+                    // `spin` turns about the block entity's own block whatever the pose: on a
+                    // moving structure the part turns by the animation clock in its own frame.
+                    let angle = (draw.animation_time() as f32 * speed / 20.0) % 360.0;
+                    draw.rotate_about(facing.normal().map(|v| v as f32), angle, centre);
                     let _ = draw.terrain_model(model, TerrainModelOptions::default());
-                    draw.still();
                 }
             }
             Kind::Harvester => {
@@ -1266,9 +1269,9 @@ pub fn draw_actors(
                         0.375,
                         0.5 - f[2] as f32 * 0.0625,
                     ];
-                    draw.spin(a, pivot, speed / 20.0, 0.0);
+                    let angle = (draw.animation_time() as f32 * speed / 20.0) % 360.0;
+                    draw.rotate_about(a, angle, pivot);
                     let _ = draw.terrain_model(model, TerrainModelOptions::default());
-                    draw.still();
                 }
             }
             _ => {}

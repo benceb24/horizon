@@ -900,8 +900,10 @@ impl BlockEntityPart for KineticEntity {
                     windmill,
                     &glue,
                 );
-                if out.toggled {
+                if out.toggled || out.sync {
                     self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if out.toggled {
                     if windmill {
                         self.kinetics.changed(level.dimension_id(), pos);
                     }
@@ -1212,6 +1214,13 @@ impl BlockEntityPart for KineticEntity {
             processing::saw::DURATION,
             processing::saw::APPLIED,
             contraptions::STRUCTURE,
+            // What clients draw a running piston, pulley or bearing from.
+            contraptions::piston::RUNNING,
+            contraptions::piston::OFFSET,
+            contraptions::piston::LENGTH,
+            contraptions::bearing::ANGLE,
+            contraptions::bearing::SAILS,
+            contraptions::bearing::STALLED,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());

@@ -244,14 +244,24 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   (chests, barrels, shulker boxes, dispensers, droppers, hoppers: `moveItemsToStorage`, through
   the engine's `set_structure_block_entity`), the rest drops at the actor. Drills and saws hurt
   what is in the block they reach. A drill, saw, harvester or plough facing the push direction
-  ends a piston's line (`isNotSupportive`). Clients draw drill heads (spinning, 700 while
-  stalled) and harvester blades on the moving structure from the controller's renderer.
+  ends a piston's line (`isNotSupportive`), and a contraption may move into what its actors
+  can break (`isCollidingWithWorld`). Clients draw drill heads (turning, 700 while stalled) and
+  harvester blades on the moving structure from the controller's renderer; a bearing's top
+  stops while an actor stalls it. In-game check (offscreen, real client): a piston pushed a
+  drill through stone and cobblestone into its chest; a bearing's drill broke the stones around
+  it (crack overlay, drops) and the drill block turned with the slime. Open: a drill head stays
+  drawn where the drill stood before the bearing assembled, and the head drawn on the moving
+  drill wasn't clearly seen; the 1-tick-earlier harvester run was not seen again after the
+  disassembly fix.
 - Mechanical drill standing still (`processing/drill.rs`): `BlockBreakingKineticBlockEntity`
   with the lazy tick, the head drawn turning. Not yet: the cobblestone generator shortcut.
 - Movement modes (`ScrollValue`, the value box on the sides of pistons and bearings and the top
   of pulleys, Create's icons): always place, place only where it started (pistons at their
   starting extension, bearings within 22.5 degrees of their start), never place (the
   contraption is kept, waiting for the next change of speed).
+- Placement: bearings and drills face as `DirectionalKineticBlock`, pistons, gantry carriages
+  and deployers as `DirectionalAxisKineticBlock` (shaft lined up with one beside them), rope
+  pulleys as `HorizontalAxisKineticBlock`. Not checked with a player's click yet.
 - Gantries (`contraptions/gantry.rs`): a carriage on a gantry shaft takes itself, the block in
   front and what sticks to them when the shaft starts turning and can carry it (start, middle or
   end part by direction), moves `clamp(-rpm / 512, ±0.49)` a tick along the shaft from the
