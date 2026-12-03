@@ -260,9 +260,9 @@ fn sequenced(s: &assembly::Sequenced) -> Entry {
         .iter()
         .map(|o| (o.item.clone(), o.count, Some(o.chance / total * 100.0)))
         .collect();
-    // The main result first, then the likeliest salvage.
+    // The main result, then the likeliest salvage: two fit the panel beside the steps.
     results[1..].sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-    results.truncate(4);
+    results.truncate(2);
     let n = slots.len();
     let mut e = Entry::new(RecipeLayout::Grid, slots, results).grid(n.min(3), n.div_ceil(3));
     e.fluids_in = fluids;
@@ -499,8 +499,9 @@ fn name_of(host: &dyn ClientHost, id: &str) -> String {
 
 fn ingredient_json(i: &Ingredient) -> Value {
     match i {
-        Ingredient::Item(id) => mod_api::serde_json::json!({ "item": id }),
-        Ingredient::Tag(t) => mod_api::serde_json::json!({ "tag": t }),
+        // The 26.3 form: an id, or `#tag`.
+        Ingredient::Item(id) => Value::String(id.clone()),
+        Ingredient::Tag(t) => Value::String(format!("#{t}")),
         Ingredient::Any(list) => Value::Array(list.iter().map(ingredient_json).collect()),
     }
 }

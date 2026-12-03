@@ -464,8 +464,8 @@ def check_turntable():
     time.sleep(2)
     after = ctl('state').get('player', {}).get('yaw')
     turned = before is not None and after is not None and abs(after - before) > 10
-    return [('an armor stand on a turning turntable turns', '0.0f, 0.0f' not in stand and 'Rotation' in stand, stand),
-            ('an item on a turning turntable turns', '0.0f, 0.0f' not in item and 'Rotation' in item, item),
+    return [('an armor stand on a turning turntable turns', '[0.0f, 0.0f]' not in stand and 'entity data' in stand, stand),
+            ('an item on a turning turntable turns', '[0.0f, 0.0f]' not in item and 'entity data' in item, item),
             ('the player standing on it turns with it', turned, f'yaw {before} -> {after}')]
 
 
@@ -558,6 +558,7 @@ def check_viewer():
     x, z = 360, 0
     arena(x, z)
     time.sleep(3)  # the index builds a category a tick after joining
+    cmd('gamemode survival')  # the creative screen has no panel
     ctl('open-inventory')
     time.sleep(1.5)
     out = []
@@ -578,13 +579,18 @@ def check_viewer():
     out.append(('a click on andesite casing shows its recipes (back button)', 'Back' in page, shot('casing')))
     ctl('click', 'back')
     time.sleep(1)
-    ctl('type', 'millstone')
-    time.sleep(1)
+    # The millstone's page of the panel, then a right click on it.
+    for _ in range(12):
+        if 'Millstone' in labels():
+            break
+        ctl('click', 'next-page')
+        time.sleep(0.3)
     ctl('click', 'millstone', 'right')
     time.sleep(1)
     uses = labels()
     out.append(('a right click on the millstone shows what it mills', 'Back' in uses, shot('millstone')))
     ctl('close')
+    cmd('gamemode creative')
     return out
 
 
