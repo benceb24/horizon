@@ -69,6 +69,7 @@ struct DepotBlock {
 /// The basin's and the blaze burner's block entity.
 struct BasinEntity {
     kinetics: Arc<Kinetics>,
+    models: Arc<render::Models>,
 }
 
 #[mod_api::horizon_part]
@@ -525,7 +526,14 @@ impl BlockEntityPart for BasinEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
+        let states = host.block_states();
+        let burner = mod_api::BlockMetadata::name(&states, event.state.block())
+            .is_ok_and(|n| n == "create:blaze_burner");
+        if burner {
+            render::draw_burner(host, &self.models, event.pos, event.state, &mut *event.draw);
+        } else {
+            render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
+        }
     }
 }
 
@@ -581,6 +589,7 @@ impl Hooks for Mod {
             &basins,
             BasinEntity {
                 kinetics: Arc::clone(&self.kinetics),
+                models: Arc::clone(&self.models),
             },
         );
         debug_assert!(

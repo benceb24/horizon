@@ -100,6 +100,10 @@ pub fn catch_landed(
         let Some(item) = host.item_entity(entity) else {
             continue;
         };
+        // An item goes in as it lands (`updateEntityAfterFallOn`).
+        if entity.on_ground(&*host) != Some(true) {
+            continue;
+        }
         let Some(at) = entity.position(&*host) else {
             continue;
         };

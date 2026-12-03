@@ -162,6 +162,10 @@ pub fn pull_items(
         let Some(item) = host.item_entity(entity) else {
             continue;
         };
+        // `updateEntityAfterFallOn`: an item goes in when it lands, not while it falls.
+        if entity.on_ground(&*host) != Some(true) {
+            continue;
+        }
         let Some(stack) = item.stack(&*host) else {
             continue;
         };

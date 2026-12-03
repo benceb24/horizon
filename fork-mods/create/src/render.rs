@@ -27,7 +27,17 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 17] = [
+const PARTS: [(&str, &str, Dir); 27] = [
+    ("blaze_inert", "create:block/blaze_burner/blaze/inert", Dir::Up),
+    ("blaze_idle", "create:block/blaze_burner/blaze/idle", Dir::Up),
+    ("blaze_active", "create:block/blaze_burner/blaze/active", Dir::Up),
+    ("blaze_super", "create:block/blaze_burner/blaze/super", Dir::Up),
+    ("blaze_super_active", "create:block/blaze_burner/blaze/super_active", Dir::Up),
+    ("blaze_rods_small", "create:block/blaze_burner/rods_small", Dir::Up),
+    ("blaze_rods_large", "create:block/blaze_burner/rods_large", Dir::Up),
+    ("blaze_super_rods_small", "create:block/blaze_burner/superheated_rods_small", Dir::Up),
+    ("blaze_super_rods_large", "create:block/blaze_burner/superheated_rods_large", Dir::Up),
+    ("blaze_flame", "create:block/blaze_burner/flame", Dir::Up),
     ("shaft_half", "create:block/shaft_half", Dir::South),
     ("crank_handle", "create:block/hand_crank/handle", Dir::South),
     ("press_head", "create:block/mechanical_press/head", Dir::South),
@@ -446,6 +456,87 @@ pub fn draw(
         Look::None => {}
     }
     draw.keep();
+}
+
+/// `LightTexture.FULL_BRIGHT` in the draw context's packing.
+const FULL_BRIGHT: u32 = 0xF0F0;
+
+/// The blaze in a burner (`BlazeBurnerRenderer.renderShared`), drawn every frame: it bobs. The
+/// head faces the burner's front (Create turns an idle one towards the nearest player), sinks
+/// and shows its active face and flames over a basin.
+pub fn draw_burner(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    pos: [i32; 3],
+    state: BlockState,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    use crate::processing::burner::HeatLevel as H;
+    let states = host.block_states();
+    let prop = |key: &str| state.property(&states, key).ok().flatten().map(str::to_owned);
+    let heat = prop("blaze").map(|b| H::parse(&b)).unwrap_or(H::None);
+    if heat == H::None {
+        return;
+    }
+    let facing = prop("facing").and_then(|f| Dir::parse(&f)).unwrap_or(Dir::South);
+    // `isValidBlockAbove`: a basin over a burning burner (`headAnimation` chases 1 there).
+    let above = host
+        .level(host.dimension())
+        .and_then(|l| l.block(host, [pos[0], pos[1] + 1, pos[2]]))
+        .map(|b| b.id(host));
+    let active = heat >= H::Fading && above.as_deref() == Some("create:basin");
+    let animation = if active { 0.175 } else { 0.0 };
+    let block_above = animation > 0.125;
+    let time = draw.animation_time() as f32;
+    let render_tick = time + (pos[0] * 31 + pos[2] * 17).rem_euclid(13) as f32 * 16.0;
+    let mult = if heat >= H::Fading { 64.0 } else { 16.0 };
+    let wave = |shift: f32| ((render_tick / 16.0 + shift) % std::f32::consts::TAU).sin() / mult;
+    let (offset, offset1, offset2) = (
+        wave(0.0),
+        wave(std::f32::consts::PI),
+        wave(std::f32::consts::FRAC_PI_2),
+    );
+    let head_y = offset - animation * 0.75;
+    // `headAngle`: `horizontalAngle(facing) + 180`.
+    let angle = match facing {
+        Dir::South => 0.0,
+        Dir::West => 90.0,
+        Dir::North => 180.0,
+        _ => 270.0,
+    } + 180.0;
+    let blaze = match heat {
+        H::Seething if block_above => "blaze_super_active",
+        H::Seething => "blaze_super",
+        H::Kindled if block_above => "blaze_active",
+        H::Fading | H::Kindled => "blaze_idle",
+        _ => "blaze_inert",
+    };
+    draw.set_light(FULL_BRIGHT);
+    let part = |draw: &mut dyn BlockEntityDrawContext, name: &str, y: f32, turn: bool| {
+        if let Some(model) = models.get(name, Dir::Up) {
+            draw.push();
+            draw.translate([0.0, y, 0.0]);
+            if turn {
+                draw.rotate_about([0.0, 1.0, 0.0], angle, [0.5, 0.0, 0.5]);
+            }
+            let _ = draw.terrain_model(model, TerrainModelOptions::default());
+            draw.pop();
+        }
+    };
+    part(draw, blaze, head_y, true);
+    if heat >= H::Fading {
+        let seething = heat == H::Seething;
+        let (small, large) = if seething {
+            ("blaze_super_rods_small", "blaze_super_rods_large")
+        } else {
+            ("blaze_rods_small", "blaze_rods_large")
+        };
+        part(draw, small, offset1 + animation + 0.125, false);
+        part(draw, large, offset2 + animation - 3.0 / 16.0, false);
+    }
+    if active && block_above {
+        part(draw, "blaze_flame", 0.0, true);
+    }
 }
 
 /// The basin's items lying inside it (`BasinRenderer`).

@@ -123,6 +123,10 @@ fn pull_from_above(
         let Some(item) = host.item_entity(entity) else {
             continue;
         };
+        // An item goes in as it lands (`updateEntityAfterFallOn`).
+        if entity.on_ground(&*host) != Some(true) {
+            continue;
+        }
         let Some(stack) = item.stack(&*host) else {
             continue;
         };
