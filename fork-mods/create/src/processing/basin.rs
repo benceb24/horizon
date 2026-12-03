@@ -10,10 +10,9 @@
 //! ticks, topped up below 500) and seething while it burns a blaze cake.
 
 use mod_api::{
-    HostTransaction, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef,
-    ModContainer, ServerHost,
+    HostTransaction, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, ModContainer,
+    ServerHost,
 };
-
 
 use super::depot;
 use super::items::{self, HostTags};

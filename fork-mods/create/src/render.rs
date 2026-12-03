@@ -28,38 +28,105 @@ pub struct Models {
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
 const PARTS: [(&str, &str, Dir); 27] = [
-    ("blaze_inert", "create:block/blaze_burner/blaze/inert", Dir::Up),
-    ("blaze_idle", "create:block/blaze_burner/blaze/idle", Dir::Up),
-    ("blaze_active", "create:block/blaze_burner/blaze/active", Dir::Up),
-    ("blaze_super", "create:block/blaze_burner/blaze/super", Dir::Up),
-    ("blaze_super_active", "create:block/blaze_burner/blaze/super_active", Dir::Up),
-    ("blaze_rods_small", "create:block/blaze_burner/rods_small", Dir::Up),
-    ("blaze_rods_large", "create:block/blaze_burner/rods_large", Dir::Up),
-    ("blaze_super_rods_small", "create:block/blaze_burner/superheated_rods_small", Dir::Up),
-    ("blaze_super_rods_large", "create:block/blaze_burner/superheated_rods_large", Dir::Up),
+    (
+        "blaze_inert",
+        "create:block/blaze_burner/blaze/inert",
+        Dir::Up,
+    ),
+    (
+        "blaze_idle",
+        "create:block/blaze_burner/blaze/idle",
+        Dir::Up,
+    ),
+    (
+        "blaze_active",
+        "create:block/blaze_burner/blaze/active",
+        Dir::Up,
+    ),
+    (
+        "blaze_super",
+        "create:block/blaze_burner/blaze/super",
+        Dir::Up,
+    ),
+    (
+        "blaze_super_active",
+        "create:block/blaze_burner/blaze/super_active",
+        Dir::Up,
+    ),
+    (
+        "blaze_rods_small",
+        "create:block/blaze_burner/rods_small",
+        Dir::Up,
+    ),
+    (
+        "blaze_rods_large",
+        "create:block/blaze_burner/rods_large",
+        Dir::Up,
+    ),
+    (
+        "blaze_super_rods_small",
+        "create:block/blaze_burner/superheated_rods_small",
+        Dir::Up,
+    ),
+    (
+        "blaze_super_rods_large",
+        "create:block/blaze_burner/superheated_rods_large",
+        Dir::Up,
+    ),
     ("blaze_flame", "create:block/blaze_burner/flame", Dir::Up),
     ("shaft_half", "create:block/shaft_half", Dir::South),
     ("crank_handle", "create:block/hand_crank/handle", Dir::South),
-    ("press_head", "create:block/mechanical_press/head", Dir::South),
+    (
+        "press_head",
+        "create:block/mechanical_press/head",
+        Dir::South,
+    ),
     ("millstone_inner", "create:block/millstone/inner", Dir::Up),
     ("mixer_pole", "create:block/mechanical_mixer/pole", Dir::Up),
     ("mixer_head", "create:block/mechanical_mixer/head", Dir::Up),
     ("cog_shaftless", "create:block/cogwheel_shaftless", Dir::Up),
-    ("large_cog_shaftless", "create:block/large_cogwheel_shaftless", Dir::Up),
-    ("fan_propeller", "create:block/encased_fan/propeller", Dir::South),
+    (
+        "large_cog_shaftless",
+        "create:block/large_cogwheel_shaftless",
+        Dir::Up,
+    ),
+    (
+        "fan_propeller",
+        "create:block/encased_fan/propeller",
+        Dir::South,
+    ),
     ("belt_start", "create:block/belt/start", Dir::South),
     ("belt_middle", "create:block/belt/middle", Dir::South),
     ("belt_end", "create:block/belt/end", Dir::South),
-    ("belt_start_bottom", "create:block/belt/start_bottom", Dir::South),
-    ("belt_middle_bottom", "create:block/belt/middle_bottom", Dir::South),
-    ("belt_end_bottom", "create:block/belt/end_bottom", Dir::South),
+    (
+        "belt_start_bottom",
+        "create:block/belt/start_bottom",
+        Dir::South,
+    ),
+    (
+        "belt_middle_bottom",
+        "create:block/belt/middle_bottom",
+        Dir::South,
+    ),
+    (
+        "belt_end_bottom",
+        "create:block/belt/end_bottom",
+        Dir::South,
+    ),
     ("belt_pulley", "create:block/belt_pulley", Dir::Up),
-    ("water_wheel", "create:block/water_wheel/wheel_spruce", Dir::Up),
+    (
+        "water_wheel",
+        "create:block/water_wheel/wheel_spruce",
+        Dir::Up,
+    ),
 ];
 
 /// The large water wheel's models, drawn as `partialFacingVertical` towards its axis' positive end.
 const LARGE_WHEELS: [(&str, &str); 2] = [
-    ("large_water_wheel", "create:block/large_water_wheel/block_spruce"),
+    (
+        "large_water_wheel",
+        "create:block/large_water_wheel/block_spruce",
+    ),
     (
         "large_water_wheel_extension",
         "create:block/large_water_wheel/block_extension_spruce",
@@ -219,7 +286,9 @@ pub fn draw(
             // `WaterWheelRenderer`: the wheel model (the small one's block model is its static
             // frame), turned to face the facing or the axis' positive end.
             let (part, towards) = if prop("facing").is_some() {
-                let facing = prop("facing").and_then(|f| Dir::parse(&f)).unwrap_or(Dir::Up);
+                let facing = prop("facing")
+                    .and_then(|f| Dir::parse(&f))
+                    .unwrap_or(Dir::Up);
                 ("water_wheel", facing)
             } else {
                 let part = if prop("extension").as_deref() == Some("true") {
@@ -473,12 +542,20 @@ pub fn draw_burner(
 ) {
     use crate::processing::burner::HeatLevel as H;
     let states = host.block_states();
-    let prop = |key: &str| state.property(&states, key).ok().flatten().map(str::to_owned);
+    let prop = |key: &str| {
+        state
+            .property(&states, key)
+            .ok()
+            .flatten()
+            .map(str::to_owned)
+    };
     let heat = prop("blaze").map(|b| H::parse(&b)).unwrap_or(H::None);
     if heat == H::None {
         return;
     }
-    let facing = prop("facing").and_then(|f| Dir::parse(&f)).unwrap_or(Dir::South);
+    let facing = prop("facing")
+        .and_then(|f| Dir::parse(&f))
+        .unwrap_or(Dir::South);
     // `isValidBlockAbove`: a basin over a burning burner (`headAnimation` chases 1 there).
     let above = host
         .level(host.dimension())
@@ -632,7 +709,8 @@ pub fn draw_depot(
         draw.push();
         if i == 0 {
             // `TransportedItemStack.angle`: Create picks it at random when the stack arrives.
-            let angle = (crate::processing::items::item_id(host, stack).len() as f32 * 47.0) % 360.0;
+            let angle =
+                (crate::processing::items::item_id(host, stack).len() as f32 * 47.0) % 360.0;
             lying_item(draw, stack, block_item, angle, &mut JavaRandom::new(0), 0);
         } else {
             let n = (i - 1) as f32;

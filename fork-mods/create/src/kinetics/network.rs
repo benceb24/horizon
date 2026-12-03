@@ -530,13 +530,13 @@ mod tests {
                 node("creative_motor", &[("facing", "east")], 16.0),
             ),
             ([1, 0, 0], node("shaft", &[("axis", "x")], 0.0)),
-            (
-                [2, 0, 0],
-                node("hand_crank", &[("facing", "east")], 32.0),
-            ),
+            ([2, 0, 0], node("hand_crank", &[("facing", "east")], 32.0)),
         ]);
         let sol = solve(&nodes, &BTreeSet::from([[2, 0, 0]]));
-        assert!(sol.breaks.is_empty(), "the faster crank overpowers: {sol:?}");
+        assert!(
+            sol.breaks.is_empty(),
+            "the faster crank overpowers: {sol:?}"
+        );
         let nodes = line(vec![
             (
                 [0, 0, 0],

@@ -106,7 +106,10 @@ pub fn tick(
         // items lying in the world are looked for every 10 ticks (`ENTITY_SCAN`).
         let scan = get_i32(nbt, SCAN);
         let world_scan = scan <= 0;
-        nbt.insert(SCAN.into(), Tag::Int(if world_scan { 10 } else { scan - 1 }));
+        nbt.insert(
+            SCAN.into(),
+            Tag::Int(if world_scan { 10 } else { scan - 1 }),
+        );
         let mode = if is_block(&*host, level, below(pos, 2), "create:depot") {
             depot_work(&*host, book, level, below(pos, 2)).then_some(Mode::Belt)
         } else if is_block(&*host, level, below(pos, 2), "create:belt") {

@@ -94,7 +94,10 @@ impl BlockPart for CreateBlock {
                 [event.pos.x, event.pos.y, event.pos.z],
             );
         }
-        if matches!(self.path, "large_water_wheel" | "water_wheel_structure" | "belt") {
+        if matches!(
+            self.path,
+            "large_water_wheel" | "water_wheel_structure" | "belt"
+        ) {
             self.wheels.wheel_changed(
                 event.dimension.key().id(),
                 [event.pos.x, event.pos.y, event.pos.z],

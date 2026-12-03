@@ -243,10 +243,8 @@ pub fn tick(
                     block[2] as f64 + 0.5 + n[2] as f64 * 0.5,
                 ];
                 let _ = entity.teleport_to(host, edge_at, None);
-                let _ = entity.set_velocity(
-                    host,
-                    [n[0] as f64 * out, 1.0 / 8.0, n[2] as f64 * out],
-                );
+                let _ =
+                    entity.set_velocity(host, [n[0] as f64 * out, 1.0 / 8.0, n[2] as f64 * out]);
             }
             continue;
         }

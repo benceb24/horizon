@@ -133,20 +133,33 @@ fn furnace_burn_time(id: &str, tags: &dyn TagCheck) -> Option<i32> {
         "minecraft:dried_kelp_block" => Some(4001),
         "minecraft:bamboo_mosaic" | "minecraft:bamboo_mosaic_stairs" => Some(300),
         "minecraft:bamboo_mosaic_slab" => Some(150),
-        "minecraft:crafting_table" | "minecraft:cartography_table" | "minecraft:fletching_table"
-        | "minecraft:smithing_table" | "minecraft:loom" | "minecraft:bookshelf"
-        | "minecraft:chiseled_bookshelf" | "minecraft:lectern" | "minecraft:composter"
-        | "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel"
-        | "minecraft:daylight_detector" | "minecraft:jukebox" | "minecraft:note_block"
-        | "minecraft:ladder" | "minecraft:bow" | "minecraft:fishing_rod" => Some(300),
+        "minecraft:crafting_table"
+        | "minecraft:cartography_table"
+        | "minecraft:fletching_table"
+        | "minecraft:smithing_table"
+        | "minecraft:loom"
+        | "minecraft:bookshelf"
+        | "minecraft:chiseled_bookshelf"
+        | "minecraft:lectern"
+        | "minecraft:composter"
+        | "minecraft:chest"
+        | "minecraft:trapped_chest"
+        | "minecraft:barrel"
+        | "minecraft:daylight_detector"
+        | "minecraft:jukebox"
+        | "minecraft:note_block"
+        | "minecraft:ladder"
+        | "minecraft:bow"
+        | "minecraft:fishing_rod" => Some(300),
         "minecraft:crossbow" => Some(300),
         "minecraft:stick" | "minecraft:bowl" | "minecraft:dead_bush" => Some(100),
         "minecraft:bamboo" | "minecraft:scaffolding" => Some(50),
-        "minecraft:wooden_sword" | "minecraft:wooden_shovel" | "minecraft:wooden_pickaxe"
-        | "minecraft:wooden_axe" | "minecraft:wooden_hoe" => Some(200),
-        "minecraft:azalea" | "minecraft:flowering_azalea" | "minecraft:mangrove_roots" => {
-            Some(100)
-        }
+        "minecraft:wooden_sword"
+        | "minecraft:wooden_shovel"
+        | "minecraft:wooden_pickaxe"
+        | "minecraft:wooden_axe"
+        | "minecraft:wooden_hoe" => Some(200),
+        "minecraft:azalea" | "minecraft:flowering_azalea" | "minecraft:mangrove_roots" => Some(100),
         _ => None,
     };
     if by_id.is_some() {
@@ -279,7 +292,10 @@ mod tests {
             Some((Fuel::Normal, 2000))
         );
         assert_eq!(take_fuel((Fuel::Special, 100), (Fuel::Normal, 1600)), None);
-        assert_eq!(take_fuel((Fuel::Special, 3000), (Fuel::Special, 3200)), None);
+        assert_eq!(
+            take_fuel((Fuel::Special, 3000), (Fuel::Special, 3200)),
+            None
+        );
         assert_eq!(
             take_fuel((Fuel::None, 0), (Fuel::Special, 3200)),
             Some((Fuel::Special, 3200))

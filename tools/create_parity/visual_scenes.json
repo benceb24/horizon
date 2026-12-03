@@ -27,7 +27,7 @@
     "setblock @(14,0,-4) create:blaze_burner[blaze=smouldering]"
    ],
    "horizon": [
-    "setblock @(14,0,-4) create:blaze_burner"
+    "setblock @(14,0,-4) create:blaze_burner[blaze=smouldering]"
    ],
    "cameras": [
     {
@@ -282,7 +282,7 @@
   },
   {
    "name": "blaze_burner",
-   "what": "Blaze burner lit (oracle: blaze=kindled), under a basin.",
+   "what": "Blaze burner lit, under a basin.",
    "setup": [
     "setblock @(2,1,0) create:basin"
    ],
@@ -291,8 +291,8 @@
     "setblock @(4,0,0) create:blaze_burner[blaze=seething]{fuelLevel:2,burnTimeRemaining:10000}"
    ],
    "horizon": [
-    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}",
-    "setblock @(4,0,0) create:blaze_burner{BurnTime:10000,Seething:1b}"
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}",
+    "setblock @(4,0,0) create:blaze_burner[blaze=seething]{fuelLevel:2,burnTimeRemaining:10000}"
    ],
    "cameras": [
     {

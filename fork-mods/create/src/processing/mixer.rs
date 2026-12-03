@@ -70,9 +70,10 @@ pub fn tick(
     let mut sync = false;
     let mut changed = false;
     // `updateBasin`: a turning mixer that isn't running starts on a matching recipe.
-    if !get_bool(nbt, RUNNING) && fast_enough {
-        if let Some(time) =
-            basin::matching(host, book, level, basin_pos, "create:mixing", false, 0)
+    if !get_bool(nbt, RUNNING)
+        && fast_enough
+        && let Some(time) = basin::matching(host, book, level, basin_pos, "create:mixing", false, 0)
+    {
         {
             nbt.insert(RUNNING.into(), bool_tag(true));
             nbt.insert(RUNNING_TICKS.into(), Tag::Int(0));
@@ -121,7 +122,7 @@ pub fn tick(
             // port's basin has no side output buffer), keep mixing at the bottom
             // (`continueWithPreviousRecipe`).
             if let Some(time) =
-                    basin::matching(host, book, level, basin_pos, "create:mixing", false, 0)
+                basin::matching(host, book, level, basin_pos, "create:mixing", false, 0)
             {
                 ticks = 20;
                 nbt.insert(RECIPE_TIME.into(), Tag::Int(time as i32));

@@ -37,6 +37,9 @@ pub const MOTOR_SPEED: &str = "MotorSpeed";
 /// Create's name for it (`ScrollValueBehaviour`).
 pub const SCROLL_VALUE: &str = "ScrollValue";
 
+/// A property to set after the tick: position, key, value.
+type LaterProperty = (Pos, &'static str, &'static str);
+
 /// A large wheel or structure block's change: position, old state, new state.
 type WheelChange = (Pos, BlockState, BlockState);
 
@@ -49,7 +52,7 @@ pub struct Kinetics {
     /// Large water wheel and structure blocks that changed: (position, old state, new state).
     wheels: Mutex<BTreeMap<String, Vec<WheelChange>>>,
     /// Block state properties to set after the level's block entities ticked.
-    later: Mutex<BTreeMap<String, Vec<(Pos, &'static str, &'static str)>>>,
+    later: Mutex<BTreeMap<String, Vec<LaterProperty>>>,
     /// Clutches and gearshifts whose redstone input may have changed.
     redstone: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
     /// Descriptions by block state: they depend on the state alone.
@@ -159,7 +162,13 @@ impl Kinetics {
             let powered = level.has_neighbor_signal(&*host, pos);
             let shown = level.block_property(&*host, pos, "powered").as_deref() == Some("true");
             if powered != shown {
-                set_property(host, level, pos, "powered", if powered { "true" } else { "false" });
+                set_property(
+                    host,
+                    level,
+                    pos,
+                    "powered",
+                    if powered { "true" } else { "false" },
+                );
             }
         }
     }
