@@ -33,7 +33,7 @@ VIS = servers.WORK / 'visual'
 DISPLAY = os.environ.get('CREATE_PARITY_DISPLAY', ':77')
 WIDTH, HEIGHT = 960, 540
 JAVA_NAME, HORIZON_NAME = 'Bench', 'Viewer'
-CTL_SOCKET = Path(f'/tmp/create-parity-ctl-{os.getuid()}.sock')  # Unix socket paths are limited to 108 bytes
+CTL_SOCKET = Path(os.environ.get('CREATE_PARITY_CTL_SOCKET', f'/tmp/create-parity-ctl-{os.getuid()}.sock'))  # Unix socket paths are limited to 108 bytes
 
 OPTIONS = {
     'version': '3955', 'renderDistance': '6', 'simulationDistance': '5', 'guiScale': '2', 'fov': '0.0',

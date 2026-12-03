@@ -25,7 +25,8 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import neoforge_oracle  # noqa: E402
 
 ORACLE = {
-    'name': 'oracle', 'container': 'horizon-create-parity-oracle', 'image': 'eclipse-temurin:21-jre',
+    'name': 'oracle', 'container': os.environ.get('CREATE_PARITY_ORACLE_CONTAINER', 'horizon-create-parity-oracle'),
+    'image': 'eclipse-temurin:21-jre',
     'port': int(os.environ.get('CREATE_PARITY_ORACLE_PORT', 25601)),
     'rcon': int(os.environ.get('CREATE_PARITY_ORACLE_RCON', 25611)),
 }
