@@ -35,9 +35,6 @@ pub use generated::DECLARED;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Generic(Placement),
-    /// `DirectionalAxisKineticBlock`: facing away from the player (towards when sneaking), the
-    /// shaft across it lined up with a shaft beside it.
-    DirectionalAxis,
     /// `HorizontalAxisKineticBlock`: the axis of the shafts beside it, else across the look.
     HorizontalAxisKinetic,
     /// `BeltTunnelBlock.getTunnelState`: along the belt below, open towards outputs beside it.
@@ -77,6 +74,11 @@ pub enum Rule {
     BlazeBurner,
     /// `ArmBlock`: on the ceiling when placed against a block's underside.
     Arm,
+    /// `ChainDriveBlock`: a pillar (the look's axis when sneaking) chained to the drives beside it.
+    ChainDrive,
+    /// `DirectionalAxisKineticBlock`: facing away from the player's look, the shaft across it
+    /// lined up with a shaft beside it (`axis_along_first`); a saw also sets `flipped`.
+    DirectionalAxis,
     SteamEngine,
     HosePulley,
     SmartPipe,
@@ -115,13 +117,15 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "mechanical_press" => Rule::HorizontalKinetic,
         "item_vault" => Rule::Vault,
         "mechanical_arm" => Rule::Arm,
+        "encased_chain_drive" | "adjustable_chain_gearshift" => Rule::ChainDrive,
+        "mechanical_saw" | "deployer" | "mechanical_piston" | "sticky_mechanical_piston" => {
+            Rule::DirectionalAxis
+        }
         "steam_engine" => Rule::SteamEngine,
         "hose_pulley" => Rule::HosePulley,
         "smart_fluid_pipe" => Rule::SmartPipe,
         "mechanical_bearing" | "windmill_bearing" | "mechanical_drill" => Rule::Directional,
-        "mechanical_piston" | "sticky_mechanical_piston" | "gantry_carriage" | "deployer" => {
-            Rule::DirectionalAxis
-        }
+        "gantry_carriage" => Rule::DirectionalAxis,
         "rope_pulley" => Rule::HorizontalAxisKinetic,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
@@ -430,28 +434,6 @@ pub fn place(
             };
             set.push(("facing", facing.name()));
         }
-        Rule::DirectionalAxis => {
-            let facing = if sneaking { looking } else { looking.opposite() };
-            let shaft_at = |side: Dir| shaft_towards(level, add(pos, side.normal()), side.opposite());
-            let along = if facing.axis() != Axis::Y {
-                if shaft_at(Dir::Up) || shaft_at(Dir::Down) {
-                    facing.axis() == Axis::X
-                } else {
-                    facing.axis() == Axis::Z
-                }
-            } else {
-                let sides: Vec<Dir> = [Dir::North, Dir::East, Dir::South, Dir::West]
-                    .into_iter()
-                    .filter(|s| shaft_at(*s))
-                    .collect();
-                match preferred_of(&sides) {
-                    Some(side) => side.axis() == Axis::X,
-                    None => horizontal_looking(ctx.yaw).axis() == Axis::X,
-                }
-            };
-            set.push(("facing", facing.name()));
-            set.push(("axis_along_first", if along { "true" } else { "false" }));
-        }
         Rule::HorizontalAxisKinetic => {
             let axis = match preferred_of(&shaft_sides(level, pos, true)) {
                 Some(side) => side.axis(),
@@ -467,6 +449,67 @@ pub fn place(
                 None => horizontal_looking(ctx.yaw).opposite(),
             };
             set.push(("facing", facing.name()));
+        }
+        Rule::DirectionalAxis => {
+            let facing = if sneaking { looking } else { looking.opposite() };
+            // `prefersConnectionTo(side, true)`: a block beside with a shaft towards this one.
+            let shaft_on = |side: Dir| shaft_towards(level, add(pos, side.normal()), side.opposite());
+            let along_first = match facing.axis() {
+                Axis::Y => {
+                    let mut preferred: Option<Dir> = None;
+                    let mut ambiguous = false;
+                    for side in [Dir::North, Dir::South, Dir::West, Dir::East] {
+                        if !shaft_on(side) {
+                            continue;
+                        }
+                        if preferred.is_some_and(|p| p.axis() != side.axis()) {
+                            ambiguous = true;
+                            break;
+                        }
+                        preferred = Some(side);
+                    }
+                    match preferred {
+                        Some(p) if !ambiguous => p.axis() == Axis::X,
+                        _ => horizontal_looking(ctx.yaw).axis() == Axis::X,
+                    }
+                }
+                face_axis => {
+                    if shaft_on(Dir::Up) || shaft_on(Dir::Down) {
+                        face_axis == Axis::X
+                    } else {
+                        face_axis == Axis::Z
+                    }
+                }
+            };
+            set.push(("facing", facing.name()));
+            set.push(("axis_along_first", if along_first { "true" } else { "false" }));
+            // `SawBlock.getStateForPlacement`.
+            let flipped = facing.axis() == Axis::Y && horizontal_looking(ctx.yaw).positive();
+            set.push(("flipped", if flipped { "true" } else { "false" }));
+        }
+        Rule::ChainDrive => {
+            use crate::kinetics::chain_drive::{ChainState, Part};
+            let axis = match preferred_axis(level, pos) {
+                Some(a) if !sneaking => a,
+                _ => looking.axis(),
+            };
+            let mut chain = ChainState {
+                axis,
+                along_first: true,
+                part: Part::None,
+            };
+            for side in Dir::ALL {
+                let neighbour = desc_at(level, add(pos, side.normal()))
+                    .and_then(|d| d.chain)
+                    .map(|c| c.state);
+                chain = chain.update_shape(side, neighbour);
+            }
+            set.push(("axis", axis.name()));
+            set.push(("part", chain.part.name()));
+            set.push((
+                "axis_along_first",
+                if chain.along_first { "true" } else { "false" },
+            ));
         }
         Rule::Generic(Placement::Facing6) => set.push(("facing", looking.opposite().name())),
         Rule::Generic(Placement::Facing4) => {
@@ -567,7 +610,9 @@ fn with_properties(
         .collect();
     for (k, v) in set {
         // A property the block doesn't have: nothing to set.
-        let pair = pairs.iter_mut().find(|(pk, _)| pk == k)?;
+        let Some(pair) = pairs.iter_mut().find(|(pk, _)| pk == k) else {
+            continue;
+        };
         pair.1 = (*v).to_owned();
     }
     let text = format!(

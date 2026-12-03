@@ -309,6 +309,19 @@ impl Spin {
     }
 }
 
+/// Whether `v` came from `terrain_model::draw_model` (a baked block model drawn by a block
+/// entity), whose normal is packed as floats.
+fn is_terrain_model(v: &Vertex) -> bool {
+    use horizon_client::gfx::{
+        TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY,
+        TERRAIN_MODEL_SOLID_OVERLAY,
+    };
+    matches!(
+        v.layer & 0xffff,
+        TERRAIN_MODEL_SOLID_OVERLAY | TERRAIN_MODEL_CUTOUT_OVERLAY | TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY
+    )
+}
+
 /// `vertices`, drawn relative to the block, moved to the camera by `origin`
 /// and each part of `spins` (starts relative to `vertices`) turned as it is
 /// at animation time `time`, onto `out`.
@@ -329,7 +342,14 @@ pub(super) fn place_turning(
         let mut v = *v;
         if let Some(m) = turn {
             v.pos = m.transform_point3(Vec3::from_array(v.pos)).to_array();
-            if v.normal[3] != 0 {
+            if is_terrain_model(&v) {
+                // `terrain_model::draw_model` keeps its normal as floats: z in the normal's
+                // bytes, x and y in `glint_uv`.
+                let z = f32::from_ne_bytes(v.normal.map(|b| b as u8));
+                let n = m.transform_vector3(Vec3::new(v.glint_uv[0], v.glint_uv[1], z));
+                v.normal = n.z.to_ne_bytes().map(|b| b as i8);
+                v.glint_uv = [n.x, n.y];
+            } else if v.normal[3] != 0 {
                 let n = Vec3::new(
                     f32::from(v.normal[0]),
                     f32::from(v.normal[1]),

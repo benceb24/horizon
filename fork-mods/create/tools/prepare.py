@@ -191,7 +191,10 @@ ANIMATED = {"shaft", "cogwheel", "large_cogwheel", "powered_shaft", "crushing_wh
 NO_OCCLUSION = {"gearbox", "clutch", "gearshift", "crushing_wheel", "mechanical_press", "mechanical_mixer",
                 "millstone", "water_wheel", "encased_fan", "andesite_encased_shaft", "brass_encased_shaft",
                 "andesite_encased_cogwheel", "brass_encased_cogwheel", "andesite_encased_large_cogwheel",
-                "brass_encased_large_cogwheel"}
+                "brass_encased_large_cogwheel",
+                # Also `noOcclusion` in `AllBlocks`: their models leave the casing open.
+                "encased_chain_drive", "adjustable_chain_gearshift", "sequenced_gearshift", "mechanical_crafter",
+                "rope_pulley", "hose_pulley", "sticker", "flywheel"}
 # `WaterWheelStructuralBlock`: RenderShape.INVISIBLE.
 INVISIBLE = {"water_wheel_structure"}
 
@@ -207,7 +210,7 @@ CUTOUT = {
     "large_water_wheel", "crushing_wheel", "andesite_funnel", "brass_funnel", "andesite_tunnel", "brass_tunnel",
     "weighted_ejector", "mechanical_crafter", "schematicannon", "gantry_carriage", "gantry_shaft",
     "rotation_speed_controller", "stockpile_switch", "content_observer", "nozzle", "mechanical_pump",
-    "fluid_pipe", "smart_fluid_pipe", "fluid_valve", "steam_engine", "steam_whistle", "clutch", "gearshift",
+    "fluid_pipe", "glass_fluid_pipe", "smart_fluid_pipe", "fluid_valve", "steam_engine", "steam_whistle", "clutch", "gearshift",
     "gearbox", "encased_chain_drive", "adjustable_chain_gearshift", "andesite_encased_shaft",
     "brass_encased_shaft", "andesite_encased_cogwheel", "brass_encased_cogwheel",
     "andesite_encased_large_cogwheel", "brass_encased_large_cogwheel", "flywheel", "speedometer",
@@ -271,7 +274,15 @@ PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "a
 DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "shape": "normal"},
                      "smart_chute": {"facing": "down"},
                      # `PulleyBlock`'s `HORIZONTAL_AXIS` ("axis", x or z): x first.
-                     "rope_pulley": {"axis": "x"}, "hose_pulley": {"axis": "x"}}
+                     "rope_pulley": {"axis": "x"}, "hose_pulley": {"axis": "x"},
+                     # `FluidPipeBlock` (a `PipeBlock`) registers no default: every side's first value, true.
+                     "fluid_pipe": {d: "true" for d in ("north", "south", "east", "west", "up", "down")},
+                     # `FluidTankBlock` registers `SHAPE` WINDOW.
+                     "fluid_tank": {"shape": "window"}, "creative_fluid_tank": {"shape": "window"},
+                     # `BeltFunnelBlock` registers `SHAPE` RETRACTED.
+                     "andesite_belt_funnel": {"shape": "retracted"}, "brass_belt_funnel": {"shape": "retracted"},
+                     # `ChainDriveBlock` registers `PART` NONE.
+                     "encased_chain_drive": {"part": "none"}, "adjustable_chain_gearshift": {"part": "none"}}
 
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {
@@ -386,6 +397,56 @@ def requires_tool(name):
     return (name in REQUIRES_TOOL or is_decor_stone(base)
             or ("copper" in name and name.endswith(("_shingles", "_tiles", "_shingle_slab", "_shingle_stairs",
                                                      "_tile_slab", "_tile_stairs"))))
+
+
+# `HORIZONTAL_AXIS` blocks: their `axis` is x or z.
+HORIZONTAL_AXIS = {"item_vault", "andesite_tunnel", "brass_tunnel", "rotation_speed_controller",
+                   "sequenced_gearshift", "metal_girder_encased_shaft", "cardboard_block", "bound_cardboard_block",
+                   "redstone_requester", "small_bogey", "large_bogey"}
+
+
+def vanilla_tag(resources, name, seen=None):
+    """The blocks of a vanilla block tag in the prepared resources, nested tags followed."""
+    seen = seen if seen is not None else set()
+    path = resources / "data" / "minecraft" / "tags" / "block" / f"{name}.json"
+    if name in seen or not path.exists():
+        return set()
+    seen.add(name)
+    out = set()
+    for v in json.loads(path.read_text()).get("values", []):
+        v = v if isinstance(v, str) else v.get("id", "")
+        if v.startswith("#"):
+            out |= vanilla_tag(resources, v[1:].split(":", 1)[-1], seen)
+        else:
+            out.add(v if ":" in v else f"minecraft:{v}")
+    return out
+
+
+def blocks_motion(decl, motion_templates):
+    """`BlockStateBase.blocksMotion` (`isSolid`, `calculateSolid`) for the block's default shape: a
+    full cube when the port declares no shape (then its template decides), else the shape's bounds
+    averaging at least 0.7291666 a side or a full block high. The game's fluid currents
+    (`#minecraft:blocks_fluid_flow`) and heightmaps read it: a Create block outside it lets water
+    beside it flow as if into air (a water wheel's flow then cancels out)."""
+    shapes_ = decl.get("collision_shapes") or decl.get("shapes")
+    if not shapes_:
+        return decl["template"] in motion_templates
+    boxes = shapes_.get("default") or next(iter(shapes_.get("values", {}).values()), [])
+    if not boxes:
+        return False
+    lo = [min(b[i] for b in boxes) for i in range(3)]
+    hi = [max(b[i + 3] for b in boxes) for i in range(3)]
+    size = [h - l for l, h in zip(lo, hi)]
+    return sum(size) / 3 >= 0.7291666666666666 or size[1] >= 1.0
+
+
+def write_tag(data, namespace, name, values):
+    """Add `values` to a block tag file in `data` (kept: `replace` false, earlier values stay)."""
+    path = data / namespace / "tags" / "block" / f"{name}.json"
+    old = json.loads(path.read_text()).get("values", []) if path.exists() else []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"replace": False, "values": old + [v for v in values if v not in old]},
+                               indent=1) + "\n")
 
 
 def block_declaration(name, bs_props, tprops, info):
@@ -802,8 +863,8 @@ def write_wheel_models(assets):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps({
             "parent": parent,
-            "textures": {"log": "block/spruce_log", "planks": "block/spruce_planks",
-                         "particle": "block/spruce_planks"},
+            "textures": {"log": "block/spruce_log", "log_top": "block/spruce_log_top",
+                         "planks": "block/spruce_planks", "particle": "block/spruce_planks"},
         }, indent=1) + "\n")
 
 
@@ -845,6 +906,8 @@ def main():
     out_blocks = data / "create" / "horizon" / "block"
     out_blocks.mkdir(parents=True, exist_ok=True)
     declared_blocks = []
+    motion = []
+    motion_templates = vanilla_tag(args.resources, "blocks_motion")
     for bs in blockstates:
         name = bs.stem
         if name in SKIP_BLOCKS:
@@ -856,14 +919,17 @@ def main():
         bs_props = blockstate_properties(bs)
         for k, values in CODE_PROPERTIES.get(name, {}).items():
             bs_props.setdefault(k, values)
-        if name == "item_vault":
-            # `HORIZONTAL_AXIS`: x or z only.
+        if name in HORIZONTAL_AXIS:
+            # `HORIZONTAL_AXIS`: x or z only (`KNOWN_ENUMS` would add y, which has no model).
             bs_props["axis"] = ["x", "z"]
         decl = block_declaration(name, bs_props, tprops, info)
+        if blocks_motion(decl, motion_templates):
+            motion.append(f"create:{name}")
         (out_blocks / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
         declared_blocks.append(name)
         if name in CUTOUT:
             set_render_type(assets, bs, "cutout_mipped" if name not in TRANSLUCENT else "translucent")
+    write_tag(data, "minecraft", "blocks_motion", motion)
 
     # Items: Create's own (lang `item.create.*`), less those the blocks declare.
     lang = json.loads((assets / "create" / "lang" / "en_us.json").read_text())

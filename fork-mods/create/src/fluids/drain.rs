@@ -22,13 +22,18 @@ pub const POSITION: &str = "BeltPosition";
 pub const SIDE: &str = "InsertedFrom";
 pub const PROCESSING: &str = "ProcessingTicks";
 
+/// `internalTank.allowInsertion()`: set while a player's click empties a container into the
+/// drain (`ItemDrainBlock.tryExchange`); otherwise its tank only drains.
+pub static ALLOW_INSERTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn handler(level: LevelRef, pos: Pos) -> NbtTanks {
+    let insert = ALLOW_INSERTION.load(std::sync::atomic::Ordering::Relaxed);
     NbtTanks {
         level,
         at: pos,
         key: FLUIDS,
         capacities: vec![CAPACITY],
-        access: vec![super::spout::DRAIN_ONLY],
+        access: vec![if insert { super::tanks::BOTH } else { super::spout::DRAIN_ONLY }],
         creative: false,
     }
 }

@@ -2,7 +2,59 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa` (this file's current state). Each slice ends built, checked and committed.
+
+## Player QA round (`t3/create-player-parity-qa`)
+
+The RCON harness can't see what depends on a real client: single player runs a server thread with the
+window as its remote client, and block Parts run on the server only. This round played the port as a
+player (`tools/create_parity/ingame.py`: a single-player game, real clicks and placements through
+`horizon-ctl`) and compared every block against Java Create (`tools/create_parity/gallery.py`).
+
+Reported bugs, their causes and fixes:
+
+| report | cause | fix |
+|---|---|---|
+| depot hands the items straight back | the client predicted PASS for the depot (Parts are server-only), so it sent the click again for the off hand, whose empty hand takes everything off a depot (creative: the stack doubled) | the mod answers clicks on its blocks on the client as Create does (`client_use.rs`, `use_item_on_block`): depot top, basin, millstone, drain, crank, valve handle, windmill bearing, deployer front, arm, burner fuel, casings, belt connector, wrench, buckets on tanks/basins/spouts/drains |
+| small water wheel didn't rotate | not reproduced with bucket water falling past it or flowing under it (both turn it). Two real gaps found: no Create block was in `#minecraft:blocks_motion` (so `#blocks_fluid_flow`): water beside a Create block flowed as if into air; and the flow was rescored only every 60 ticks | prepare.py writes `#blocks_motion` from the shapes (`calculateSolid`); a neighbour change rescores the next tick (`WaterWheelBlock.updateShape`) |
+| chain drive looks broken | chain drives defaulted to `part=end` (an open hollow model), occluded their neighbours (seen through into the terrain), never connected and weren't kinetic | `kinetics/chain_drive.rs`: `updateShape` on placement and neighbour changes, `areBlocksConnected`, the adjustable gearshift's analog modifier; `part=none` and no occlusion |
+| saws look weird | engine: block-entity models without a `render_type` drew solid, so the blade's transparent texels showed as a plate; sideways saws drew a whole shaft through the blade | engine `terrain_model` takes the sprite's pass; a half shaft behind sideways saws; saws place as `DirectionalAxisKineticBlock` (`axis_along_first`, `flipped`) |
+
+Also fixed this round: spinning block-entity models had their normals mangled (engine `place_turning`);
+deployer clicks were measured from the wrong face (the hand side did nothing); casings used on shafts
+and cogwheels encase them; buckets empty into item drains; the wrench turns belt funnels; smart chutes
+follow redstone; pump cog, blaze head east/west and sideways belts turned the wrong way; tunnels and
+other `HORIZONTAL_AXIS` blocks defaulted to a missing `axis=y` model (invisible); belt funnels defaulted
+to `extended`; fluid tanks to no window; glass pipes had no cut-out layer; the large wheel's log ends were
+oak; deployer reach, bearing angle/sails and piston offset/length now reach clients.
+
+**Player checks** (`python3 tools/create_parity/ingame.py`, all passing): a right-click puts 16 ingots on a
+depot and a press over it (motor placed by the player) makes sheets; three chain drives placed in a row
+chain up and a motor on the first turns the last; a water wheel placed by the player turns from a bucket of
+water falling past it; a saw placed on the floor faces up with its shaft along the look and a motor on its
+shaft drives it; a casing on a shaft encases it; a hand crank placed on it and held turns the cogwheel
+behind; a water bucket fills a tank without pouring water in front, and empties into an item drain.
+
+**Interaction checklist** (in game, by real clicks): verified: depot (place, take back, press), press,
+hand crank (held), chain drives, encasing, wrench-free shaft/motor placement against blocks, water wheel
+with bucket water (falling and channel), fluid tank and item drain with buckets, saw placement; earlier
+rounds: wrench turn/pickup, value boxes, filter screens, windmill bearing, super glue, funnels with chests.
+Not verified in game this round: basin by hand, mixer, millstone by hand, deployer item swap (code fixed
+from Create's source), belts with the connector, fans with real water/lava/fire, spout, pumps and pipes
+placed by players, goggles, valve handles, large water wheel, steam engines (from the steam branch).
+
+**Visual parity** (198 non-decorative blocks, default state, Java Create 6.0.10 left / Horizon right;
+`gallery.py`): match after this round: chain drives, gearbox/clutch/gearshift, encased shafts and cogs,
+saws (all facings), depot, basin, press, mixer, millstone, fan, burner, chute, funnels, belt funnels,
+tunnels, vault, tanks, pump, drain, crushing wheel, water wheels, arm, crafter, piston, steam engine,
+turntable, casings. Still different: Java's Flywheel draws no block-entity shafts in the test client, so
+shafts and cogs are compared against Create's renderer code instead; no connected textures (casings,
+tanks, vaults); missing block-entity parts for gauges' dials, the fluid valve pointer, the rope/hose
+pulley coil, the chain conveyor, the weighted ejector plate, the copper backtank cog, tunnel and funnel
+flaps; a lone fluid pipe placed by command draws two panels (Java straightens it); default states that
+differ (only for `/setblock`): piston extension pole, content observer, desk bell, controller rail,
+bearings. Boiler (steam branch): a tank with an engine keeps its windows and shows no gauge until it is
+active, where Java's inactive boiler already has none / shows the gauge.
 
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block

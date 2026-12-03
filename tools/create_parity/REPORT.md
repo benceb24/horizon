@@ -196,13 +196,14 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 | arm_deployer | 10 | 10 | 0 | 0 | 0 | 35/35 |
 | processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
-| actors | 9 | 9 | 0 | 0 | 0 | 181/181 |
-| contraptions | 11 | 11 | 0 | 0 | 0 | 133/133 |
+| contraptions | 9 | 9 | 0 | 0 | 0 | 119/119 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
-| tunnels_filters | 11 | 10 | 1 | 0 | 0 | 28/32 |
+| tunnels_filters | 10 | 10 | 0 | 0 | 0 | 28/28 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
-| dbg | 2 | 0 | 0 | 0 | 2 | 0/0 |
+| hose | 3 | 3 | 0 | 0 | 0 | 9/9 |
+| fluid_controls | 3 | 3 | 0 | 0 | 0 | 6/6 |
+| steam | 1 | 1 | 0 | 0 | 0 | 10/10 |
 
 ### logistics
 
@@ -695,7 +696,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x12, wheat x1 | wheat_flour x8, wheat x1, wheat_seeds x4 | **✗** |
+| 1200 | millstone | wheat_flour x11, wheat x1, wheat_seeds x1 | wheat_flour x9, wheat x1, wheat_seeds x1 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1060,277 +1061,7 @@ Two fluid tanks placed one on the other form one structure 1 wide and 2 high (th
 | 10 | top state | `create:fluid_tank[bottom=false,top=true]` | `create:fluid_tank[bottom=false,top=true]` | ✓ |
 
 
-### actors
-
-#### `bearing_drill`: MATCH (40/40)
-
-A bearing turns a drill (stuck on with slime) through four stones: it stops at each until the drill breaks it. Its motor is taken away at the end so the contraption is put down before the next scene.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 20 | angle +20 | `9.6` | `9.6` | ✓ |
-| 20 | stone [2, 1, 0] +20 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 20 | stone [0, 1, 2] +20 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 20 | stone [0, 1, -2] +20 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 20 | stone [-2, 1, 0] +20 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 60 | angle +60 | `76.8` | `76.8` | ✓ |
-| 60 | stone [2, 1, 0] +60 | `minecraft:air` | `minecraft:air` | ✓ |
-| 60 | stone [0, 1, 2] +60 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 60 | stone [0, 1, -2] +60 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 60 | stone [-2, 1, 0] +60 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 100 | angle +100 | `134.40004` | `134.40004` | ✓ |
-| 100 | stone [2, 1, 0] +100 | `minecraft:air` | `minecraft:air` | ✓ |
-| 100 | stone [0, 1, 2] +100 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 100 | stone [0, 1, -2] +100 | `minecraft:air` | `minecraft:air` | ✓ |
-| 100 | stone [-2, 1, 0] +100 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 140 | angle +140 | `163.20006` | `163.20006` | ✓ |
-| 140 | stone [2, 1, 0] +140 | `minecraft:air` | `minecraft:air` | ✓ |
-| 140 | stone [0, 1, 2] +140 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 140 | stone [0, 1, -2] +140 | `minecraft:air` | `minecraft:air` | ✓ |
-| 140 | stone [-2, 1, 0] +140 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 200 | angle +200 | `268.80008` | `268.80008` | ✓ |
-| 200 | stone [2, 1, 0] +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | stone [0, 1, 2] +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | stone [0, 1, -2] +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | stone [-2, 1, 0] +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 260 | angle +260 | `196.79991` | `196.79991` | ✓ |
-| 260 | stone [2, 1, 0] +260 | `minecraft:air` | `minecraft:air` | ✓ |
-| 260 | stone [0, 1, 2] +260 | `minecraft:air` | `minecraft:air` | ✓ |
-| 260 | stone [0, 1, -2] +260 | `minecraft:air` | `minecraft:air` | ✓ |
-| 260 | stone [-2, 1, 0] +260 | `minecraft:air` | `minecraft:air` | ✓ |
-| 320 | angle +320 | `124.79971` | `124.79971` | ✓ |
-| 320 | stone [2, 1, 0] +320 | `minecraft:air` | `minecraft:air` | ✓ |
-| 320 | stone [0, 1, 2] +320 | `minecraft:air` | `minecraft:air` | ✓ |
-| 320 | stone [0, 1, -2] +320 | `minecraft:air` | `minecraft:air` | ✓ |
-| 320 | stone [-2, 1, 0] +320 | `minecraft:air` | `minecraft:air` | ✓ |
-| 400 | angle +400 | `148.79958` | `148.79958` | ✓ |
-| 400 | stone [2, 1, 0] +400 | `minecraft:air` | `minecraft:air` | ✓ |
-| 400 | stone [0, 1, 2] +400 | `minecraft:air` | `minecraft:air` | ✓ |
-| 400 | stone [0, 1, -2] +400 | `minecraft:air` | `minecraft:air` | ✓ |
-| 400 | stone [-2, 1, 0] +400 | `minecraft:air` | `minecraft:air` | ✓ |
-
-#### `drill_static`: MATCH (5/5)
-
-A drill driven at 16 rpm breaks the stone in front of it and drops cobblestone.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 40 | progress +40 | `4` | `4` | ✓ |
-| 40 | stone +40 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 120 | stone +120 | `minecraft:air` | `minecraft:air` | ✓ |
-| 120 | progress +120 | `0` | `0` | ✓ |
-| 120 | drops +120 | cobblestone x1 | cobblestone x1 | ✓ |
-
-#### `gantry_east_motor`: MATCH (42/42)
-
-A gantry carriage with a plank on a seven-block gantry shaft driven from its start: where it rides and where it stops.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 10 | carriage x=0 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=1 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=2 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=3 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=4 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=5 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=6 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=0 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=1 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=2 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=3 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=4 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=5 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=6 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=0 +80 | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
-| 80 | carriage x=1 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=2 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=3 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=4 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=5 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=6 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=0 +160 | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
-| 160 | carriage x=1 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=2 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=3 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=4 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=5 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=6 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=0 +300 | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
-| 300 | carriage x=1 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=2 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=3 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=4 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=5 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=6 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=0 | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
-| 300 | planks x=1 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=2 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=3 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=4 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=5 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=6 | `minecraft:air` | `minecraft:air` | ✓ |
-
-#### `gantry_west_motor`: MATCH (42/42)
-
-The same gantry driven from its end (the other way round).
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 10 | carriage x=0 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=1 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=2 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=3 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=4 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=5 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 10 | carriage x=6 +10 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=0 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=1 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=2 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=3 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=4 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=5 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 40 | carriage x=6 +40 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=0 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=1 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=2 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=3 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=4 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=5 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 80 | carriage x=6 +80 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=0 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=1 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=2 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=3 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=4 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=5 +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | carriage x=6 +160 | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
-| 300 | carriage x=0 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=1 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=2 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=3 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=4 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=5 +300 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | carriage x=6 +300 | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
-| 300 | planks x=0 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=1 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=2 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=3 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=4 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=5 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | planks x=6 | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
-
-#### `piston_drill`: MATCH (26/26)
-
-A piston pushes a drill into stone and cobblestone: the contraption stalls while the drill breaks each block.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 30 | offset +30 | `0.03125` | `0.03125` | ✓ |
-| 30 | stone +30 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 30 | cobble +30 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
-| 60 | offset +60 | `0.03125` | `0.03125` | ✓ |
-| 60 | stone +60 | `minecraft:stone` | `minecraft:stone` | ✓ |
-| 60 | cobble +60 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
-| 90 | offset +90 | `0.5` | `0.53125` | ✓ |
-| 90 | stone +90 | `minecraft:air` | `minecraft:air` | ✓ |
-| 90 | cobble +90 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
-| 120 | offset +120 | `0.875` | `0.875` | ✓ |
-| 120 | stone +120 | `minecraft:air` | `minecraft:air` | ✓ |
-| 120 | cobble +120 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
-| 160 | offset +160 | `0.875` | `0.875` | ✓ |
-| 160 | stone +160 | `minecraft:air` | `minecraft:air` | ✓ |
-| 160 | cobble +160 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
-| 200 | offset +200 | `0.875` | `0.875` | ✓ |
-| 200 | stone +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | cobble +200 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
-| 240 | offset +240 | `2.09375` | `2.125` | ✓ |
-| 240 | stone +240 | `minecraft:air` | `minecraft:air` | ✓ |
-| 240 | cobble +240 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | offset +300 | `3.0` | `3.0` | ✓ |
-| 300 | stone +300 | `other` | `other` | ✓ |
-| 300 | cobble +300 | `other` | `other` | ✓ |
-| 400 | drill +400 | `create:mechanical_drill` | `create:mechanical_drill` | ✓ |
-| 400 | drops +400 | cobblestone x2 | cobblestone x2 | ✓ |
-
-#### `piston_drill_storage`: MATCH (5/5)
-
-The same drill with a chest stuck on with slime: what it breaks goes into the chest.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 400 | drill | `create:mechanical_drill` | `create:mechanical_drill` | ✓ |
-| 400 | chest | cobblestone x2 | cobblestone x2 | ✓ |
-| 400 | loose drops | empty | empty | ✓ |
-| 400 | slime | `minecraft:slime_block` | `minecraft:slime_block` | ✓ |
-| 400 | chest block | `minecraft:chest` | `minecraft:chest` | ✓ |
-
-#### `piston_harvester`: MATCH (7/7)
-
-A harvester pushed over ripe wheat, half-grown wheat and ripe carrots: ripe crops are cut and replanted.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 60 | x=4 +60 | `minecraft:wheat[age=0]` | `minecraft:wheat[age=0]` | ✓ |
-| 60 | x=5 +60 | `minecraft:wheat[age=3]` | `minecraft:wheat[age=3]` | ✓ |
-| 60 | x=6 +60 | `minecraft:carrots[age=7]` | `minecraft:carrots[age=7]` | ✓ |
-| 60 | offset +60 | `1.8125` | `1.84375` | ✓ |
-| 200 | x=4 +200 | `other` | `other` | ✓ |
-| 200 | x=5 +200 | `other` | `other` | ✓ |
-| 200 | x=6 +200 | `create:mechanical_harvester` | `create:mechanical_harvester` | ✓ |
-
-#### `piston_plough`: MATCH (6/6)
-
-A plough pushed over grass: it breaks the plants it meets and tills the ground under it.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 200 | ground x=3 | `minecraft:dirt` | `minecraft:dirt` | ✓ |
-| 200 | ground x=4 | `minecraft:grass_block` | `minecraft:grass_block` | ✓ |
-| 200 | ground x=5 | `minecraft:dirt` | `minecraft:dirt` | ✓ |
-| 200 | ground x=6 | `minecraft:grass_block` | `minecraft:grass_block` | ✓ |
-| 200 | plant x=4 | `other` | `other` | ✓ |
-| 200 | plant x=6 | `create:mechanical_plough` | `create:mechanical_plough` | ✓ |
-
-#### `piston_saw_fells`: MATCH (8/8)
-
-A saw pushed into a small oak: it cuts the trunk and fells the tree.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 30 | log +30 | `minecraft:oak_log` | `minecraft:oak_log` | ✓ |
-| 30 | offset +30 | `0.03125` | `0.03125` | ✓ |
-| 200 | y=0 +200 | `other` | `other` | ✓ |
-| 200 | y=1 +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | y=2 +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | y=3 +200 | `minecraft:air` | `minecraft:air` | ✓ |
-| 200 | saw +200 | `create:mechanical_saw` | `create:mechanical_saw` | ✓ |
-| 200 | offset +200 | `0` | `0` | ✓ |
-
-
 ### contraptions
-
-#### `bearing_place_returned`: MATCH (6/6)
-
-Bearings that lose their motor a quarter turn in: one set to place only where it started keeps its block; one set to always place puts it down.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 30 | returned running | `1` | `1` | ✓ |
-| 30 | returned angle | `96.000015` | `96.000015` | ✓ |
-| 30 | always running | `0` | `0` | ✓ |
-| 30 | returned front | `minecraft:air` | `minecraft:air` | ✓ |
-| 30 | always front | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
-| 38 | put down after cleanup | `0` | `0` | ✓ |
 
 #### `bearing_turns_and_places`: MATCH (11/11)
 
@@ -1422,22 +1153,6 @@ The same piston driven from the south side (the other way round).
 | 130 | torch x=5 | `minecraft:air` | `minecraft:air` | ✓ |
 | 130 | torch x=6 | `minecraft:air` | `minecraft:air` | ✓ |
 | 130 | torch x=7 | `minecraft:air` | `minecraft:air` | ✓ |
-
-#### `piston_never_place`: MATCH (8/8)
-
-The same piston set to never place (movement mode): it keeps the blocks moved when it reaches the end. Its mode is set back and its motor taken away at the end, so no held blocks stay in the air for the next scene (Horizon's structures aren't entities the clear removes).
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 130 | running | `1` | `1` | ✓ |
-| 130 | offset | `3.0` | `3.0` | ✓ |
-| 130 | x=3 | `minecraft:air` | `minecraft:air` | ✓ |
-| 130 | x=4 | `minecraft:air` | `minecraft:air` | ✓ |
-| 130 | x=5 | `minecraft:air` | `minecraft:air` | ✓ |
-| 130 | x=6 | `minecraft:air` | `minecraft:air` | ✓ |
-| 130 | x=7 | `minecraft:air` | `minecraft:air` | ✓ |
-| 130 | torch | `minecraft:air` | `minecraft:air` | ✓ |
 
 #### `piston_stopped_midway`: MATCH (12/12)
 
@@ -1703,18 +1418,6 @@ Brass tunnel in round robin: three stacks sent one after another go to the south
 | 283 | north depot | gold_ingot x3 | gold_ingot x3 | ✓ |
 | 283 | end depot | copper_ingot x4 | copper_ingot x4 | ✓ |
 | 283 | tunnel | empty | empty | ✓ |
-
-#### `brass_tunnel_side_filter`: MISMATCH (0/4)
-
-Brass tunnel whose south side filters gold: the gold goes south, the iron goes north and on.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 263 | south depot | gold_ingot x1 | gold_ingot x3 | **✗** |
-| 263 | north depot | gold_ingot x1 | iron_ingot x2 | **✗** |
-| 263 | end depot | gold_ingot x1 | iron_ingot x2 | **✗** |
-| 263 | tunnel | empty | gold_ingot x1 | **✗** |
 
 #### `brass_tunnel_split`: MATCH (4/4)
 
@@ -2366,16 +2069,93 @@ A water source block beside the wheel (no flow) turns nothing.
 | 80 | wheel | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
 
 
-### dbg
+### hose
 
-#### `dbg_harv`: ERROR (0/0)
+#### `hose_drains_bottomless_water`: MATCH (3/3)
 
-A harvester pushed over ripe wheat, half-grown wheat and ripe carrots: ripe crops are cut and replanted.
+A stopped hose reaches 10,571 connected water sources. With water source conversion disabled it pumps into a tank and leaves sampled sources intact.
 
 
-#### `dbg_plough`: ERROR (0/0)
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 460 | pumped water | water x8000 | water x8000 | ✓ |
+| 460 | water at hose depth | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+| 460 | far upper source | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
 
-A plough pushed over grass: it breaks the plants it meets and tills the ground under it.
+#### `hose_drains_two_sources`: MATCH (3/3)
 
+A rotating hose pulley lowers into a walled two-source pool. A pump drains both sources into a tank on the pulley’s fluid side.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | drained water | water x2000 | water x2000 | ✓ |
+| 200 | source under hose | `minecraft:air` | `minecraft:air` | ✓ |
+| 200 | source beside hose | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `hose_fills_two_cells`: MATCH (3/3)
+
+A lowered hose pulley accepts water from a pump and places two source blocks in a walled basin.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | empty supply | empty | empty | ✓ |
+| 200 | source under hose | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+| 200 | source beside hose | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+
+
+### fluid_controls
+
+#### `pumped_water_meets_lava_source`: MATCH (2/2)
+
+A pump feeds a pipe opening into a lava source. Water hardens the source into obsidian.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | spill product | `minecraft:obsidian` | `minecraft:obsidian` | ✓ |
+| 200 | pipe survives | `create:fluid_pipe` | `create:fluid_pipe` | ✓ |
+
+#### `smart_pipe_filters_bucket_fluid`: MATCH (2/2)
+
+A lava bucket filter stops pumped water. A water bucket filter then lets the same pump fill the destination tank.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | rejected water | empty | empty | ✓ |
+| 220 | accepted water | water x848 | water x848 | ✓ |
+
+#### `water_and_lava_collide_inside_pipe`: MATCH (2/2)
+
+Two pumps push water and lava into opposite ends of one pipe. The pipe drops and cobblestone takes its place.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 48 | collision product | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 48 | broken pipe drop | fluid_pipe x1 | fluid_pipe x1 | ✓ |
+
+
+### steam
+
+#### `steam_boiler_levels_and_stress`: MATCH (10/10)
+
+Two engines on an eight-block boiler share one heat level, reach full speed at two levels, fall back to passive heat, and stop once the pumped water runs out.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | boiler is opaque | `create:fluid_tank[shape=plain]` | `create:fluid_tank[shape=plain]` | ✓ |
+| 100 | kindled heat | `1` | `1` | ✓ |
+| 100 | kindled loaded engine | speed -48 (theor. -48), stress 384/8192 | speed -48 (theor. -48), stress 384/8192 | ✓ |
+| 100 | kindled second engine | speed -48 (theor. -48), stress 0/8192 | speed -48 (theor. -48), stress 0/8192 | ✓ |
+| 120 | superheated boiler | `2` | `2` | ✓ |
+| 120 | superheated loaded engine | speed -64 (theor. -64), stress 512/16384 | speed -64 (theor. -64), stress 512/16384 | ✓ |
+| 140 | passive boiler | `1` | `1` | ✓ |
+| 140 | passive loaded engine | speed -16 (theor. -16), stress 128/1024 | speed -16 (theor. -16), stress 128/1024 | ✓ |
+| 290 | water supply stopped | `0.0` | `0.0` | ✓ |
+| 290 | dry engine | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
 
 <!-- /generated -->

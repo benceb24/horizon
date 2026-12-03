@@ -15,6 +15,7 @@ use mod_api::{
     StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
+pub mod client_use;
 pub mod contraptions;
 pub mod fluids;
 pub mod kinetics;
@@ -223,6 +224,10 @@ impl BlockEntityPart for SteamEngineEntity {
 
 /// Belt start parts removed with what lay on the belt: dropped once the level has ticked.
 /// Stacks held by removed arms and deployers, to drop where they stood.
+/// Water wheels whose neighbours changed: `WaterWheelBlock.updateShape` schedules a tick that
+/// rescores their flow (`determineAndApplyFlowScore`) besides the lazy tick every 60.
+static WHEEL_RESCORE: std::sync::Mutex<Vec<(String, [i32; 3])>> = std::sync::Mutex::new(Vec::new());
+
 static REMOVED_STACKS: std::sync::Mutex<Vec<([i32; 3], Compound)>> =
     std::sync::Mutex::new(Vec::new());
 
@@ -556,6 +561,8 @@ impl BlockPart for CreateBlock {
             self.path,
             "clutch"
                 | "gearshift"
+                | "adjustable_chain_gearshift"
+                | "smart_chute"
                 | "andesite_funnel"
                 | "brass_funnel"
                 | "andesite_belt_funnel"
@@ -625,6 +632,9 @@ impl BlockPart for CreateBlock {
             self.path,
             "clutch"
                 | "gearshift"
+                | "encased_chain_drive"
+                | "adjustable_chain_gearshift"
+                | "smart_chute"
                 | "andesite_funnel"
                 | "brass_funnel"
                 | "andesite_belt_funnel"
@@ -634,6 +644,12 @@ impl BlockPart for CreateBlock {
                 event.dimension.key().id(),
                 [event.pos.x, event.pos.y, event.pos.z],
             );
+        }
+        if matches!(self.path, "water_wheel" | "large_water_wheel") {
+            WHEEL_RESCORE.lock().unwrap().push((
+                event.dimension.key().id().to_owned(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            ));
         }
         // `ArmBlock`/`DeployerBlock.neighborChanged`: `redstoneUpdate` on the next tick.
         if matches!(self.path, "mechanical_arm" | "deployer") {
@@ -713,12 +729,19 @@ impl BlockPart for CreateBlock {
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
-        if matches!(
+        if let Some(result) = encase(host, self.path, event.click) {
+            self.wheels.changed(event.click.dimension.key().id(), event.click.pos);
+            return Some(result);
+        }
+        let drain = self.path == "item_drain";
+        fluids::drain::ALLOW_INSERTION.store(drain, std::sync::atomic::Ordering::Relaxed);
+        let exchanged = if matches!(
             self.path,
             "fluid_tank" | "creative_fluid_tank" | "basin" | "spout" | "item_drain" | "hose_pulley"
         ) && let Some(level) = host.level(event.click.dimension.key().id())
             && let Some(player) = host.player(event.click.player)
-            && mod_api::fluid_util::interact_with_fluid_handler(
+        {
+            mod_api::fluid_util::interact_with_fluid_handler(
                 host,
                 player,
                 event.click.hand,
@@ -728,7 +751,11 @@ impl BlockPart for CreateBlock {
                     .into_iter()
                     .find(|d| fluids::dir_vec(*d) == event.click.hit.face),
             )
-        {
+        } else {
+            false
+        };
+        fluids::drain::ALLOW_INSERTION.store(false, std::sync::atomic::Ordering::Relaxed);
+        if exchanged {
             return Some(InteractionResult::Success);
         }
         if let Some(result) = self.take_held(host, event.click) {
@@ -779,6 +806,55 @@ impl BlockPart for CreateBlock {
         }
         self.crank(host, event.click)
     }
+}
+
+/// `EncasedBlock.handleEncasing` from `ShaftBlock`/`CogWheelBlock.useItemOn`: a casing used on a
+/// shaft or cogwheel (not sneaking) encases it, an encased cogwheel keeping a shaft on the sides
+/// where a neighbour has one towards it (`EncasedCogwheelBlock.handleEncasing`).
+fn encase(
+    host: &mut dyn ServerHost,
+    path: &str,
+    click: &mod_api::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    let casing = match click.stack.map(|s| s.item().id(&*host)).as_deref() {
+        Some("create:andesite_casing") => "andesite",
+        Some("create:brass_casing") => "brass",
+        _ => return None,
+    };
+    let encased = match path {
+        "shaft" => "encased_shaft",
+        "cogwheel" => "encased_cogwheel",
+        "large_cogwheel" => "encased_large_cogwheel",
+        _ => return None,
+    };
+    if wrench::sneaking(&*host, click.player_entity_id) {
+        return None;
+    }
+    let level = host.level(click.dimension.key().id())?;
+    let axis = level.block_property(&*host, click.pos, "axis")?;
+    let mut props = format!("axis={axis}");
+    if path != "shaft" {
+        let a = kinetics::geometry::Axis::parse(&axis)?;
+        for (positive, key) in [(true, "top_shaft"), (false, "bottom_shaft")] {
+            let d = kinetics::geometry::Dir::of(a, positive);
+            let at = kinetics::geometry::add(click.pos, d.normal());
+            let shaft = level
+                .block_state(&*host, at)
+                .and_then(|s| kinetics::world::describe_state(&*host, s))
+                .is_some_and(|desc| desc.has_shaft(d.opposite()));
+            props.push_str(&format!(",{key}={shaft}"));
+        }
+    }
+    let state = host.block_state_id(&format!("create:{casing}_{encased}[{props}]"))?;
+    level
+        .set_block(
+            host,
+            click.pos,
+            state,
+            mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+        )
+        .ok()?;
+    Some(InteractionResult::Success)
 }
 
 impl CreateBlock {
@@ -1185,7 +1261,13 @@ impl BlockEntityPart for KineticEntity {
                 // `lazyTick` every 60 ticks, spread over positions.
                 let time = level.game_time(&*host).unwrap_or(0);
                 let spread = (pos[0] * 31 + pos[1] * 17 + pos[2] * 7).rem_euclid(60) as i64;
-                if (time + spread) % 60 != 0 {
+                let forced = {
+                    let mut pending = WHEEL_RESCORE.lock().unwrap();
+                    let before = pending.len();
+                    pending.retain(|(d, p)| !(*p == pos && d == level.dimension_id()));
+                    pending.len() != before
+                };
+                if !forced && (time + spread) % 60 != 0 {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
                 }
@@ -1265,6 +1347,11 @@ impl BlockEntityPart for KineticEntity {
             logistics::deployer::STATE,
             logistics::deployer::TIMER,
             logistics::deployer::MODE,
+            logistics::deployer::REACH,
+            contraptions::bearing::ANGLE,
+            contraptions::bearing::SAILS,
+            contraptions::piston::OFFSET,
+            contraptions::piston::LENGTH,
             logistics::filter::FILTER,
             logistics::filter::AMOUNT,
             logistics::filter::UP_TO,
@@ -1775,11 +1862,18 @@ impl Hooks for Mod {
         logistics::value_settings::right_click(host, event)
     }
 
+    /// Create's client-side answers to clicks on its blocks (`client_use`).
     fn use_item_on_block(
         &self,
         host: HostSide,
         event: &mut mod_api::UseItemOnBlockEvent<'_>,
     ) -> mod_api::Flow {
+        if let HostSide::Client(h) = &host
+            && let Some(answer) = client_use::answer(&**h, event)
+        {
+            *event.cancellation_result = answer;
+            return mod_api::Flow::Cancel;
+        }
         let HostSide::Client(host) = host else {
             return mod_api::Flow::Continue;
         };

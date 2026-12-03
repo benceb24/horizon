@@ -154,11 +154,18 @@ impl Kinetics {
         let redstone = self.redstone.lock().unwrap().remove(level.dimension_id());
         for pos in redstone.into_iter().flatten() {
             let id = level.block(&*host, pos).map(|b| b.id(&*host));
+            if let Some(path) = id.as_deref().and_then(create_path)
+                && super::chain_drive::is_chain_drive(path)
+            {
+                self.chain_drive_changed(host, level, pos, path);
+                continue;
+            }
             if !matches!(
                 id.as_deref(),
                 Some(
                     "create:clutch"
                         | "create:gearshift"
+                        | "create:smart_chute"
                         | "create:andesite_funnel"
                         | "create:brass_funnel"
                         | "create:andesite_belt_funnel"
@@ -180,6 +187,49 @@ impl Kinetics {
                     if powered { "true" } else { "false" },
                 );
             }
+        }
+    }
+
+    /// `ChainDriveBlock.updateShape` over the faces off its axis, after a neighbour changed, and
+    /// an adjustable chain gearshift's `powered` and analog signal (`ChainGearshiftBlock.
+    /// neighborChanged`, `ChainGearshiftBlockEntity.neighbourChanged`).
+    fn chain_drive_changed(&self, host: &mut dyn ServerHost, level: LevelRef, pos: Pos, path: &str) {
+        use super::chain_drive::ChainState;
+        let chain_at = |host: &dyn mod_api::Host, at: Pos| -> Option<ChainState> {
+            let state = level.block_state(host, at)?;
+            describe_state(host, state)?.chain.map(|c| c.state)
+        };
+        let Some(old) = chain_at(&*host, pos) else {
+            return;
+        };
+        let mut new = old;
+        for face in Dir::ALL {
+            new = new.update_shape(face, chain_at(&*host, add(pos, face.normal())));
+        }
+        let mut set: Vec<(&str, String)> = Vec::new();
+        if new != old {
+            set.push(("part", new.part.name().to_owned()));
+            set.push(("axis_along_first", new.along_first.to_string()));
+        }
+        if path == "adjustable_chain_gearshift" {
+            let signal = level.best_neighbor_signal(&*host, pos).unwrap_or(0);
+            let powered = level.has_neighbor_signal(&*host, pos);
+            let shown = level.block_property(&*host, pos, "powered").as_deref() == Some("true");
+            if powered != shown {
+                set.push(("powered", powered.to_string()));
+            }
+            if let Some(entity) = host.block_entity(level, pos) {
+                let data = entity.data(&*host).unwrap_or_default();
+                if get_i32(&data, CHAIN_SIGNAL) != signal {
+                    let mut c = Compound::new();
+                    c.insert(CHAIN_SIGNAL.into(), Tag::Int(signal));
+                    let _ = entity.merge_data(host, c);
+                    self.changed(level.dimension_id(), pos);
+                }
+            }
+        }
+        if !set.is_empty() {
+            set_properties(host, level, pos, &set);
         }
     }
 
@@ -346,6 +396,12 @@ impl Kinetics {
         {
             desc.capacity = get_f32(nbt, crate::fluids::steam::CAPACITY);
         }
+        if let Some(chain) = desc.chain.as_mut()
+            && chain.adjustable
+        {
+            let signal = get_i32(&block_data(host, level, pos).unwrap_or_default(), CHAIN_SIGNAL);
+            chain.modifier = super::chain_drive::gearshift_modifier(signal);
+        }
         let generated = match desc.generator {
             Generator::None => 0.0,
             _ => generated_speed(&desc, nbt.as_ref()?),
@@ -447,6 +503,44 @@ pub fn remove_belt(
             at = add(at, d);
         }
     }
+}
+
+/// An adjustable chain gearshift's redstone strength (`ChainGearshiftBlockEntity.signal`).
+pub const CHAIN_SIGNAL: &str = "Signal";
+
+/// Set several properties of the block at `pos` at once, as `set_property` sets one.
+pub fn set_properties(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, set: &[(&str, String)]) -> bool {
+    let Some(state) = level.block_state(&*host, pos) else {
+        return false;
+    };
+    let Some(full) = host.block_state_string(state) else {
+        return false;
+    };
+    let Some((name, props)) = full.split_once('[') else {
+        return false;
+    };
+    let props: Vec<String> = props
+        .trim_end_matches(']')
+        .split(',')
+        .map(|kv| match kv.split_once('=') {
+            Some((k, _)) => match set.iter().find(|(key, _)| *key == k) {
+                Some((_, v)) => format!("{k}={v}"),
+                None => kv.to_owned(),
+            },
+            None => kv.to_owned(),
+        })
+        .collect();
+    let Some(new) = host.block_state_id(&format!("{name}[{}]", props.join(","))) else {
+        return false;
+    };
+    level
+        .set_block(
+            host,
+            pos,
+            new,
+            mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+        )
+        .is_ok()
 }
 
 /// Set one property of the block at `pos` (`setBlock` with the property changed, updating

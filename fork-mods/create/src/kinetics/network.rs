@@ -144,6 +144,14 @@ pub fn modifier(
         }
         return axis_modifier(from, from_entry, d) / to_mod;
     }
+    // `ChainDriveBlock.areBlocksConnected` between two chain drives, after the shafts.
+    if let (Some(a), Some(b)) = (from.chain, to.chain) {
+        let Some(d) = unit else { return 0.0 };
+        if a.state.connection() != b.state.connection() || !a.state.reaches(d) {
+            return 0.0;
+        }
+        return a.modifier / b.modifier;
+    }
     // Large gear <-> large gear, on perpendicular axes, meshing diagonally.
     if from.is_large_cog() && to.is_large_cog() && from.axis != to.axis {
         let mut ok = true;

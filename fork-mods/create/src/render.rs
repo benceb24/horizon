@@ -44,7 +44,8 @@ const PARTS: [(&str, &str, Dir); 51] = [
     ("saw_v_active", "create:block/mechanical_saw/blade_vertical_active", Dir::South),
     ("saw_v_reversed", "create:block/mechanical_saw/blade_vertical_reversed", Dir::South),
     ("saw_v_inactive", "create:block/mechanical_saw/blade_vertical_inactive", Dir::South),
-    ("pump_cog", "create:block/mechanical_pump/cog", Dir::Up),
+    // `PumpRenderer`: `partialFacing` of a cog whose axis runs south.
+    ("pump_cog", "create:block/mechanical_pump/cog", Dir::South),
     (
         "blaze_inert",
         "create:block/blaze_burner/blaze/inert",
@@ -577,7 +578,9 @@ pub fn draw(
             if slope == Slope::Sideways {
                 draw.rotate_about([0.0, 0.0, 1.0], 90.0, c);
             }
-            if slope == Slope::Vertical {
+            // `BeltRenderer`: `rotateXDegrees(!diagonal && slope != HORIZONTAL ? 90 : 0)`, after the
+            // sideways belt's quarter turn about Z.
+            if matches!(slope, Slope::Vertical | Slope::Sideways) {
                 draw.rotate_about([1.0, 0.0, 0.0], 90.0, c);
             }
             let base = if start {
@@ -860,6 +863,13 @@ pub fn draw(
         Look::None => {
             if state_is(host, state, "create:mechanical_saw") {
                 draw_saw(host, models, state, &prop, axis, speed, phase, draw);
+                // Items move across an upward saw every frame (`SawRenderer.renderItems`).
+                if matches!(
+                    nbt.get(&crate::processing::saw::ITEMS.into()),
+                    Some(mod_api::Tag::List(l)) if !l.is_empty()
+                ) {
+                    return;
+                }
             }
         }
     }
@@ -913,12 +923,12 @@ pub fn draw_burner(
         wave(std::f32::consts::FRAC_PI_2),
     );
     let head_y = offset - animation * 0.75;
-    // `headAngle`: `horizontalAngle(facing) + 180`.
+    // `headAngle`: `AngleHelper.horizontalAngle(facing) + 180` (east 90, west -90).
     let angle = match facing {
         Dir::South => 0.0,
-        Dir::West => 90.0,
+        Dir::West => 270.0,
         Dir::North => 180.0,
-        _ => 270.0,
+        _ => 90.0,
     } + 180.0;
     let blaze = match heat {
         H::Seething if block_above => "blaze_super_active",
@@ -1345,7 +1355,15 @@ fn draw_saw(
         let _ = draw.terrain_model(m, TerrainModelOptions::default());
         draw.pop();
     }
-    if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name())) {
+    // `SawRenderer.getRotatedModel`: a sideways saw's half shaft behind it, an upward one's
+    // whole shaft across it.
+    if horizontal {
+        if let Some(model) = models.get("shaft_half", facing.opposite()) {
+            draw.spin(axis.unit(), [0.5, 0.5, 0.5], degrees_per_tick(speed), phase);
+            let _ = draw.terrain_model(model, TerrainModelOptions::default());
+            draw.still();
+        }
+    } else if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name())) {
         draw.spin(axis.unit(), [0.5, 0.5, 0.5], degrees_per_tick(speed), phase);
         draw.block(shaft.block(), &[("axis", axis.name())]);
         draw.still();
