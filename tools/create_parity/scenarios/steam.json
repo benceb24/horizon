@@ -1,0 +1,43 @@
+{
+  "feature": "steam",
+  "scenarios": [
+    {
+      "name": "steam_boiler_levels_and_stress",
+      "what": "Two engines on an eight-block boiler share one heat level, reach full speed at two levels, fall back to passive heat, and stop once the pumped water runs out.",
+      "setup": [
+        "fill @(-4,0,0) @(-1,0,2) minecraft:stone",
+        "fill @(-3,1,0) @(-3,1,2) minecraft:water",
+        "fill @(0,1,0) @(1,2,1) create:fluid_tank",
+        "setblock @(0,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}",
+        "setblock @(-2,1,1) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "setblock @(-1,1,1) create:mechanical_pump[facing=east]",
+        "setblock @(-2,2,1) create:creative_motor[facing=east]{ScrollValue:64}",
+        "setblock @(-1,2,1) create:cogwheel[axis=x]",
+        "setblock @(2,1,0) create:steam_engine[face=wall,facing=east]",
+        "setblock @(2,2,0) create:steam_engine[face=wall,facing=east]",
+        "setblock @(4,1,0) create:powered_shaft[axis=z]",
+        "setblock @(4,2,0) create:powered_shaft[axis=z]",
+        "setblock @(4,1,1) create:mechanical_press[facing=north]"
+      ],
+      "steps": [
+        {"tick": 100},
+        {"probe": "boiler is opaque", "block": [0,1,0], "is": ["create:fluid_tank[shape=plain]", "create:fluid_tank"]},
+        {"probe": "kindled heat", "nbt": [0,1,0], "key": "Boiler.ActiveHeat"},
+        {"probe": "kindled loaded engine", "kinetic": [4,1,1]},
+        {"probe": "kindled second engine", "kinetic": [4,2,0]},
+        {"cmd": "setblock @(0,0,0) create:blaze_burner[blaze=seething]{fuelLevel:2,burnTimeRemaining:10000}"},
+        {"tick": 20},
+        {"probe": "superheated boiler", "nbt": [0,1,0], "key": "Boiler.ActiveHeat"},
+        {"probe": "superheated loaded engine", "kinetic": [4,1,1]},
+        {"cmd": "setblock @(0,0,0) minecraft:magma_block"},
+        {"tick": 20},
+        {"probe": "passive boiler", "nbt": [0,1,0], "key": "Boiler.PassiveHeat"},
+        {"probe": "passive loaded engine", "kinetic": [4,1,1]},
+        {"cmd": "setblock @(-1,1,1) minecraft:air"},
+        {"tick": 150},
+        {"probe": "water supply stopped", "nbt": [0,1,0], "key": "Boiler.Supply"},
+        {"probe": "dry engine", "kinetic": [4,1,1]}
+      ]
+    }
+  ]
+}

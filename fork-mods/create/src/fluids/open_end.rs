@@ -16,7 +16,7 @@ pub fn has_world_form(host: &dyn Host, stack: &FluidStack) -> bool {
     })
 }
 
-fn set(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &str) -> bool {
+pub(super) fn set(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &str) -> bool {
     let Some(s) = host.block_state_id(state) else {
         return false;
     };
@@ -50,7 +50,7 @@ fn endless(host: &dyn Host, level: LevelRef, pos: Pos, id: &str) -> bool {
         && (source(below) || super::pipes::solid_face(host, level, below, mod_api::Direction::Up))
 }
 
-fn fluid_id_of(host: &dyn Host, f: &mod_api::FluidState) -> Option<String> {
+pub(super) fn fluid_id_of(host: &dyn Host, f: &mod_api::FluidState) -> Option<String> {
     Some(still_id(&mod_api::backend_of(host)?.fluid_key_id(f.fluid)))
 }
 
@@ -139,8 +139,20 @@ pub fn provide_to_space(
     if let Some(here) = level.fluid_state(&*host, pos)
         && !here.is_empty()
     {
-        // A different fluid there would react (`handlePipeSpillCollision`, not ported).
-        if fluid_id_of(&*host, &here).as_deref() != Some(fid.as_str()) {
+        let outside = fluid_id_of(&*host, &here);
+        if outside.as_deref() != Some(fid.as_str()) {
+            // Create reacts even on the acceptance probe. It does not drain the source tank
+            // for the reaction, and the resulting solid blocks the next insertion probe.
+            let product = match (fid.as_str(), outside.as_deref(), here.source) {
+                ("minecraft:water", Some("minecraft:lava"), true) => Some("minecraft:obsidian"),
+                ("minecraft:lava", Some("minecraft:water"), true) => Some("minecraft:stone"),
+                ("minecraft:water", Some("minecraft:lava"), false)
+                | ("minecraft:lava", Some("minecraft:water"), false) => Some("minecraft:cobblestone"),
+                _ => None,
+            };
+            if let Some(product) = product {
+                set(host, level, pos, product);
+            }
             return false;
         }
         if here.source {

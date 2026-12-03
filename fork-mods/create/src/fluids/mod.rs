@@ -6,11 +6,14 @@
 //! other mods' pipes and the game's buckets reach them, and Create's pipes reach other mods'
 //! tanks and the game's cauldrons through it ([`handler`]).
 
+pub mod boiler;
 pub mod drain;
 pub mod handler;
+pub mod hose;
 pub mod open_end;
 pub mod pipes;
 pub mod spout;
+pub mod steam;
 pub mod tank;
 pub mod tanks;
 pub mod transport;

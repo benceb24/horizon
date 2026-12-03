@@ -21,7 +21,7 @@ pub struct Transport {
     pub pipe: bool,
     /// A valve: `canPullFluidFrom` only while open.
     pub valve: Option<bool>,
-    /// A smart pipe (its filter is not ported: it lets every fluid through).
+    /// A smart pipe can reject incoming fluids by its filter.
     pub smart: bool,
 }
 

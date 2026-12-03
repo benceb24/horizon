@@ -108,10 +108,22 @@ impl BlockEntityPart for PipeEntity {
             *event.reply = mod_api::BlockEntityTickReply::Unchanged;
         }
     }
+
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        Some(copy_keys(&event.entity.nbt, &[logistics::filter::FILTER]))
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render_logistics::draw_filters(host, event);
+        event.draw.keep();
+    }
 }
 
 /// A fluid tank's (or creative tank's) block entity.
-struct TankEntity;
+struct TankEntity {
+    kinetics: Arc<Kinetics>,
+    models: Arc<render::Models>,
+}
 
 #[mod_api::horizon_part]
 impl BlockPart for TankEntity {}
@@ -126,7 +138,12 @@ impl BlockEntityPart for TankEntity {
         let Some(level) = host.level(host.dimension()) else {
             return;
         };
-        if !fluids::tank::tick(host, level, event.pos, &mut event.entity.nbt) {
+        let changed = fluids::tank::tick(host, level, event.pos, &mut event.entity.nbt);
+        let boiler = fluids::boiler::tick(host, level, event.pos, &mut event.entity.nbt);
+        if boiler == Some(true) {
+            self.kinetics.sync(level.dimension_id(), event.pos);
+        }
+        if !changed && boiler.is_none() {
             *event.reply = mod_api::BlockEntityTickReply::Unchanged;
         }
     }
@@ -165,6 +182,7 @@ impl BlockEntityPart for TankEntity {
             fluids::tank::HEIGHT,
             fluids::tank::FLUIDS,
             fluids::tank::WINDOW,
+            fluids::boiler::BOILER,
         ] {
             if let Some(v) = event.entity.nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -174,7 +192,32 @@ impl BlockEntityPart for TankEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        render::draw_tank(host, event.pos, &event.entity.nbt, &mut *event.draw);
+        render::draw_tank(host, &self.models, event.pos, &event.entity.nbt, &mut *event.draw);
+    }
+}
+
+struct SteamEngineEntity {
+    models: Arc<render::Models>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for SteamEngineEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for SteamEngineEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        if let Some(level) = host.level(host.dimension()) {
+            fluids::steam::engine_tick(host, level, event.pos);
+        }
+        *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_steam_engine(host, &self.models, event.pos, &mut *event.draw);
     }
 }
 
@@ -672,7 +715,7 @@ impl BlockPart for CreateBlock {
         }
         if matches!(
             self.path,
-            "fluid_tank" | "creative_fluid_tank" | "basin" | "spout" | "item_drain"
+            "fluid_tank" | "creative_fluid_tank" | "basin" | "spout" | "item_drain" | "hose_pulley"
         ) && let Some(level) = host.level(event.click.dimension.key().id())
             && let Some(player) = host.player(event.click.player)
             && mod_api::fluid_util::interact_with_fluid_handler(
@@ -843,6 +886,8 @@ impl BlockEntityPart for KineticEntity {
                 | "mechanical_piston"
                 | "sticky_mechanical_piston"
                 | "rope_pulley"
+                | "hose_pulley"
+                | "powered_shaft"
                 | "mechanical_arm"
                 | "deployer"
         ) || path.ends_with("valve_handle")
@@ -1075,7 +1120,22 @@ impl BlockEntityPart for KineticEntity {
             }
             return;
         }
+        if path_of(&*host, state) == Some("hose_pulley") {
+            if fluids::hose::tick(host, level, pos, &mut event.entity.nbt) {
+                self.kinetics.sync(level.dimension_id(), pos);
+            } else {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         match desc.generator {
+            Generator::Steam => {
+                if fluids::steam::shaft_tick(host, level, pos, desc.axis, &mut event.entity.nbt) {
+                    self.kinetics.changed(level.dimension_id(), pos);
+                } else {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+            }
             Generator::Crank { .. } => {
                 let in_use = kw::get_i32(&event.entity.nbt, kw::IN_USE);
                 let cooldown = kw::get_i32(&event.entity.nbt, VALVE_COOLDOWN);
@@ -1190,6 +1250,7 @@ impl BlockEntityPart for KineticEntity {
             processing::saw::REMAINING,
             processing::saw::DURATION,
             processing::saw::APPLIED,
+            fluids::hose::OFFSET,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1489,11 +1550,19 @@ impl Hooks for Mod {
             .block_entity_type("fluid_tank")
             .blocks(&["fluid_tank", "creative_fluid_tank"])
             .build();
-        let attached = registrar.block_entity_part(&tanks, TankEntity);
+        let attached = registrar.block_entity_part(&tanks, TankEntity {
+            kinetics: Arc::clone(&self.kinetics),
+            models: Arc::clone(&self.models),
+        });
         debug_assert!(
             attached.is_ok(),
             "the tank part attaches once: {attached:?}"
         );
+        let engines = registrar.block_entity_type("steam_engine").blocks(&["steam_engine"]).build();
+        let attached = registrar.block_entity_part(&engines, SteamEngineEntity {
+            models: Arc::clone(&self.models),
+        });
+        debug_assert!(attached.is_ok(), "the steam engine part attaches once: {attached:?}");
         let spouts = registrar
             .block_entity_type("spout")
             .blocks(&["spout"])
@@ -1525,11 +1594,17 @@ impl Hooks for Mod {
         for name in ["create:fluid_tank", "create:creative_fluid_tank"] {
             let key = registrar.block_key(name);
             registrar.block_capability(&mod_api::FLUIDS, &key, |host, at, _, _| {
-                let h = fluids::tank::handler(&*host, at.level, at.pos)?;
-                Some(Box::new(h) as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
+                fluids::tank::handler(&*host, at.level, at.pos)
             });
         }
         let spout = registrar.block_key("create:spout");
+        let hose = registrar.block_key("create:hose_pulley");
+        registrar.block_capability(&mod_api::FLUIDS, &hose, |host, at, _, _| {
+            fluids::hose::accepts_side(host, at.level, at.pos, at.side).then(|| {
+                Box::new(fluids::hose::Hose { level: at.level, pos: at.pos })
+                    as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>
+            })
+        });
         registrar.block_capability(&mod_api::FLUIDS, &spout, |_, at, _, _| {
             let h = fluids::spout::handler(at.level, at.pos, at.side)?;
             Some(Box::new(h) as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
@@ -1667,6 +1742,29 @@ impl Hooks for Mod {
             }
         };
         logistics::value_settings::right_click(host, event)
+    }
+
+    fn use_item_on_block(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::UseItemOnBlockEvent<'_>,
+    ) -> mod_api::Flow {
+        let HostSide::Client(host) = host else {
+            return mod_api::Flow::Continue;
+        };
+        let click = event.click;
+        if event.phase == mod_api::UsePhase::Block
+            && let Some(level) = host.level(click.dimension.key().id())
+            && let Some(stack) = click.stack
+            && matches!(stack.item().id(host).as_str(), "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:bucket")
+            && fluids::tank::uses_bucket(host, level, click.pos, &stack.item().id(host))
+        {
+            // The server fills the tank on UseItemOn. Once it does, the client
+            // must not also send UseItem, which empties a creative bucket beside it.
+            *event.cancellation_result = InteractionResult::Success;
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {
