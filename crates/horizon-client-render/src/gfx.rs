@@ -2183,6 +2183,9 @@ pub struct Renderer {
     world_post: world_post::Post,
     /// Frame generation (Horizon setting).
     frame_gen: frame_gen::FrameGen,
+    /// The VSync and present mode settings last applied (`set_present_mode`), applied again
+    /// when frame generation turns on or off: on macOS it presents with VSync.
+    present_request: Option<(bool, crate::graphics::PresentMode)>,
     /// The entities' texture atlas (`entity_group`'s), for frame generation's motion.
     entity_atlas: wgpu::TextureView,
     /// HDR output (Horizon setting): `Some` while the swapchain is HDR.
@@ -5364,6 +5367,7 @@ impl Renderer {
             layout: crate::chunk::ColumnLayout::VANILLA,
             world_post,
             frame_gen: frame_gen::FrameGen::new(),
+            present_request: None,
             entity_atlas: atlas_view.clone(),
             hdr: None,
             hdr_lighting_setting: true,
@@ -5868,6 +5872,11 @@ impl Renderer {
     pub fn set_present_mode(&mut self, vsync: bool, mode: crate::graphics::PresentMode) {
         use crate::graphics::PresentMode as P;
         use crate::window::{PresentMode, chosen_present_mode};
+        self.present_request = Some((vsync, mode));
+        // macOS composites every window at the display's refresh: without VSync a made frame
+        // and its real one presented within one refresh show only the later one, so frame
+        // generation's frames were dropped unevenly (choppy). It presents with VSync there.
+        let vsync = vsync || (cfg!(target_os = "macos") && self.frame_gen.on);
         let supported: Vec<PresentMode> = self
             .present_modes
             .iter()
@@ -7393,14 +7402,31 @@ impl Renderer {
     /// FSR 3.1 upscales in TAA's place while TAA is on (Anti-aliasing's FSR 3.1). Returns
     /// whether it will: where the device can't build it, TAA stays.
     pub fn set_upscaler(&mut self, fsr: bool) -> bool {
-        self.world_post.set_fsr(&self.device, fsr)
+        self.world_post.set_fsr(&self.device, &self.queue, fsr)
+    }
+    /// The F3 screen's upscaler line while FSR 3.1's setting upscales: FSR 3.1 or, on macOS,
+    /// MetalFX, with its sizes.
+    pub fn upscaler_line(&self) -> Option<String> {
+        self.world_post.upscaler_status()
     }
     /// Frame generation on or off (FSR 3.1's frame interpolation).
     pub fn set_frame_generation(&mut self, on: bool) {
         if !on {
             self.frame_gen.stop();
         }
+        let changed = self.frame_gen.on != on;
         self.frame_gen.on = on;
+        if cfg!(target_os = "macos")
+            && changed
+            && let Some((vsync, mode)) = self.present_request
+        {
+            if on && !vsync {
+                log::info!(
+                    "Horizon renderer: frame generation presents with VSync on macOS (the compositor shows one frame per refresh)"
+                );
+            }
+            self.set_present_mode(vsync, mode);
+        }
         // Fifo keeps a frame more for its two presents per real frame (`frame_latency`).
         let latency = output_apply::frame_latency(self.config.present_mode, on);
         if self.config.desired_maximum_frame_latency != latency {
@@ -9122,7 +9148,15 @@ impl Renderer {
         };
         // The section copies staged since the last frame, in a command buffer of their own
         // submitted before the frame's: a frame given up (`abandon_frame`) still submits them.
-        let copies = self.take_section_copies();
+        let mut copies = self.take_section_copies();
+        // MetalFX submits the frame's first half itself (`world_post/metalfx.rs`): the copies
+        // the world draws from go ahead of it now, as they would ahead of the whole frame.
+        if self.world_post.upscaler_splits_frame()
+            && !self.queue.threaded()
+            && let Some(ahead) = copies.take()
+        {
+            self.queue.submit([ahead]);
+        }
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

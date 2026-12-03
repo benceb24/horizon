@@ -13,7 +13,10 @@
 //! reactive mask from the world before translucent things.
 
 mod fsr;
+#[cfg(target_os = "macos")]
+mod metalfx;
 mod pack_fsr;
+mod upscaler;
 
 use super::frame_gen::motion::ObjectMotion;
 use glam::{DMat4, DVec3, Mat4, Vec2};
@@ -33,8 +36,8 @@ struct WorldTarget {
     /// The upscaler's output size, while TAA or FSR runs.
     history_size: Option<[u32; 2]>,
     taa: Option<History>,
-    /// FSR 3.1's resources, in TAA's place while it is the upscaler.
-    fsr: Option<fsr::Targets>,
+    /// FSR 3.1's (or on macOS MetalFX's) resources, in TAA's place while it is the upscaler.
+    fsr: Option<upscaler::EngineTargets>,
     /// The world resolved, at `resolved_size`, made on first use (`resolved`); `Some(None)`
     /// where there was no video memory for it, until the target is made again.
     resolved: Option<Option<wgpu::TextureView>>,
@@ -219,7 +222,7 @@ pub struct Post {
     /// Anti-aliasing's FSR 3.1: FSR upscales in TAA's place (`set_fsr`).
     fsr: bool,
     /// FSR's pipelines, made when it is first chosen; `None` inside where the device can't.
-    fsr_resources: Option<Option<fsr::Fsr>>,
+    fsr_resources: Option<Option<upscaler::Engine>>,
     /// FSR runs this frame (`jitter`), and its state across frames.
     fsr_on: bool,
     fsr_state: FsrState,
@@ -598,9 +601,9 @@ impl Post {
     /// Anti-aliasing's FSR 3.1 on or off: while TAA is on, FSR upscales in its place. Its
     /// pipelines are made the first time; where the device can't build them TAA stays.
     /// Returns whether FSR will run.
-    pub fn set_fsr(&mut self, device: &wgpu::Device, on: bool) -> bool {
+    pub fn set_fsr(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, on: bool) -> bool {
         if on && self.fsr_resources.is_none() {
-            self.fsr_resources = Some(fsr::Fsr::new(device));
+            self.fsr_resources = Some(upscaler::Engine::new(device, queue));
         }
         self.fsr = on;
         self.supports_fsr() && on
@@ -614,6 +617,26 @@ impl Post {
     /// FSR upscales this frame (`jitter` decided it).
     pub fn fsr_active(&self) -> bool {
         self.fsr_on
+    }
+
+    /// Whether the upscaler chosen submits the frame part way through (MetalFX): the section
+    /// copies the frame is submitted behind must then be submitted before it starts.
+    pub fn upscaler_splits_frame(&self) -> bool {
+        self.fsr
+            && (self.fsr_resources.as_ref())
+                .and_then(Option::as_ref)
+                .is_some_and(upscaler::Engine::splits_frame)
+    }
+
+    /// The F3 screen's upscaler line while FSR 3.1's setting upscales: the engine behind it
+    /// (FSR 3.1, or MetalFX on macOS), its sizes and, where known, its GPU time.
+    pub fn upscaler_status(&self) -> Option<String> {
+        if !self.fsr_on {
+            return None;
+        }
+        let engine = self.fsr_resources.as_ref()?.as_ref()?;
+        let target = self.target.as_ref().and_then(|t| t.fsr.as_ref());
+        Some(engine.status(target))
     }
 
     /// The projection's near and far planes and vertical field of view (radians), for FSR's
@@ -643,7 +666,10 @@ impl Post {
     /// (`copy_opaque`), for its reactive mask.
     pub fn wants_opaque(&self) -> bool {
         // Under a `shaders/` pack FSR reads the pack's picture, not the world's.
-        !self.shaders_pack && self.fsr_on && self.target.as_ref().is_some_and(|t| t.fsr.is_some())
+        !self.shaders_pack
+            && self.fsr_on
+            && (self.target.as_ref())
+                .is_some_and(|t| t.fsr.as_ref().is_some_and(|f| f.wants_opaque()))
     }
 
     /// Copies the world's colour (`color`, the target `prepare` returned) as it is before
@@ -766,7 +792,16 @@ impl Post {
             (8.0 * upscale * upscale).ceil() as u32
         };
         let i = self.taa_frame % phases + 1;
-        let offset = Vec2::new(halton(i, 2), halton(i, 3)) - 0.5;
+        // MetalFX's spatial scaler keeps no history: the world stays still for it.
+        let still = self.fsr_on
+            && (self.fsr_resources.as_ref())
+                .and_then(Option::as_ref)
+                .is_some_and(|e| !e.jitters());
+        let offset = if still {
+            Vec2::ZERO
+        } else {
+            Vec2::new(halton(i, 2), halton(i, 3)) - 0.5
+        };
         let jitter = offset * 2.0 / Vec2::new(size[0] as f32, size[1] as f32);
         if !self.taa_on {
             self.taa_previous = None;
@@ -1252,7 +1287,7 @@ impl Post {
         if let Some((res, frame, t)) = self.fsr_frame(motion.as_ref()) {
             // FSR's output, sharpened by its RCAS, in the frame's encoding.
             res.resolve(uploads, encoder, &frame, t, timing.as_deref_mut());
-            return Some(t.output_view.clone());
+            return Some(t.output_view().clone());
         }
         // Made only for a frame TAA resolves.
         let sharpened = (self.taa_frame().is_some() && self.taa_upscale() > 1.0)
@@ -1338,7 +1373,11 @@ impl Post {
     fn fsr_frame<'s>(
         &'s self,
         object_motion: Option<&'s wgpu::TextureView>,
-    ) -> Option<(&'s fsr::Fsr, UpscaleFrame<'s>, &'s fsr::Targets)> {
+    ) -> Option<(
+        &'s upscaler::Engine,
+        UpscaleFrame<'s>,
+        &'s upscaler::EngineTargets,
+    )> {
         let target = self.target.as_ref()?;
         self.fsr_frame_with(&target.color, &target.depth, object_motion)
     }
@@ -1350,7 +1389,11 @@ impl Post {
         color: &'s wgpu::TextureView,
         depth: &'s wgpu::TextureView,
         object_motion: Option<&'s wgpu::TextureView>,
-    ) -> Option<(&'s fsr::Fsr, UpscaleFrame<'s>, &'s fsr::Targets)> {
+    ) -> Option<(
+        &'s upscaler::Engine,
+        UpscaleFrame<'s>,
+        &'s upscaler::EngineTargets,
+    )> {
         if !self.fsr_on {
             return None;
         }
@@ -1365,7 +1408,7 @@ impl Post {
             color,
             depth,
             render_size: target.size,
-            output_size: t.output,
+            output_size: t.output(),
             jitter_clip: [self.taa_this_frame.jitter[0], self.taa_this_frame.jitter[1]],
             jitter_pixels: s.jitter_pixels,
             reproject: self.taa_this_frame.reproject,
