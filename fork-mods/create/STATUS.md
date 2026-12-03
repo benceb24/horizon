@@ -109,8 +109,14 @@ on the existing API.
   potions) and leave on the far side; empty hand takes the item.
 - Basin: two input and two output tanks (a bucket each, no fluid twice); mixing and compacting use and
   make fluids. Buckets fill and empty tanks, basins, spouts and drains.
-- Not yet: hose pulley, valve handles opening valves by rotation, smart pipe filters, fluid reactions
-  where flows meet (water and lava), boilers, rims/drains drawn on pipe ends, fluid particles.
+- Smart pipes read filled buckets and list filters. Water and lava harden at an outlet or break the
+  pipe where their incoming flows meet.
+- Hose pulleys lower a moving intake and transfer world sources through a 1.5-bucket buffer when
+  stopped. They use Create's default 128-block range and bottomless fluid tag.
+- Tanks with attached steam engines become boilers. Tank volume, heater blocks, and sampled water
+  input limit boiler output. The tank shows a gauge and the attached engines drive powered shafts.
+- Not yet: valve control by rotation, other mods' fluid collision reactions, rims and drains on pipe
+  ends, fluid particles, and steam whistles.
 
 - Sideways saws (`processing/tree_saw.rs`): turn about their facing (`SawBlock.getRotationAxis`),
   cut sawable blocks in front (logs, leaves, roots, stalks, cactus, bamboo, cane, kelp, chorus) in
@@ -236,7 +242,6 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 
 - Logistics: diagonal and fan-driven chutes, connected brass tunnels, value box hover tips.
 - Processing: basin side outputs.
-- Power: steam engine.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
   belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.

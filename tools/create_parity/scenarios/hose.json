@@ -1,0 +1,192 @@
+{
+  "feature": "hose",
+  "scenarios": [
+    {
+      "name": "hose_drains_two_sources",
+      "what": "A rotating hose pulley lowers into a walled two-source pool. A pump drains both sources into a tank on the pulley’s fluid side.",
+      "setup": [
+        "fill @(-1,0,0) @(-1,0,1) minecraft:stone",
+        "fill @(1,0,0) @(1,0,1) minecraft:stone",
+        "setblock @(0,0,-1) minecraft:stone",
+        "setblock @(0,0,2) minecraft:stone",
+        "setblock @(0,3,0) create:hose_pulley[facing=north]",
+        "setblock @(1,3,0) create:creative_motor[facing=west]{ScrollValue:-64}",
+        "setblock @(-1,3,0) create:mechanical_pump[facing=west]",
+        "setblock @(-1,4,0) create:cogwheel[axis=x]",
+        "setblock @(-2,4,0) create:creative_motor[facing=east]{ScrollValue:64}",
+        "setblock @(-2,3,0) create:fluid_tank",
+        "fill @(0,0,0) @(0,0,1) minecraft:water"
+      ],
+      "steps": [
+        {
+          "tick": 200
+        },
+        {
+          "probe": "drained water",
+          "fluids": [
+            -2,
+            3,
+            0
+          ]
+        },
+        {
+          "probe": "source under hose",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "source beside hose",
+          "block": [
+            0,
+            0,
+            1
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hose_fills_two_cells",
+      "what": "A lowered hose pulley accepts water from a pump and places two source blocks in a walled basin.",
+      "setup": [
+        "fill @(-1,0,0) @(-1,0,1) minecraft:stone",
+        "fill @(1,0,0) @(1,0,1) minecraft:stone",
+        "setblock @(0,0,-1) minecraft:stone",
+        "setblock @(0,0,2) minecraft:stone",
+        "setblock @(0,3,0) create:hose_pulley[facing=north]",
+        "setblock @(1,3,0) create:creative_motor[facing=west]{ScrollValue:-64}",
+        "setblock @(-1,3,0) create:mechanical_pump[facing=east]",
+        "setblock @(-1,4,0) create:cogwheel[axis=x]",
+        "setblock @(-2,4,0) create:creative_motor[facing=east]{ScrollValue:64}",
+        "setblock @(-2,3,0) create:fluid_tank"
+      ],
+      "oracle": [
+        "data merge block @(-2,3,0) {TankContent:{Fluid:{id:\"minecraft:water\",amount:2000}}}"
+      ],
+      "horizon": [
+        "data merge block @(-2,3,0) {Fluids:[{id:\"minecraft:water\",amount:2000}]}"
+      ],
+      "steps": [
+        {
+          "tick": 200
+        },
+        {
+          "probe": "empty supply",
+          "fluids": [
+            -2,
+            3,
+            0
+          ]
+        },
+        {
+          "probe": "source under hose",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "source beside hose",
+          "block": [
+            0,
+            0,
+            1
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hose_drains_bottomless_water",
+      "what": "A stopped hose reaches 10,571 connected water sources. With water source conversion disabled it pumps into a tank and leaves sampled sources intact.",
+      "setup": [
+        "fill @(-5,0,-16) @(-5,10,16) minecraft:stone",
+        "fill @(27,0,-16) @(27,10,16) minecraft:stone",
+        "fill @(-4,0,-16) @(26,10,-16) minecraft:stone",
+        "fill @(-4,0,16) @(26,10,16) minecraft:stone",
+        "fill @(-4,0,-15) @(26,10,15) minecraft:water",
+        "setblock @(10,12,0) create:hose_pulley[facing=north]",
+        "setblock @(11,12,0) create:creative_motor[facing=west]{ScrollValue:-64}",
+        "setblock @(9,12,0) create:mechanical_pump[facing=west]",
+        "setblock @(9,13,0) create:cogwheel[axis=x]",
+        "setblock @(8,13,0) create:creative_motor[facing=east]{ScrollValue:64}",
+        "setblock @(8,12,0) create:fluid_tank"
+      ],
+      "oracle": [
+        "gamerule waterSourceConversion false"
+      ],
+      "horizon": [
+        "gamerule water_source_conversion false"
+      ],
+      "steps": [
+        {
+          "tick": 460
+        },
+        {
+          "probe": "pumped water",
+          "fluids": [
+            8,
+            12,
+            0
+          ]
+        },
+        {
+          "probe": "water at hose depth",
+          "block": [
+            10,
+            10,
+            0
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:water",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "far upper source",
+          "block": [
+            -4,
+            10,
+            -15
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:water",
+            "minecraft:air"
+          ]
+        },
+        {
+          "cmd_oracle": "gamerule waterSourceConversion true"
+        },
+        {
+          "cmd_horizon": "gamerule water_source_conversion true"
+        },
+        {
+          "cmd": "fill @(-5,0,-16) @(27,10,16) minecraft:air"
+        },
+        {
+          "cmd": "fill @(8,12,0) @(11,13,0) minecraft:air"
+        }
+      ]
+    }
+  ]
+}

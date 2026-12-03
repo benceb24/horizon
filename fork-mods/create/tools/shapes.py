@@ -179,6 +179,37 @@ _funnel["down"] = [[2, 8, 2, 14, 18, 14], [1, 8, 1, 15, 15, 15], [0, 6, 0, 16, 1
 for _m in ["andesite", "brass"]:
     SHAPES[f"{_m}_funnel"] = table("facing", _funnel)
 
+SMART_PIPE_FLOOR = [
+    [4, 4, 0, 12, 12, 16], [3, 3, 3, 13, 13, 13], [5, 13, 3, 11, 14, 11],
+    [5, 14, 4, 11, 15, 10], [5, 15, 5, 11, 16, 9], [5, 16, 6, 11, 17, 8],
+]
+SMART_PIPE_WALL = [
+    [4, 0, 4, 12, 16, 12], [3, 3, 3, 13, 13, 13], [5, 5, 13, 11, 13, 14],
+    [5, 6, 14, 11, 12, 15], [5, 7, 15, 11, 11, 16], [5, 8, 16, 11, 10, 17],
+]
+STEAM_ENGINE_FLOOR = [[1, 0, 1, 15, 3, 15], [3, 0, 3, 13, 15, 13], [1, 5, 4, 15, 13, 12]]
+STEAM_ENGINE_CEILING = [[1, 13, 1, 15, 16, 15], [3, 1, 3, 13, 16, 13], [1, 3, 4, 15, 11, 12]]
+STEAM_ENGINE_WALL = [[1, 1, 0, 15, 15, 3], [3, 3, 0, 13, 13, 15], [1, 4, 5, 15, 12, 13]]
+
+
+def attached(floor, wall, ceiling, by_axis=False):
+    shapes = {}
+    for face, boxes in (("floor", floor), ("wall", wall), ("ceiling", ceiling)):
+        by_facing = horizontal(boxes)
+        if by_axis and face != "wall":
+            axes = horizontal_axis(boxes)
+            by_facing = {d: axes["x" if d in ("east", "west") else "z"] for d in HORIZONTAL}
+        shapes.update({f"{face},{d}": b for d, b in by_facing.items()})
+    result = table("face", shapes)
+    result["properties"].append("facing")
+    return result
+
+
+SHAPES["smart_fluid_pipe"] = attached(
+    SMART_PIPE_FLOOR, SMART_PIPE_WALL, _map(SMART_PIPE_FLOOR, lambda x, y, z: (x, 16 - y, z)),
+)
+SHAPES["steam_engine"] = attached(STEAM_ENGINE_FLOOR, STEAM_ENGINE_WALL, STEAM_ENGINE_CEILING, by_axis=True)
+
 # Per-colour families share one shape.
 COLOURS = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray",
            "cyan", "purple", "blue", "brown", "green", "red", "black"]

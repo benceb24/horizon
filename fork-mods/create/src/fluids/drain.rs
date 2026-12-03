@@ -55,6 +55,11 @@ pub fn emptying(
             .find_map(|(i, n)| items::stack_of(host, &i, n));
         return Some((fluid, out));
     }
+    empty_container(host, item)
+}
+
+pub fn empty_container(host: &dyn Host, item: &ItemStack) -> Option<(FluidStack, Option<ItemStack>)> {
+    let id = items::item_id(host, item);
     match id.as_str() {
         "minecraft:potion" => {
             let contents = item

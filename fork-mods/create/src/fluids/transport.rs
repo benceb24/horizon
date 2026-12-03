@@ -809,7 +809,10 @@ impl World<'_> {
 
     /// `FlowSource.provideFluid`: what the source offers, a millibucket of it, when the pipe
     /// would take it (`canPullFluidFrom`).
-    fn provide_fluid(&mut self, face: Face, can_pull: bool) -> Option<FluidStack> {
+    fn provide_fluid(&mut self, face: Face, can_pull: bool, smart: bool) -> Option<FluidStack> {
+        if !can_pull {
+            return None;
+        }
         let source = self.conn(face)?.source.clone()?;
         let fluid = match source {
             Source::OtherPipe => {
@@ -822,7 +825,14 @@ impl World<'_> {
                 self.ep_drain_any(&ep, 1, true)
             }
         };
-        fluid.filter(|_| can_pull)
+        let fluid = fluid?;
+        if smart
+            && let Some(filter) = crate::logistics::filter::of(self.host, self.level, face.0)
+            && !crate::logistics::filter::test_fluid(self.host, &filter, &fluid)
+        {
+            return None;
+        }
+        Some(fluid)
     }
 
     /// `FluidTransportBehaviour.tick`.
@@ -854,7 +864,6 @@ impl World<'_> {
         }
         let mut available: Option<FluidStack> = None;
         let mut single: Option<Direction> = None;
-        let mut colliding = false;
         for &d in &sides {
             let Some(f) = self.conn((pos, d)).and_then(Conn::provided_fluid) else {
                 continue;
@@ -868,15 +877,21 @@ impl World<'_> {
                     single = None;
                     available = Some(f);
                 }
-                Some(_) => {
-                    colliding = true;
-                    break;
+                Some(a) => {
+                    let a = super::fluid_id(self.host, a);
+                    let b = super::fluid_id(self.host, &f);
+                    let _ = self.level.destroy_block(self.host, pos, true, None, false);
+                    if matches!(
+                        (a.as_deref(), b.as_deref()),
+                        (Some("minecraft:water"), Some("minecraft:lava"))
+                            | (Some("minecraft:lava"), Some("minecraft:water"))
+                    ) {
+                        super::open_end::set(self.host, self.level, pos, "minecraft:cobblestone");
+                    }
+                    self.nodes.remove(&pos);
+                    return;
                 }
             }
-        }
-        if colliding {
-            // `FluidReactions.handlePipeFlowCollision` is not ported: the flows just stop.
-            return;
         }
         let can_pull = t.valve != Some(false);
         for &d in &sides {
@@ -885,7 +900,7 @@ impl World<'_> {
             } else {
                 None
             };
-            self.manage_flows((pos, d), internal, can_pull);
+            self.manage_flows((pos, d), internal, can_pull, t.smart);
         }
         for &d in &sides {
             if let Some(c) = self.conn_mut((pos, d))
@@ -902,7 +917,7 @@ impl World<'_> {
     }
 
     /// `PipeConnection.manageFlows`.
-    fn manage_flows(&mut self, face: Face, internal: Option<FluidStack>, can_pull: bool) {
+    fn manage_flows(&mut self, face: Face, internal: Option<FluidStack>, can_pull: bool, smart: bool) {
         let retained = self.conn_mut(face).and_then(|c| c.network.take());
         if self.conn(face).is_some_and(|c| c.source.is_none()) && !self.determine_source(face) {
             return;
@@ -920,7 +935,7 @@ impl World<'_> {
                     continue;
                 }
                 let fluid = if inbound {
-                    self.provide_fluid(face, can_pull)
+                    self.provide_fluid(face, can_pull, smart)
                 } else {
                     internal.clone()
                 };
@@ -942,7 +957,7 @@ impl World<'_> {
         let has_pressure = c.has_pressure();
         let cmp = c.compare();
         let provided = if flow.inbound {
-            self.provide_fluid(face, can_pull)
+            self.provide_fluid(face, can_pull, smart)
         } else {
             internal.clone()
         };
@@ -956,7 +971,7 @@ impl World<'_> {
         if flow.inbound != (cmp < 0.0) {
             let inbound = !flow.inbound;
             let fluid = if inbound {
-                self.provide_fluid(face, can_pull)
+                self.provide_fluid(face, can_pull, smart)
             } else {
                 internal.clone()
             };

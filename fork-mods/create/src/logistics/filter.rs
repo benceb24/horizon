@@ -7,7 +7,7 @@
 //! Attributes ported: in_tag, added_by, placeable, consumable, enchanted, renamed, damaged,
 //! badly_damaged, not_stackable, has_name. The rest test false.
 
-use mod_api::{Compound, Host, ItemStack, LevelRef, Tag};
+use mod_api::{Compound, FluidStack, Host, HostTransaction, ItemStack, LevelRef, ServerHost, Tag};
 
 pub const FILTER: &str = "Filter";
 pub const AMOUNT: &str = "FilterAmount";
@@ -77,6 +77,55 @@ pub fn accepts(host: &dyn Host, level: LevelRef, pos: [i32; 3], stack: &ItemStac
 pub fn test(host: &dyn Host, filter: &Compound, stack: &ItemStack) -> bool {
     let item = saved(host, stack);
     test_saved(host, filter, &item, false)
+}
+
+/// A fluid filter reads the fluid inside the selected item. List filters apply their
+/// own component matching and blacklist settings to their entries.
+pub fn test_fluid(host: &mut dyn ServerHost, filter: &Compound, fluid: &FluidStack) -> bool {
+    test_fluid_entry(host, filter, fluid, false)
+}
+
+fn test_fluid_entry(
+    host: &mut dyn ServerHost,
+    filter: &Compound,
+    fluid: &FluidStack,
+    respect_components: bool,
+) -> bool {
+    let id = s(filter.get(&"id".into())).unwrap_or_default();
+    if id == "create:filter" {
+        let comps = components(filter);
+        let respect = truthy(comps.get(&"create:filter_items_respect_nbt".into()));
+        let blacklist = truthy(comps.get(&"create:filter_items_blacklist".into()));
+        let matched = match comps.get(&"create:filter_items".into()) {
+            Some(Tag::List(entries)) => entries.iter().any(|entry| {
+                let Tag::Compound(entry) = entry else { return false };
+                let Some(Tag::Compound(item)) = entry.get(&"item".into()) else { return false };
+                test_fluid_entry(host, item, fluid, respect)
+            }),
+            _ => false,
+        };
+        return matched != blacklist;
+    }
+    let Some(item) = ItemStack::from_nbt(host, filter) else {
+        return false;
+    };
+    let contained = crate::fluids::drain::empty_container(host, &item)
+        .map(|(fluid, _)| fluid)
+        .or_else(|| {
+            host.transaction(|host, tx| {
+                let fluid = host.scratch_stack(tx, item).ok().flatten().and_then(|place| {
+                    mod_api::fluid_util::first_stack_contained(host, &place)
+                });
+                Err::<(), _>(fluid)
+            }).unwrap_err()
+        });
+    contained.is_some_and(|contained| {
+        if respect_components {
+            contained.same_fluid_same_components(fluid)
+        } else {
+            contained.key() == fluid.key()
+        }
+    })
 }
 
 fn test_saved(host: &dyn Host, filter: &Compound, item: &Compound, match_nbt: bool) -> bool {

@@ -1,0 +1,75 @@
+{
+  "feature": "fluid_controls",
+  "scenarios": [
+    {
+      "name": "smart_pipe_filters_bucket_fluid",
+      "what": "A lava bucket filter stops pumped water. A water bucket filter then lets the same pump fill the destination tank.",
+      "setup": [
+        "fill @(-1,-1,-1) @(5,-1,1) minecraft:stone",
+        "fill @(0,0,-1) @(0,0,1) minecraft:water",
+        "setblock @(1,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "setblock @(2,0,0) create:mechanical_pump[facing=east]",
+        "setblock @(3,0,0) create:smart_fluid_pipe[face=floor,facing=east]{Filter:{id:\"minecraft:lava_bucket\",count:1}}",
+        "setblock @(4,0,0) create:fluid_tank",
+        "setblock @(1,1,0) create:creative_motor[facing=east]",
+        "setblock @(2,1,0) create:cogwheel[axis=x]"
+      ],
+      "steps": [
+        {"tick": 100},
+        {"probe": "rejected water", "fluids": [4,0,0]},
+        {"cmd": "data merge block @(3,0,0) {Filter:{id:\"minecraft:water_bucket\",count:1}}"},
+        {"tick": 120},
+        {"probe": "accepted water", "fluids": [4,0,0], "tol": 60}
+      ]
+    },
+    {
+      "name": "pumped_water_meets_lava_source",
+      "what": "A pump feeds a pipe opening into a lava source. Water hardens the source into obsidian.",
+      "setup": [
+        "fill @(-1,-1,-1) @(5,-1,1) minecraft:stone",
+        "fill @(0,0,-1) @(0,0,1) minecraft:water",
+        "setblock @(1,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "setblock @(2,0,0) create:mechanical_pump[facing=east]",
+        "setblock @(3,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "fill @(4,0,-1) @(5,0,-1) minecraft:stone",
+        "fill @(4,0,1) @(5,0,1) minecraft:stone",
+        "setblock @(5,0,0) minecraft:stone",
+        "setblock @(4,0,0) minecraft:lava",
+        "setblock @(1,1,0) create:creative_motor[facing=east]",
+        "setblock @(2,1,0) create:cogwheel[axis=x]"
+      ],
+      "steps": [
+        {"tick": 200},
+        {"probe": "spill product", "block": [4,0,0], "is": ["minecraft:obsidian", "minecraft:lava"]},
+        {"probe": "pipe survives", "block": [3,0,0], "is": ["create:fluid_pipe", "minecraft:air"]}
+      ]
+    },
+    {
+      "name": "water_and_lava_collide_inside_pipe",
+      "what": "Two pumps push water and lava into opposite ends of one pipe. The pipe drops and cobblestone takes its place.",
+      "setup": [
+        "fill @(-1,-1,-1) @(7,-1,1) minecraft:stone",
+        "fill @(0,0,-1) @(0,0,1) minecraft:water",
+        "setblock @(1,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "setblock @(2,0,0) create:mechanical_pump[facing=east]",
+        "setblock @(3,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "setblock @(3,0,1) create:fluid_tank",
+        "setblock @(4,0,0) create:mechanical_pump[facing=west]",
+        "setblock @(5,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+        "setblock @(6,0,0) minecraft:lava",
+        "setblock @(7,0,0) minecraft:stone",
+        "setblock @(6,0,-1) minecraft:stone",
+        "setblock @(6,0,1) minecraft:stone",
+        "setblock @(1,1,0) create:creative_motor[facing=east]",
+        "setblock @(2,1,0) create:cogwheel[axis=x]",
+        "setblock @(5,1,0) create:creative_motor[facing=west]",
+        "setblock @(4,1,0) create:cogwheel[axis=x]"
+      ],
+      "steps": [
+        {"tick": 48},
+        {"probe": "collision product", "block": [3,0,0], "is": ["minecraft:cobblestone", "create:fluid_pipe", "minecraft:air"]},
+        {"probe": "broken pipe drop", "items": [3,0,0], "r": 3}
+      ]
+    }
+  ]
+}

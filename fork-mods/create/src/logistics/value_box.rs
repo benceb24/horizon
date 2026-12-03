@@ -104,6 +104,24 @@ fn bool_prop(host: &dyn Host, level: LevelRef, pos: [i32; 3], key: &str) -> bool
 /// A slot: where it sits for the clicked face (None when the face has none).
 type Offset = Option<[f64; 3]>;
 
+fn smart_pipe_slot(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> Option<([f64; 3], f32, f32)> {
+    let facing = dir_prop(host, level, pos, "facing")?;
+    let mut yaw = horizontal_angle(facing);
+    let (point, pitch) = match prop(host, level, pos, "face")?.as_str() {
+        "wall" => {
+            yaw += 180.0;
+            (voxel(8.0, 11.4, 0.55), 45.0)
+        }
+        "ceiling" => (voxel(8.0, 0.55, 4.6), -45.0),
+        _ => (voxel(8.0, 15.45, 4.625), 45.0),
+    };
+    Some((rotate(point, yaw, Axis::Y), yaw, pitch))
+}
+
 /// `FunnelFilterSlotPositioning`: the slot and whether the face is active.
 fn funnel_slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: Dir) -> Offset {
     let facing = dir_prop(host, level, pos, "facing")?;
@@ -141,6 +159,7 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, si
         ("brass_funnel" | "brass_belt_funnel", 0) => funnel_slot(host, level, pos, id, side),
         ("smart_chute", 0) => (side.axis() != Axis::Y)
             .then(|| rotate(voxel(8.0, 11.0, 15.5), horizontal_angle(side), Axis::Y)),
+        ("smart_fluid_pipe", 0) => smart_pipe_slot(host, level, pos).map(|(point, _, _)| point),
         ("deployer", 0) => {
             let facing = dir_prop(host, level, pos, "facing")?;
             let along = bool_prop(host, level, pos, "axis_along_first");
@@ -212,6 +231,9 @@ fn rotations(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: Di
         vec![(Y, horizontal_angle(side) + 180.0), (X, x)]
     };
     match id {
+        "create:smart_fluid_pipe" => smart_pipe_slot(host, level, pos)
+            .map(|(_, yaw, pitch)| vec![(Y, yaw), (X, pitch)])
+            .unwrap_or_default(),
         "create:brass_funnel" | "create:brass_belt_funnel" => {
             let Some(facing) = dir_prop(host, level, pos, "facing") else {
                 return sided(side);
@@ -267,7 +289,7 @@ pub fn filter_draws(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compo
         if !matches!(kind, Kind::Filter | Kind::SidedFilter) {
             continue;
         }
-        let faces: &[Dir] = if id == "create:mechanical_saw" {
+        let faces: &[Dir] = if matches!(id.as_str(), "create:mechanical_saw" | "create:smart_fluid_pipe") {
             &[Dir::Up]
         } else {
             &[Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East]
@@ -294,7 +316,7 @@ pub fn filter_draws(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compo
 pub fn kinds(id: &str) -> &'static [Kind] {
     match id {
         "create:brass_funnel" | "create:brass_belt_funnel" | "create:smart_chute"
-        | "create:deployer" | "create:mechanical_saw" => &[Kind::Filter],
+        | "create:deployer" | "create:mechanical_saw" | "create:smart_fluid_pipe" => &[Kind::Filter],
         "create:brass_tunnel" => &[Kind::SidedFilter, Kind::Option(6)],
         "create:mechanical_arm" => &[Kind::Option(3)],
         "create:creative_motor" => &[Kind::Speed],
