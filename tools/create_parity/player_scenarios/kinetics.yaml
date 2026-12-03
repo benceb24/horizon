@@ -93,3 +93,33 @@ scenarios:
       - probe: running
         blocks: [[-1, 0, 1], [2, 2, 3]]
         be: [{at: [0, 0, 2], fields: [speed]}, {at: [1, 0, 2], fields: [speed]}, {at: [0, 1, 2], fields: [speed]}]
+
+  - name: waterlogged_shaft
+    what: >
+      Standing on the floor: a shaft placed on the floor and a bucket of water poured onto it (it takes the
+      water in, which flows out over the floor), a second shaft placed into a water source in a hole in the
+      floor, then the first shaft's water taken back with an empty bucket.
+    setup: ["setblock @(3,-1,1) minecraft:water"]
+    give:
+      - {slot: 0, item: "create:shaft", count: 16}
+      - {slot: 1, item: "minecraft:water_bucket", count: 1}
+      - {slot: 2, item: "minecraft:bucket", count: 1}
+    steps:
+      - stand: floor
+      - select: 0
+      - place: [0, -1, 2, up]
+      - select: 1
+      - use: [0, 0, 2, north]
+      - select: 0
+      - place: [4, -1, 1, west]
+      - wait: 30
+      - probe: wet
+        blocks: [[-1, -1, 0], [4, 0, 3]]
+        window: 20
+      - select: 2
+      - use: [0, 0, 2, north]
+      - wait: 60
+      - probe: drained
+        blocks: [[-1, -1, 0], [4, 0, 3]]
+        inventory: true
+        window: 20

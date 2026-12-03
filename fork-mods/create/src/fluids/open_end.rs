@@ -50,7 +50,7 @@ fn endless(host: &dyn Host, level: LevelRef, pos: Pos, id: &str) -> bool {
         && (source(below) || super::pipes::solid_face(host, level, below, mod_api::Direction::Up))
 }
 
-pub(super) fn fluid_id_of(host: &dyn Host, f: &mod_api::FluidState) -> Option<String> {
+pub(crate) fn fluid_id_of(host: &dyn Host, f: &mod_api::FluidState) -> Option<String> {
     Some(still_id(&mod_api::backend_of(host)?.fluid_key_id(f.fluid)))
 }
 

@@ -542,6 +542,11 @@ impl Game<'_> {
                 ],
             );
         }
+        // Horizon's own: the engine behind FSR 3.1's setting while it upscales (MetalFX on
+        // macOS), under the GPU.
+        if let Some(line) = self.renderer.as_ref().and_then(|r| r.upscaler_line()) {
+            d.group("system", [line]);
+        }
         // Horizon's own: HDR's output while the setting is on, under the GPU (a group of its
         // own would move others to the other column).
         if let Some(r) = self.renderer.as_ref()

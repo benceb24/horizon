@@ -729,8 +729,9 @@ impl BlockPart for CreateBlock {
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
-        let rule = placement::rule_for(self.path, self.placement)?;
-        placement::place(level, event, rule)
+        let placed = placement::rule_for(self.path, self.placement)
+            .and_then(|rule| placement::place(level, event, rule));
+        placement::with_water(level, event, placed)
     }
 
     fn on_block_state_change(&self, level: LevelSide, event: &mut OnBlockStateChangeEvent) {

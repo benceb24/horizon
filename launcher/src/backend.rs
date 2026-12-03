@@ -3160,6 +3160,12 @@ fn strip_launcher_render_env(cmd: &mut Command) {
     }
 }
 
+/// A name the game accepts offline: 1 to 16 printable ASCII characters, no spaces (the game's
+/// `lan::conn::valid_name`).
+pub fn valid_player_name(name: &str) -> bool {
+    (1..=16).contains(&name.len()) && name.chars().all(|c| c.is_ascii_graphic())
+}
+
 pub fn client_command(tag: &str) -> Command {
     let home = game_home();
     let _ = fs::create_dir_all(&home);
@@ -3170,6 +3176,14 @@ pub fn client_command(tag: &str) -> Command {
     crate::run_leases::mark(&mut cmd, &version_dir(tag));
     strip_launcher_render_env(&mut cmd);
     crate::telemetry::ping_only_if_allowed(&mut cmd, !Settings::load().ping_off);
+    if std::env::var_os("HORIZON_PLAYER_NAME").is_none() {
+        if let Some(name) = Settings::load()
+            .player_name
+            .filter(|n| valid_player_name(n))
+        {
+            cmd.env("HORIZON_PLAYER_NAME", name);
+        }
+    }
     cmd.current_dir(&home)
         .env("HORIZON_HOME", &home)
         .env_remove("HORIZON_ACCOUNT_SESSIONS")

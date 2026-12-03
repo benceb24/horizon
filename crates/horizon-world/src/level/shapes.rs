@@ -840,6 +840,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 }
                 next
             }
+            Class::HorizonWaterlogged => {
+                self.waterlogged_tick(state, pos);
+                return None;
+            }
             Class::NetherPortal => {
                 let x_axis = table.text(state, p.axis) == "x";
                 let update_axis = axis_of(dir);

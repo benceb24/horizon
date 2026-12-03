@@ -566,10 +566,7 @@ def normal_state(s):
     if '[' not in s or s.endswith(' (flowing)'):
         return s
     name, props = s[:-1].split('[', 1)
-    # A dry block's `waterlogged=false` means the same as no such property: the port leaves it off most
-    # Create blocks (PLAYER_REPORT.md lists that once); `waterlogged=true` still compares.
-    kept = sorted(p for p in props.split(',') if p.split('=')[0] not in IGNORED_PROPERTIES
-                  and p != 'waterlogged=false')
+    kept = sorted(p for p in props.split(',') if p.split('=')[0] not in IGNORED_PROPERTIES)
     return f'{name}[{",".join(kept)}]' if kept else name
 
 

@@ -5,27 +5,32 @@ Horizon's Create port (single player), compared probe by probe: [player.py](play
 scenarios in [README.md](README.md#player-action-parity-playerpy). Screenshot pairs (Java left, Horizon right)
 stay in `.local/create-player/shots/` (Minecraft's and Create's art: never committed).
 
-## Fixed on t3/fix-create-parity-bugs (run of 2026-12-03)
+## Mismatches found (run of 2026-12-03, branch t3/expand-create-player-parity)
 
-18 of 22 scenarios match (12 before). Fixed, each now matching:
+Every scenario checked on the Java side first (screenshots and probes show the machine doing its
+job in real Create). Of 23 (with `waterlogged_shaft`), 14 match and 9 differ (run of t3/fix-create-port-parity). Screenshot pairs (Java left, Horizon right) are in
+`.local/create-player/shots/`; the step and tick columns are in the tables below.
 
-| scenario | cause | fix |
-|---|---|---|
-| `pump_tank`, `spout_bottles` | The pump used the generic "face away from the look" rule. | `PumpBlock`: `DirectionalKineticBlock`'s rule (sneaking faces the look), then the fluid connection nearest that facing when it lies on another axis. `gantry_shaft` got its own rule too (lines up with a gantry shaft behind it). |
-| `saw_logs` | The saw was a full cube, so dropped items rested above the reach of its intake. | `SawBlock.getShape`: `CASING_12PX` (`tools/shapes.py`). |
-| `harvester_piston_wheat` | `isMovementNecessary` was "not replaceable", so the piston pushed the crops in front of the harvester along with it (no harvest, no replant); disassembly placed blocks with `UPDATE_KNOWN_SHAPE`, so farmland under the harvester never turned to dirt. | The full check (brittle or `#create:movable_empty_collider` move, other blocks without collision stay); the engine places disassembled blocks with Create's flags (67). |
-| `crushing_wheels_cobble` | No controller in the gap: later items fell through uncrushed while one stack was crushed, and the crosshair missed. | The wheels keep Create's invisible `crushing_wheel_controller` in the gap (full outline, 13 px collision that holds the next items back); results start just under it. The harness skips the controller as Java's read skips `air()` blocks. Left: Horizon draws the controller's outline, vanilla draws none for an `air()` block. |
-| `belt_pressing` | Not a port bug: four quick drops beside the belt made a race on both sides (a waiting ingot goes in only once the last one has moved a block, merges, or is picked back up after 2 s); Java itself put 2 ingots on the belt in some runs and 4 in another. | The scenario drops from a block out of pickup reach: all 4 go on, 4 sheets on both sides (stable over two runs each). |
-| `cart_wrench_pickup` | The game's crosshair was right; the harness misread it: ctl `looking-at` only reported mobs, and `player.py` preferred the block over an entity in front of it. | `looking-at` falls back to the game's own crosshair pick for other entities; `player.py` follows its `kind`. |
-
-Still differing (other branches): the extension pole's facing (`glue_piston`, `harvester_piston_wheat` built),
-the `create:super_glue` entity (`glue_piston`, `glue_remove` glued; fixed on launcher-no-microsoft), the
-creative depot click (`depot_press_sheets`).
+| # | scenario | step | what differs (Java → Horizon) | shots |
+|---|---|---|---|---|
+| 1 | `pump_tank` | built, pumped | A mechanical pump placed **while sneaking** faces the look direction in Create (`facing=east`); Horizon faces it the other way (`west`), so the water stays in the west tank instead of moving east. | `pump_tank-01-pair.png` |
+| 2 | `spout_bottles` | built, filled | The same sneak placement: the pump on the spout faces `down` in Create, `up` in Horizon. Create pumps the tank's 1000 mB into the spout and fills both glass bottles on the depot (2 water bottles); Horizon leaves the water in the tank and the bottles empty. | `spout_bottles-01-pair.png` |
+| 3 | `saw_logs` | sawn | Oak logs dropped onto a turning (16 rpm) upward-facing saw: Create strips all 4 and throws them off; Horizon's saw leaves the 4 logs lying on it. | `saw_logs-02-pair.png` |
+| 4 | `harvester_piston_wheat` | harvested | A harvester pushed by a piston through grown wheat: Create harvests the first wheat, drops wheat and seeds and replants it (`age=0`); Horizon removes it with no drops and no replanting. Where the harvester stops on the second wheat, Create's farmland turns to dirt; Horizon's stays farmland. | `harvester_piston_wheat-01-pair.png` |
+| 5 | `crushing_wheels_cobble` | crushed | 4 cobblestone dropped into a crushing wheel pair: Create gives 4 gravel; Horizon 2 gravel, and 2 cobblestone come back out uncrushed. The crosshair also differs: aimed at the gap, Create's controller takes the hit (`1 0 2 up`), Horizon's has no outline (`miss`). | `crushing_wheels_cobble-02-pair.png` |
+| 6 | `glue_remove` | glued, glue removed | Horizon draws the glue box but has no `create:super_glue` entity. Left-clicking the glued planks with super glue in hand removes the glue in Create (planks stay); in Horizon it breaks the lower plank and the glue box stays. | `glue_remove-01-pair.png` |
+| 7 | `glue_piston` | glued | No `create:super_glue` entity (as 6). The port keeps glued areas in the world's mod data, not as entities, so this probe can't see them on Horizon; the push itself matches. (The extension pole's facing, wrong here before, is fixed on t3/fix-create-port-parity.) | `glue_piston-00-pair.png` |
+| 8 | `belt_pressing` | pressed | 4 iron ingots dropped onto a belt under a press: Create ends with 2 iron sheets off the belt's end; Horizon has 3 by the end of the window (2 off the end, 1 on the belt), and is still pressing an ingot at the first sample: more sheets from the same drop. | `belt_pressing-02-pair.png` |
+| 10 | `cart_wrench_pickup` | crosshair | Sneaking with a wrench, aimed at the cart on its assembler: Create's crosshair is on the minecart, Horizon's on the assembler's west face. The pickup and placing back still match. | — |
 
 Matching: bearing start/stop/break, cart contraption with a glued drill pushed by the player into stone
 (drills it), wrench pickup and place-back of the cart, brass mixing (heated basin, 4 brass), mechanical arm
 between depots, deployer making andesite casing, fan washing (crushed iron to nuggets, gravel washed),
-millstone, cobblestone generator with a drill, small and large water wheels, chain drives, speed controller.
+millstone, cobblestone generator with a drill, small and large water wheels, chain drives, speed controller,
+and, since t3/fix-create-port-parity, the creative depot click (`depot_press_sheets`, 4/4) and waterlogging
+(`waterlogged_shaft`: bucket in, flow, bucket out, placing into a source). The comparison is strict about
+`waterlogged` again, now that the port's shaft, cogwheels, depot, pole and other Create blocks with it in
+code have the property.
 
 The first pass's "millstone mills faster" no longer reproduces: its wheat was thrown from the ledge and only
 part of it landed on Java's millstone. The player now stands on the millstone and drops it, and both sides
@@ -41,26 +46,27 @@ matters for probes taken right after a burst of clicks.
 |---|---|---|---:|
 | [`bearing_start_stop_break`](#bearing-start-stop-break) | contraptions | MATCH | 4/4 |
 | [`cart_drill`](#cart-drill) | contraptions | MATCH | 2/2 |
-| [`cart_wrench_pickup`](#cart-wrench-pickup) | contraptions | MATCH | 3/3 |
+| [`cart_wrench_pickup`](#cart-wrench-pickup) | contraptions | MISMATCH | 3/4 |
 | [`glue_piston`](#glue-piston) | contraptions | MISMATCH | 1/2 |
 | [`glue_remove`](#glue-remove) | contraptions | MISMATCH | 1/2 |
 | [`harvester_piston_wheat`](#harvester-piston-wheat) | contraptions | MISMATCH | 1/2 |
 | [`arm_depots`](#arm-depots) | factories | MATCH | 2/2 |
-| [`belt_pressing`](#belt-pressing) | factories | MATCH | 3/3 |
+| [`belt_pressing`](#belt-pressing) | factories | MISMATCH | 2/3 |
 | [`cobble_drill`](#cobble-drill) | factories | MATCH | 2/2 |
-| [`crushing_wheels_cobble`](#crushing-wheels-cobble) | factories | MATCH | 2/2 |
+| [`crushing_wheels_cobble`](#crushing-wheels-cobble) | factories | MISMATCH | 1/3 |
 | [`deployer_casing`](#deployer-casing) | factories | MATCH | 2/2 |
 | [`fan_washing`](#fan-washing) | factories | MATCH | 3/3 |
 | [`millstone_wheat`](#millstone-wheat) | factories | MATCH | 2/2 |
 | [`mixing_brass`](#mixing-brass) | factories | MATCH | 2/2 |
-| [`saw_logs`](#saw-logs) | factories | MATCH | 3/3 |
-| [`pump_tank`](#pump-tank) | fluids | MATCH | 2/2 |
-| [`spout_bottles`](#spout-bottles) | fluids | MATCH | 2/2 |
+| [`saw_logs`](#saw-logs) | factories | MISMATCH | 2/3 |
+| [`pump_tank`](#pump-tank) | fluids | MISMATCH | 0/2 |
+| [`spout_bottles`](#spout-bottles) | fluids | MISMATCH | 0/2 |
 | [`chain_drive_line`](#chain-drive-line) | kinetics | MATCH | 1/1 |
 | [`speed_controller_large_cog`](#speed-controller-large-cog) | kinetics | MATCH | 1/1 |
 | [`water_wheel_large`](#water-wheel-large) | kinetics | MATCH | 1/1 |
 | [`water_wheel_small`](#water-wheel-small) | kinetics | MATCH | 2/2 |
-| [`depot_press_sheets`](#depot-press-sheets) | processing | MISMATCH | 2/4 |
+| [`waterlogged_shaft`](#waterlogged-shaft) | kinetics | MATCH | 2/2 |
+| [`depot_press_sheets`](#depot-press-sheets) | processing | MATCH | 4/4 |
 
 ### bearing_start_stop_break
 
@@ -71,10 +77,10 @@ From the high stand looking down: a creative motor on the floor, a mechanical be
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 42/67 | ✓ |  |
-| started | 152/121 | ✓ |  |
-| stopped | 235/206 | ✓ |  |
-| broken while turning | 310/287 | ✓ |  |
+| built | 48/63 | ✓ |  |
+| started | 101/116 | ✓ |  |
+| stopped | 183/201 | ✓ |  |
+| broken while turning | 256/280 | ✓ |  |
 
 ### cart_drill
 
@@ -85,21 +91,22 @@ Rails on the floor (west to east), a cart assembler clicked onto the middle rail
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| assembled | 144/247 | ✓ |  |
-| pushed and drilled | 293/399 | ✓ |  |
+| assembled | 138/234 | ✓ |  |
+| pushed and drilled | 287/391 | ✓ |  |
 
 ### cart_wrench_pickup
 
 The cart contraption of `cart_drill` built the same way, then picked up from the assembler by sneak-right-clicking the minecart with a wrench, and the contraption item placed back on a rail further east.
 
-**MATCH** (3/3 probes)
+**MISMATCH** (3/4 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| assembled | 141/247 | ✓ |  |
-| picked up | 164/286 | ✓ |  |
-| placed back | 202/336 | ✓ |  |
+| crosshair (what each click rested on) | -/- | ✗ | `aim [0, 0, 2, 'west', -0.2, 0]`: entity minecraft:minecart → 0 0 2 west |
+| assembled | 137/249 | ✓ |  |
+| picked up | 160/288 | ✓ |  |
+| placed back | 198/338 | ✓ |  |
 
 ### glue_piston
 
@@ -110,8 +117,8 @@ Standing east of the build looking west: an extension pole and a mechanical pist
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| glued | 47/85 | ✗ | `blocks / 1,0,2`: create:piston_extension_pole[facing=west] → create:piston_extension_pole[facing=east]<br>`entities create:super_glue`: [["create:super_glue",1,3.5,0.0,2.5]] → [] |
-| pushed | 132/176 | ✓ |  |
+| glued ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/glue_piston-00-pair.png)) | 46/78 | ✗ | `entities create:super_glue`: [["create:super_glue",1,3.5,0.0,2.5]] → [] |
+| pushed | 125/167 | ✓ |  |
 
 ### glue_remove
 
@@ -122,8 +129,8 @@ Standing on the floor north of the build: two oak planks stacked, super glue cli
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| glued | 32/60 | ✗ | `entities create:super_glue`: [["create:super_glue",1,1.5,0.0,2.5]] → [] |
-| glue removed | 47/82 | ✓ |  |
+| glued ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/glue_remove-00-pair.png)) | 32/60 | ✗ | `entities create:super_glue`: [["create:super_glue",1,1.5,0.0,2.5]] → [] |
+| glue removed | 48/82 | ✓ |  |
 
 ### harvester_piston_wheat
 
@@ -134,8 +141,8 @@ A wheat farm harvested by a moving contraption: two extension poles and a mechan
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 49/91 | ✗ | `blocks / 1,0,2`: create:piston_extension_pole[facing=west] → create:piston_extension_pole[facing=east]<br>`blocks / 2,0,2`: create:piston_extension_pole[facing=west] → create:piston_extension_pole[facing=east] |
-| harvested | 174/230 | ✓ |  |
+| built | 48/87 | ✓ |  |
+| harvested ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/harvester_piston_wheat-01-pair.png)) | 172/230 | ✗ | `blocks / 5,0,3`: minecraft:wheat[age=0] → null<br>`blocks / 6,-1,3`: minecraft:dirt → minecraft:farmland[moisture=7]<br>`entities minecraft:item`: ["minecraft:wheat","minecraft:wheat_seeds"] → [] |
 
 ### arm_depots
 
@@ -146,21 +153,21 @@ A creative motor on the floor (facing up) with a cogwheel on it, a stone block b
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 63/121 | ✓ |  |
-| moved | 376/445 | ✓ |  |
+| built | 71/120 | ✓ |  |
+| moved | 386/442 | ✓ |  |
 
 ### belt_pressing
 
-Standing on the floor north of the build: two shafts placed against the north faces of stone blocks (axis z), a belt connector clicked on one shaft then the other (a belt four long, west to east), a creative motor on the east pulley's north face (the belt runs west), a press placed against a stone pillar's north face two above the belt's second segment with its own motor; standing on a block east of the belt's end, two up, the player drops 4 iron ingots onto it: they go on one at a time (a waiting ingot goes in once the last one has moved a block on), ride under the press one by one and fall off the west end as 4 sheets. (Dropped from the floor beside the belt, the waiting ingots were picked back up after 2 s or merged first: a race on both sides, Java itself put 1, 2 or 4 of them on the belt.)
+Standing on the floor north of the build: two shafts placed against the north faces of stone blocks (axis z), a belt connector clicked on one shaft then the other (a belt four long, west to east), a creative motor on the east pulley's north face (the belt runs west), a press placed against a stone pillar's north face two above the belt's second segment with its own motor; iron ingots dropped onto the belt's east part ride under the press and fall off the west end.
 
-**MATCH** (3/3 probes)
+**MISMATCH** (2/3 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| belt | 27/53 | ✓ |  |
-| built | 53/101 | ✓ |  |
-| pressed | 807/878 | ✓ |  |
+| belt | 31/79 | ✓ |  |
+| built | 60/145 | ✓ |  |
+| pressed ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/belt_pressing-02-pair.png)) | 385/493 | ✗ | `be -1,0,2 / contents / minecraft:iron_ingot`: null → 1 |
 
 ### cobble_drill
 
@@ -171,20 +178,21 @@ A cobblestone generator: a stone trench on the floor with a hole at one end, lav
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| placed | 16/33 | ✓ |  |
-| drilling | 333/371 | ✓ |  |
+| placed | 18/30 | ✓ |  |
+| drilling | 335/366 | ✓ |  |
 
 ### crushing_wheels_cobble
 
 Two crushing wheels with a one-block gap (axis north-south: the west one placed against a stone block's south face, the east one against a stone block's north face), each with a creative motor on its free face, so they turn against each other, inwards; a hole under the gap; cobblestone dropped into the gap from the edge of a stone block above it comes out as gravel.
 
-**MATCH** (2/2 probes)
+**MISMATCH** (1/3 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 48/84 | ✓ |  |
-| crushed | 672/725 | ✓ |  |
+| crosshair (what each click rested on) | -/- | ✗ | `aim [1.5, 1, 2.9]`: 1 0 2 up → miss |
+| built | 52/86 | ✓ |  |
+| crushed ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/crushing_wheels_cobble-02-pair.png)) | 678/730 | ✗ | `entities minecraft:item`: [["minecraft:gravel",4]] → [["minecraft:cobblestone",3],["minecraft:gravel",1]] |
 
 ### deployer_casing
 
@@ -195,8 +203,8 @@ Standing on the floor beside the build: a depot on the floor, a deployer placed 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| placed | 24/49 | ✓ |  |
-| deployed | 240/286 | ✓ |  |
+| placed | 27/46 | ✓ |  |
+| deployed | 244/284 | ✓ |  |
 
 ### fan_washing
 
@@ -207,9 +215,9 @@ Standing on the floor east of the build looking west: a creative motor placed ag
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| placed | 35/63 | ✓ |  |
-| washed | 343/385 | ✓ |  |
-| gravel washed | 827/879 | ✓ |  |
+| placed | 33/65 | ✓ |  |
+| washed | 341/386 | ✓ |  |
+| gravel washed | 823/879 | ✓ |  |
 
 ### millstone_wheat
 
@@ -220,8 +228,8 @@ A creative motor on the floor, a millstone on it; the player stands on the mills
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| milled | 353/393 | ✓ |  |
-| taken out | 426/470 | ✓ |  |
+| milled | 352/389 | ✓ |  |
+| taken out | 430/466 | ✓ |  |
 
 ### mixing_brass
 
@@ -232,45 +240,45 @@ A blaze burner on the floor, a basin on it, the burner fed with coal (kindled); 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| filled | 112/193 | ✓ |  |
-| mixed | 431/522 | ✓ |  |
+| filled | 123/188 | ✓ |  |
+| mixed | 446/517 | ✓ |  |
 
 ### saw_logs
 
 From the high stand looking down: a mechanical saw placed on the floor (facing up), a creative motor placed against the saw's shaft end, oak logs thrown onto the saw from the ledge.
 
-**MATCH** (3/3 probes)
+**MISMATCH** (2/3 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| saw placed | 13/25 | ✓ |  |
-| placed | 26/52 | ✓ |  |
-| sawn | 440/484 | ✓ |  |
+| saw placed | 14/24 | ✓ |  |
+| placed | 27/50 | ✓ |  |
+| sawn ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/saw_logs-02-pair.png)) | 442/482 | ✗ | `entities minecraft:item`: [["minecraft:oak_log",3],["minecraft:stripped_oak_log",1]] → [["minecraft:oak_log",4]] |
 
 ### pump_tank
 
 Standing on the floor north of the build: a mechanical pump placed sneaking while looking east (so it pumps east), a fluid tank either side of it, a cogwheel on the pump's north face (the pump is driven through its cog) and a creative motor on the cogwheel's east face; the west tank filled with a water bucket: the pump moves the water into the east tank.
 
-**MATCH** (2/2 probes)
+**MISMATCH** (0/2 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 52/99 | ✓ |  |
-| pumped | 265/328 | ✓ |  |
+| built | 54/94 | ✗ | `blocks / 0,0,2`: create:mechanical_pump[facing=east,waterlogged=false] → create:mechanical_pump[facing=west,waterlogged=false] |
+| pumped ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/pump_tank-01-pair.png)) | 268/328 | ✗ | `be -1,0,2 / fluids / minecraft:water`: null → 1000<br>`be 1,0,2 / fluids / minecraft:water`: 1000 → null<br>`blocks / 0,0,2`: create:mechanical_pump[facing=east,waterlogged=false] → create:mechanical_pump[facing=west,waterlogged=false] |
 
 ### spout_bottles
 
 A depot on the floor; from a stone platform above, a spout placed against a stone pillar two above the depot, a mechanical pump placed sneaking on the spout's top while looking down (pumping down), a creative motor on a stone block beside the spout with a cogwheel on it meshing with the pump, a fluid tank on the pump; the tank filled with a water bucket, glass bottles right-clicked onto the depot: the spout fills them.
 
-**MATCH** (2/2 probes)
+**MISMATCH** (0/2 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 59/176 | ✓ |  |
-| filled | 290/468 | ✓ |  |
+| built | 61/109 | ✗ | `blocks / 1,3,2`: create:mechanical_pump[facing=down,waterlogged=false] → create:mechanical_pump[facing=up,waterlogged=false] |
+| filled ([shots](/tmp/claude-1000/-home-benceb--t3-worktrees-horizon-t3-272a6cc2-25d25d5f789b2d1b/759da064-c495-48d4-a092-ef63139d839c/scratchpad/cp.N4a1/shots/spout_bottles-01-pair.png)) | 293/367 | ✗ | `be 1,0,2 / contents / minecraft:glass_bottle`: null → 2<br>`be 1,0,2 / contents / minecraft:potion`: 2 → null<br>`be 1,4,2 / fluids / minecraft:water`: null → 1000<br>`blocks / 1,3,2`: create:mechanical_pump[facing=down,waterlogged=false] → create:mechanical_pump[facing=up,waterlogged=false] |
 
 ### chain_drive_line
 
@@ -281,7 +289,7 @@ Standing on the floor east of the build looking west, three encased chain drives
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| running | 50/148 | ✓ |  |
+| running | 52/89 | ✓ |  |
 
 ### speed_controller_large_cog
 
@@ -292,7 +300,7 @@ A rotation speed controller placed against a stone block, a creative motor place
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| running | 34/100 | ✓ |  |
+| running | 36/62 | ✓ |  |
 
 ### water_wheel_large
 
@@ -303,7 +311,7 @@ A large water wheel placed against the north face of a stone pillar (its middle 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| turning | 76/122 | ✓ |  |
+| turning | 78/100 | ✓ |  |
 
 ### water_wheel_small
 
@@ -314,20 +322,32 @@ A water wheel placed on the floor (facing north), a bucket of water poured again
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| turning | 57/102 | ✓ |  |
-| shaft on the wheel | 100/166 | ✓ |  |
+| turning | 59/76 | ✓ |  |
+| shaft on the wheel | 104/130 | ✓ |  |
+
+### waterlogged_shaft
+
+Standing on the floor: a shaft placed on the floor and a bucket of water poured onto it (it takes the water in, which flows out over the floor), a second shaft placed into a water source in a hole in the floor, then the first shaft's water taken back with an empty bucket.
+
+**MATCH** (2/2 probes)
+
+
+| probe | tick (java/horizon) | | what differs (java → horizon) |
+|---|---|---|---|
+| wet | 60/88 | ✓ |  |
+| drained | 154/191 | ✓ |  |
 
 ### depot_press_sheets
 
 A depot placed on the floor, 16 iron ingots right-clicked onto it, a stone pillar beside it, a press placed against the pillar two above the depot, a creative motor placed against the press. After 10 s the sheets are taken back with an empty hand.
 
-**MISMATCH** (2/4 probes)
+**MATCH** (4/4 probes)
 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| ingots on the depot | 16/58 | ✗ | `inventory / minecraft:iron_ingot`: null → 16 |
-| built | 61/200 | ✓ |  |
-| pressed | 266/414 | ✓ |  |
-| taken back | 319/488 | ✗ | `inventory / minecraft:iron_ingot`: 14 → 30 |
+| ingots on the depot | 16/30 | ✓ |  |
+| built | 65/111 | ✓ |  |
+| pressed | 271/318 | ✓ |  |
+| taken back | 325/379 | ✓ |  |
 <!-- /generated -->

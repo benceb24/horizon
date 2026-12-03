@@ -96,6 +96,16 @@ CODE_PROPERTIES = {
                      "blaze": ["none", "smouldering", "fading", "kindled", "seething"]},
 }
 
+# Blocks whose Java state has `waterlogged` (`ProperWaterloggedBlock` and other
+# `SimpleWaterloggedBlock`s adding `WATERLOGGED` in `createBlockStateDefinition`) although their
+# blockstate file never names it: every variant draws the same wet or dry.
+CODE_WATERLOGGED = {
+    "shaft", "powered_shaft", "cogwheel", "large_cogwheel", "depot", "piston_extension_pole",
+    "mechanical_piston_head", "fluid_pipe", "glass_fluid_pipe", "mechanical_pump", "metal_girder",
+    "metal_girder_encased_shaft", "copycat_panel", "copycat_step", "fake_track", "minecart_anchor",
+    "pulley_magnet", "rope", "track_station",
+} | {f"{c}_seat" for c in COLOURS}
+
 # What a block's states are drawn from, by its blockstate's property set.
 SHAPED_TEMPLATES = [
     # (properties the blockstate names, template, name test)
@@ -1187,6 +1197,8 @@ def main():
         bs_props = blockstate_properties(bs)
         for k, values in CODE_PROPERTIES.get(name, {}).items():
             bs_props.setdefault(k, values)
+        if name in CODE_WATERLOGGED:
+            bs_props.setdefault("waterlogged", ["false", "true"])
         if name in HORIZONTAL_AXIS:
             # `HORIZONTAL_AXIS`: x or z only (`KNOWN_ENUMS` would add y, which has no model).
             bs_props["axis"] = ["x", "z"]

@@ -367,3 +367,59 @@ fn named_definitions_follow_the_block_state_fanout() {
     }
     fs::remove_dir_all(base.parent().unwrap()).unwrap();
 }
+
+/// A declared `waterlogged` on a dry template makes a waterloggable block, as Create's
+/// `ProperWaterloggedBlock`s are: its `waterlogged=true` states hold a still water source (the
+/// fluid flag in `facts.json`, the fluid columns of the behaviour rows) and the block is a
+/// `SimpleWaterloggedBlock` that schedules its water on shape updates.
+#[test]
+fn content_block_declared_waterlogged_holds_water() {
+    let (base, mods) = block_base(
+        "block-waterlogged",
+        &[r#"{"template":"minecraft:test","item":false,
+           "state_properties":{"waterlogged":{"type":"boolean"}}}"#],
+    );
+    let plan = Plan::new(&base, &mods).unwrap();
+    let facts = fs::read_to_string(base.join("facts.json")).unwrap();
+    let mut facts: J = serde_json::from_str(&facts).unwrap();
+    plan.json("facts.json", &mut facts).unwrap();
+    let mut behaviours: J = serde_json::from_str(
+        r#"{"states":[[1,0,0,0,false,0,0,false,"HARP"],[1,0,0,0,false,0,0,false,"HARP"]],
+            "blocks":[{"name":"minecraft:test","class":["Block"],"interfaces":["ItemLike"],"fields":{}}],
+            "items":{}}"#,
+    )
+    .unwrap();
+    plan.json("block-behaviours.json", &mut behaviours).unwrap();
+    let facts = serde_json::to_value(facts).unwrap();
+    let behaviours = serde_json::to_value(behaviours).unwrap();
+    let rows = facts["states"].as_array().unwrap();
+    assert_eq!(rows.len(), 2 + 4);
+    for (i, row) in rows.iter().enumerate().skip(2) {
+        let wet = row[4]["properties"]["waterlogged"] == "true";
+        assert_eq!(row[2], wet, "facts row {i}");
+        let state = &behaviours["states"][i];
+        let fluid = (state[2].as_u64(), state[3].as_u64(), state[4].as_bool());
+        let water = if wet { (2, 8) } else { (0, 0) };
+        assert_eq!(
+            fluid,
+            (Some(water.0), Some(water.1), Some(false)),
+            "behaviour row {i}"
+        );
+    }
+    let block = behaviours["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "testmod:test")
+        .unwrap();
+    assert_eq!(
+        block["interfaces"],
+        serde_json::json!(["ItemLike", "SimpleWaterloggedBlock"])
+    );
+    assert_eq!(
+        block["class"],
+        serde_json::json!(["Block", "HorizonWaterloggedBlock"])
+    );
+    fs::remove_dir_all(&base).unwrap();
+    fs::remove_dir_all(base.parent().unwrap().join("mod0")).ok();
+}

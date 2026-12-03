@@ -1,7 +1,8 @@
 //! The millstone (`MillstoneBlockEntity`): one input slot and nine outputs. A recipe's
 //! `processing_time` counts down by `clamp(|rpm| / 16, 1, 512)` a tick; a stack with no milling
-//! recipe waits 100. Items dropped on top go in (`updateEntityAfterFallOn`; here a look every 10
-//! ticks), an empty hand takes the outputs, or the input when there are none.
+//! recipe waits 100. Items dropped on top go in as they land (`updateEntityAfterFallOn`: stacked onto
+//! the input, only items with a milling recipe), an empty hand takes the outputs, or the input when
+//! there are none.
 
 use mod_api::{
     Compound, HostTransaction, InteractionResult, ItemStack, LevelRef, ModContainer, ServerHost,
@@ -51,10 +52,7 @@ pub fn tick(
     }
     let speed = get_f32(nbt, SPEED);
     // Items dropped on top go in whether it turns or not (`MillstoneBlock.updateEntityAfterFallOn`).
-    let mut changed = false;
-    if slots[INPUT].is_none() {
-        changed = pull_from_above(host, level, pos, slots);
-    }
+    let changed = pull_from_above(host, book, level, pos, slots);
     if speed == 0.0 {
         return changed;
     }
@@ -104,8 +102,12 @@ pub fn tick(
     true
 }
 
+/// `MillstoneBlock.updateEntityAfterFallOn` through `MillstoneInventoryHandler.insertItem(0, ..)`:
+/// a landed item stacks onto the input slot when it has a milling recipe (`canProcess`); what
+/// doesn't fit stays on top.
 fn pull_from_above(
     host: &mut dyn ServerHost,
+    book: &Book,
     level: LevelRef,
     pos: [i32; 3],
     slots: &mut [Option<ItemStack>],
@@ -119,6 +121,7 @@ fn pull_from_above(
     let Some(entities) = level.entities_in(&*host, lo, hi) else {
         return false;
     };
+    let mut changed = false;
     for entity in entities {
         let Some(item) = host.item_entity(entity) else {
             continue;
@@ -130,11 +133,29 @@ fn pull_from_above(
         let Some(stack) = item.stack(&*host) else {
             continue;
         };
-        slots[INPUT] = Some(stack);
-        let _ = entity.discard(host);
-        return true;
+        let id = items::item_id(&*host, &stack);
+        let tags = HostTags(&*host);
+        if !book
+            .of(&*host, "create:milling")
+            .iter()
+            .any(|r| r.takes_one(&id, &tags))
+        {
+            continue;
+        }
+        let count = stack.count();
+        match items::insert(&*host, slots, INPUT..INPUT + 1, stack) {
+            None => {
+                let _ = entity.discard(host);
+                changed = true;
+            }
+            Some(rest) if rest.count() < count => {
+                let _ = item.set_stack(host, rest);
+                changed = true;
+            }
+            Some(_) => {}
+        }
     }
-    false
+    changed
 }
 
 /// An empty hand takes the outputs, or the input when there are none.

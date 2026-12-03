@@ -416,9 +416,30 @@ pub fn resolve(
     let mut incomplete = None;
     let mut look = |dir: &Path| {
         let found = find(dir, pins)?;
-        let Some(library) = whole.and_then(|imported| missing_library(&found, imported)) else {
+        let Some(mut library) = whole.and_then(|imported| missing_library(&found, imported)) else {
             return Ok(found);
         };
+        // A launcher that keeps its own build of a library instead of the pinned one (Prism's
+        // lwjgl-freetype 3.4.3-mojang-2.15.0.3 for 3.4.3) lacks only that: Mojang's copy goes
+        // into the import, checked against the version file, and the folder is complete.
+        if let (Some(imported), Some(manifest)) = (whole, found.manifest.as_ref()) {
+            match horizon_platform::prepare::artifacts::fetch_missing_libraries(
+                &found.base.join("libraries"),
+                manifest,
+                imported,
+                fetch,
+                log,
+            ) {
+                Ok(_) => match missing_library(&found, imported) {
+                    None => return Ok(found),
+                    Some(still) => library = still,
+                },
+                Err(e) => log(format!(
+                    "{}: a missing library couldn't be downloaded ({e})",
+                    found.base.display()
+                )),
+            }
+        }
         let file = library.file_name().unwrap_or_default().to_string_lossy();
         let missing = format!("its libraries are incomplete: {file} is missing");
         incomplete.get_or_insert_with(|| file.into_owned());
