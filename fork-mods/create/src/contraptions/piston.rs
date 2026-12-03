@@ -34,6 +34,30 @@ const PREV_SPEED: &str = "HorizonPrevSpeed";
 const ASSEMBLE: &str = "HorizonAssemble";
 const BLOCKS: &str = "HorizonBlocks";
 const ANCHOR: &str = "HorizonAnchor";
+/// Port key: `waitingForSpeedChange` (a mode that keeps the contraption held it stopped).
+const WAITING: &str = "HorizonWaiting";
+
+/// `tryDisassemble` at the whole offset `at`: the movement mode (`ScrollValue`: place, place
+/// only where it started, never place) decides; a contraption kept waits for the next change
+/// of speed. True when it was put down.
+fn try_disassemble(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    facing: Dir,
+    nbt: &mut Compound,
+    at: i32,
+) -> bool {
+    let mode = get_i32(nbt, crate::kinetics::world::SCROLL_VALUE);
+    if mode == 2 || mode == 1 && at != get_i32(nbt, INITIAL) {
+        nbt.insert(WAITING.into(), bool_tag(true));
+        nbt.insert(OFFSET.into(), f32_tag(at as f32));
+        pose(host, nbt, facing, at as f32);
+        return false;
+    }
+    disassemble(host, level, pos, facing, nbt, at);
+    true
+}
 
 pub fn is_piston(id: &str) -> bool {
     matches!(
@@ -100,22 +124,28 @@ fn collides_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool
 /// the pushed blocks with whether they collide.
 struct Shape {
     cells: Vec<([i32; 3], bool)>,
+    /// The actors among them (`actors::code_at`).
+    actors: std::collections::HashMap<[i32; 3], i32>,
 }
 
 impl Shape {
     fn read(nbt: &Compound, facing: Dir, len: i32) -> Shape {
         let mut cells: Vec<([i32; 3], bool)> =
             (0..=len).map(|k| (add([0; 3], facing, -k), true)).collect();
+        let mut actors = std::collections::HashMap::new();
         if let Some(Tag::List(list)) = nbt.get(&BLOCKS.into()) {
             for t in list.iter() {
                 if let Tag::IntArray(v) = t
-                    && v.len() == 4
+                    && v.len() >= 4
                 {
                     cells.push(([v[0], v[1], v[2]], v[3] != 0));
+                    if v.len() > 4 && v[4] != 0 {
+                        actors.insert([v[0], v[1], v[2]], v[4]);
+                    }
                 }
             }
         }
-        Shape { cells }
+        Shape { cells, actors }
     }
 
     /// `createColliders`: blocks with a collision box whose neighbour towards `d` isn't one.
@@ -138,10 +168,13 @@ fn colliding(
     head: [i32; 3],
     d: Dir,
 ) -> bool {
-    shape
-        .colliders(d)
-        .into_iter()
-        .any(|q| collides_at(host, level, plus(head, q)))
+    shape.colliders(d).into_iter().any(|q| {
+        let at = plus(head, q);
+        match shape.actors.get(&q) {
+            Some(&code) => super::actors::blocks_move(host, level, code, at).unwrap_or(true),
+            None => collides_at(host, level, at),
+        }
+    })
 }
 
 /// The head's block once moved `o` from the piston, as `BlockPos.containing` of the contraption's
@@ -194,12 +227,16 @@ pub fn tick(
     let speed = get_f32(nbt, SPEED);
     let prev = get_f32(nbt, PREV_SPEED);
     let running = get_bool(nbt, RUNNING);
+    // The contraption's actors tick before its controller (entities before block entities).
+    let stalled =
+        running && super::actors::tick(host, level, nbt, super::actors::Drive { bearing: None });
     let mut offset = get_f32(nbt, OFFSET);
     let len = get_i32(nbt, LENGTH);
     if speed != prev {
         // `onSpeedChanged`.
         nbt.insert(PREV_SPEED.into(), f32_tag(speed));
         nbt.insert(ASSEMBLE.into(), bool_tag(true));
+        nbt.remove(&WAITING.into());
         // A turn the other way puts it on a whole block first; losing its source (speed 0)
         // doesn't (Create's `removeSource` path keeps the offset).
         if running && prev != 0.0 && speed != 0.0 && speed.signum() != prev.signum() {
@@ -214,7 +251,7 @@ pub fn tick(
         out.changed = true;
         if running {
             if speed == 0.0 {
-                disassemble(host, level, pos, facing, nbt, grid(offset, len));
+                try_disassemble(host, level, pos, facing, nbt, grid(offset, len));
                 out.sync = true;
             }
         } else if speed != 0.0 {
@@ -223,6 +260,14 @@ pub fn tick(
         return out;
     }
     if !running {
+        return out;
+    }
+    if get_bool(nbt, WAITING) {
+        return out;
+    }
+    if stalled {
+        // An actor is breaking a block: the contraption holds still.
+        out.changed = true;
         return out;
     }
     let m = clampf(movement_speed(speed, facing), -offset, len as f32 - offset);
@@ -241,8 +286,7 @@ pub fn tick(
             let g = grid(offset, len) as f32;
             let at = grid(g - m, len);
             nbt.insert(OFFSET.into(), f32_tag(at as f32));
-            disassemble(host, level, pos, facing, nbt, at);
-            if m > 0.0 {
+            if try_disassemble(host, level, pos, facing, nbt, at) && m > 0.0 {
                 nbt.insert(ASSEMBLE.into(), bool_tag(true));
             }
             out.changed = true;
@@ -256,7 +300,7 @@ pub fn tick(
     if offset <= 0.0 || offset >= len as f32 {
         let at = if offset <= 0.0 { 0 } else { len };
         nbt.insert(OFFSET.into(), f32_tag(at as f32));
-        disassemble(host, level, pos, facing, nbt, at);
+        try_disassemble(host, level, pos, facing, nbt, at);
         out.sync = true;
         return out;
     }
@@ -368,6 +412,9 @@ fn assemble(
                 break;
             }
             frontier.push(p);
+            if super::not_supportive(&*host, level, p, if retract { facing.opposite() } else { facing }) {
+                break;
+            }
         }
     }
     let mut exclude: HashSet<[i32; 3]> = HashSet::new();
@@ -386,8 +433,9 @@ fn assemble(
             .and_then(|s| level.block_shape(&*host, s, *b, mod_api::BlockShapeKind::Collision))
             .is_some_and(|boxes| !boxes.is_empty());
         let q = sub(*b, head);
+        let actor = super::actors::code_at(&*host, level, *b);
         cells.push(Tag::IntArray(
-            vec![q[0], q[1], q[2], collides as i32].into(),
+            vec![q[0], q[1], q[2], collides as i32, actor].into(),
         ));
     }
     nbt.insert(BLOCKS.into(), Tag::List(cells.into()));
@@ -428,6 +476,7 @@ fn assemble(
             .with_kind("create:piston");
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+            super::actors::start(host, id, nbt);
             crate::GLUE.take(&*host, level.dimension_id(), &blocks, *first, nbt);
             let a = sub(*first, head);
             nbt.insert(ANCHOR.into(), Tag::IntArray(a.to_vec().into()));
@@ -452,6 +501,7 @@ fn disassemble(
 ) {
     let len = get_i32(nbt, LENGTH);
     pose(host, nbt, facing, at as f32);
+    super::actors::stop(host, level, nbt);
     if let Some(id) = super::structure_id(nbt)
         && let Ok(report) = host.disassemble_structure(id)
     {
@@ -488,6 +538,7 @@ fn disassemble(
         if at > 0 { "extended" } else { "retracted" },
     );
     nbt.insert(RUNNING.into(), bool_tag(false));
+    nbt.remove(&WAITING.into());
     nbt.remove(&STRUCTURE.into());
     nbt.remove(&BLOCKS.into());
     nbt.remove(&ANCHOR.into());

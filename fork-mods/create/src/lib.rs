@@ -881,6 +881,8 @@ impl BlockEntityPart for KineticEntity {
                 | "crushing_wheel"
                 | "mechanical_pump"
                 | "mechanical_saw"
+                | "mechanical_drill"
+                | "gantry_carriage"
                 | "mechanical_bearing"
                 | "windmill_bearing"
                 | "mechanical_piston"
@@ -943,8 +945,10 @@ impl BlockEntityPart for KineticEntity {
                     windmill,
                     &glue,
                 );
-                if out.toggled {
+                if out.toggled || out.sync {
                     self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if out.toggled {
                     if windmill {
                         self.kinetics.changed(level.dimension_id(), pos);
                     }
@@ -1077,7 +1081,26 @@ impl BlockEntityPart for KineticEntity {
                 }
                 return;
             }
+            kinetics::kinds::Look::Drill => {
+                let facing = level
+                    .block_property(&*host, pos, "facing")
+                    .and_then(|f| kinetics::geometry::Dir::parse(&f))
+                    .unwrap_or(kinetics::geometry::Dir::Up);
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                if !processing::drill::tick(host, level, pos, facing, speed, &mut event.entity.nbt)
+                {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
             _ => {}
+        }
+        if path_of(&*host, state) == Some("gantry_carriage") {
+            let glue = GLUE.of(&*host, level.dimension_id());
+            if !contraptions::gantry::tick_carriage(host, level, pos, &mut event.entity.nbt, &glue) {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
         }
         if path_of(&*host, state) == Some("mechanical_saw") {
             let facing = level
@@ -1251,6 +1274,14 @@ impl BlockEntityPart for KineticEntity {
             processing::saw::DURATION,
             processing::saw::APPLIED,
             fluids::hose::OFFSET,
+            contraptions::STRUCTURE,
+            // What clients draw a running piston, pulley or bearing from.
+            contraptions::piston::RUNNING,
+            contraptions::piston::OFFSET,
+            contraptions::piston::LENGTH,
+            contraptions::bearing::ANGLE,
+            contraptions::bearing::SAILS,
+            contraptions::bearing::STALLED,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1849,6 +1880,7 @@ impl Hooks for Mod {
             }
         }
         self.kinetics.tick(host, event.level);
+        contraptions::gantry::tick_level(host, event.level);
         let level = event.level;
         // Parts removed where this level no longer has one: their structures split.
         let gone = |host: &dyn Host, pos: [i32; 3], ids: &[&str]| {

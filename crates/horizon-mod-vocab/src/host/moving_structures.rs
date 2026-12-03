@@ -29,8 +29,9 @@ pub trait MovingStructuresServerHost {
     /// its turn snapped to the nearest quarter turns ([`nearest_quarter_turns`]) and its pivot's
     /// position rounded to the nearest whole-block offset, each state turned with it (vanilla's
     /// `BlockState.rotate` about y, the `facing`, `axis` and `half` properties about x and z), its
-    /// block entity data loaded back. A block whose place holds a block that can't be replaced
-    /// (not air, a fluid, or a replaceable plant) is dropped there as its loot instead. The
+    /// block entity data loaded back. A block already in its place is broken (with its drops)
+    /// first; where that block is unbreakable, or has a collision box the carried block lacks,
+    /// the carried block is dropped there as its loot instead. The
     /// structure is gone after; clients forget it. Refused with nothing changed for an unknown
     /// id, off a server, and while its level is not the one being ticked (`LevelNotActive`).
     #[access(WorldOnly)]
@@ -67,6 +68,19 @@ pub trait MovingStructuresServerHost {
         &mut self,
         id: MovingStructureId,
         data: Compound,
+    ) -> Result<(), MovingStructureError>;
+    /// Side: server.
+    /// Replaces the block entity data of the block structure `id` carries at local `pos`
+    /// (None clears it): what a moving inventory holds (Create's contraption storage, a drill
+    /// filling a carried chest). It is loaded back with the block on disassembly and saved with
+    /// the structure; clients aren't sent it. `Unknown` for an unknown id or no carried block
+    /// at `pos`, `Unavailable` off a server.
+    #[access(WorldOnly)]
+    fn set_structure_block_entity(
+        &mut self,
+        id: MovingStructureId,
+        pos: [i32; 3],
+        nbt: Option<Compound>,
     ) -> Result<(), MovingStructureError>;
     /// Side: server.
     /// What the server knows of structure `id`, or None for an unknown id and off a server.

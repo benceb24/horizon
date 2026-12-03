@@ -96,9 +96,10 @@ checks where it may go. A disassembly into an occupied place drops what can't be
 (`nearest_quarter_turns`) and the anchor to the nearest block, then places each block at its turned
 position: its state turned with it (vanilla's `BlockState.rotate` about y, which mods' `rotate` part
 answers; the `facing` and `axis` properties about x and z, kept where the block has no such value),
-its block entity data loaded back, neighbours told once every block is in. A place taken by a block
-that can't be replaced (not air or a replaceable block) gets the carried block's loot dropped there
-instead, as Create drops it. The `DisassemblyReport` gives where the anchor landed, the quarter turns
+its block entity data loaded back, neighbours told once every block is in. A block already in a carried
+block's place is broken (dropping what it drops) and the carried block placed, as Create's
+`addBlocksToWorld` does; where that block can't be broken, or the carried block has no collision box
+and it has one, the carried block's loot drops there instead. The `DisassemblyReport` gives where the anchor landed, the quarter turns
 used (about x, then y, then z), and how many blocks were placed and dropped. The structure is gone
 after, and its clients forget it.
 
@@ -115,6 +116,9 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
   (`data/horizon/moving_structures.dat`) and keep their numbers, so after a load a mod finds its own
   again by number (kept in a controller's block entity) or by `kind`.
 - `set_structure_data(id, data)` replaces the mod's data; clients get it with the structure.
+- `set_structure_block_entity(id, pos, nbt)` replaces the block entity data of the carried block at
+  local `pos`: what a moving inventory holds (a drill filling a carried chest). It goes back into the
+  level with the block on disassembly; clients aren't sent it.
 - On a client, `host.client_structures()` lists the structures the client was sent with their pose
   this tick and the server's mod data: what a client mod draws extra parts on.
 

@@ -35,6 +35,11 @@ pub use generated::DECLARED;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Generic(Placement),
+    /// `DirectionalAxisKineticBlock`: facing away from the player (towards when sneaking), the
+    /// shaft across it lined up with a shaft beside it.
+    DirectionalAxis,
+    /// `HorizontalAxisKineticBlock`: the axis of the shafts beside it, else across the look.
+    HorizontalAxisKinetic,
     /// `BeltTunnelBlock.getTunnelState`: along the belt below, open towards outputs beside it.
     Tunnel,
     /// `RotatedPillarKineticBlock`: line up with a neighbour's shaft.
@@ -113,6 +118,11 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "steam_engine" => Rule::SteamEngine,
         "hose_pulley" => Rule::HosePulley,
         "smart_fluid_pipe" => Rule::SmartPipe,
+        "mechanical_bearing" | "windmill_bearing" | "mechanical_drill" => Rule::Directional,
+        "mechanical_piston" | "sticky_mechanical_piston" | "gantry_carriage" | "deployer" => {
+            Rule::DirectionalAxis
+        }
+        "rope_pulley" => Rule::HorizontalAxisKinetic,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         _ => Rule::Generic(declared?),
@@ -419,6 +429,37 @@ pub fn place(
                 _ => looking.opposite(),
             };
             set.push(("facing", facing.name()));
+        }
+        Rule::DirectionalAxis => {
+            let facing = if sneaking { looking } else { looking.opposite() };
+            let shaft_at = |side: Dir| shaft_towards(level, add(pos, side.normal()), side.opposite());
+            let along = if facing.axis() != Axis::Y {
+                if shaft_at(Dir::Up) || shaft_at(Dir::Down) {
+                    facing.axis() == Axis::X
+                } else {
+                    facing.axis() == Axis::Z
+                }
+            } else {
+                let sides: Vec<Dir> = [Dir::North, Dir::East, Dir::South, Dir::West]
+                    .into_iter()
+                    .filter(|s| shaft_at(*s))
+                    .collect();
+                match preferred_of(&sides) {
+                    Some(side) => side.axis() == Axis::X,
+                    None => horizontal_looking(ctx.yaw).axis() == Axis::X,
+                }
+            };
+            set.push(("facing", facing.name()));
+            set.push(("axis_along_first", if along { "true" } else { "false" }));
+        }
+        Rule::HorizontalAxisKinetic => {
+            let axis = match preferred_of(&shaft_sides(level, pos, true)) {
+                Some(side) => side.axis(),
+                // `getHorizontalDirection().getClockWise()`: across the look.
+                None if horizontal_looking(ctx.yaw).axis() == Axis::X => Axis::Z,
+                None => Axis::X,
+            };
+            set.push(("axis", axis.name()));
         }
         Rule::HorizontalKinetic => {
             let facing = match preferred_facing(level, pos, true) {

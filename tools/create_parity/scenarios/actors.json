@@ -1,0 +1,2517 @@
+{
+ "feature": "actors",
+ "scenarios": [
+  {
+   "name": "drill_static",
+   "what": "A drill driven at 16 rpm breaks the stone in front of it and drops cobblestone.",
+   "setup": [
+    "setblock @(0,0,0) create:mechanical_drill[facing=east]",
+    "setblock @(-1,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) minecraft:stone",
+    "setblock @(1,1,0) minecraft:stone"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "progress +40",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Progress"
+    },
+    {
+     "probe": "stone +40",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "stone +120",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "progress +120",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Progress"
+    },
+    {
+     "probe": "drops +120",
+     "items": [
+      1,
+      0,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "piston_drill",
+   "what": "A piston pushes a drill into stone and cobblestone: the contraption stalls while the drill breaks each block.",
+   "setup": [
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(3,0,0) create:mechanical_drill[facing=east]",
+    "setblock @(4,0,0) minecraft:stone",
+    "setblock @(5,0,0) minecraft:cobblestone"
+   ],
+   "steps": [
+    {
+     "tick": 30
+    },
+    {
+     "probe": "offset +30",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +30",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +30",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "offset +60",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +60",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +60",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "offset +90",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +90",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +90",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "offset +120",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +120",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +120",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "offset +160",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +160",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +160",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "offset +200",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +200",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +200",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "offset +240",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +240",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +240",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "offset +300",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "stone +300",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cobble +300",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:cobblestone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "drill +400",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "create:mechanical_drill",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drops +400",
+     "items": [
+      5,
+      0,
+      0
+     ],
+     "r": 3
+    }
+   ]
+  },
+  {
+   "name": "piston_drill_storage",
+   "what": "The same drill with a chest stuck on with slime: what it breaks goes into the chest.",
+   "setup": [
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(3,0,0) create:mechanical_drill[facing=east]",
+    "setblock @(4,0,0) minecraft:stone",
+    "setblock @(5,0,0) minecraft:cobblestone",
+    "setblock @(3,1,0) minecraft:slime_block",
+    "setblock @(3,2,0) minecraft:chest[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 400
+    },
+    {
+     "probe": "drill",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "create:mechanical_drill",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "chest",
+     "contents": [
+      6,
+      2,
+      0
+     ]
+    },
+    {
+     "probe": "loose drops",
+     "items": [
+      5,
+      0,
+      0
+     ],
+     "r": 3
+    },
+    {
+     "probe": "slime",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:slime_block",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "chest block",
+     "block": [
+      6,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:chest",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "piston_harvester",
+   "what": "A harvester pushed over ripe wheat, half-grown wheat and ripe carrots: ripe crops are cut and replanted.",
+   "setup": [
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(3,0,0) create:mechanical_harvester[facing=east]",
+    "setblock @(4,-1,0) minecraft:farmland[moisture=7]",
+    "setblock @(5,-1,0) minecraft:farmland[moisture=7]",
+    "setblock @(6,-1,0) minecraft:farmland[moisture=7]",
+    "setblock @(4,0,0) minecraft:wheat[age=7]",
+    "setblock @(5,0,0) minecraft:wheat[age=3]",
+    "setblock @(6,0,0) minecraft:carrots[age=7]"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "x=4 +60",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:wheat[age=7]",
+      "minecraft:wheat[age=3]",
+      "minecraft:wheat[age=0]",
+      "minecraft:carrots[age=7]",
+      "minecraft:carrots[age=0]",
+      "create:mechanical_harvester",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=5 +60",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:wheat[age=7]",
+      "minecraft:wheat[age=3]",
+      "minecraft:wheat[age=0]",
+      "minecraft:carrots[age=7]",
+      "minecraft:carrots[age=0]",
+      "create:mechanical_harvester",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=6 +60",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:wheat[age=7]",
+      "minecraft:wheat[age=3]",
+      "minecraft:wheat[age=0]",
+      "minecraft:carrots[age=7]",
+      "minecraft:carrots[age=0]",
+      "create:mechanical_harvester",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "offset +60",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 140
+    },
+    {
+     "probe": "x=4 +200",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:wheat[age=7]",
+      "minecraft:wheat[age=3]",
+      "minecraft:wheat[age=0]",
+      "minecraft:carrots[age=7]",
+      "minecraft:carrots[age=0]",
+      "create:mechanical_harvester",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=5 +200",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:wheat[age=7]",
+      "minecraft:wheat[age=3]",
+      "minecraft:wheat[age=0]",
+      "minecraft:carrots[age=7]",
+      "minecraft:carrots[age=0]",
+      "create:mechanical_harvester",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=6 +200",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:wheat[age=7]",
+      "minecraft:wheat[age=3]",
+      "minecraft:wheat[age=0]",
+      "minecraft:carrots[age=7]",
+      "minecraft:carrots[age=0]",
+      "create:mechanical_harvester",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "piston_plough",
+   "what": "A plough pushed over grass: it breaks the plants it meets and tills the ground under it.",
+   "setup": [
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(3,0,0) create:mechanical_plough[facing=east]",
+    "setblock @(4,0,0) minecraft:short_grass",
+    "setblock @(6,0,0) minecraft:poppy"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "ground x=3",
+     "block": [
+      3,
+      -1,
+      0
+     ],
+     "is": [
+      "minecraft:farmland",
+      "minecraft:grass_block",
+      "minecraft:dirt"
+     ]
+    },
+    {
+     "probe": "ground x=4",
+     "block": [
+      4,
+      -1,
+      0
+     ],
+     "is": [
+      "minecraft:farmland",
+      "minecraft:grass_block",
+      "minecraft:dirt"
+     ]
+    },
+    {
+     "probe": "ground x=5",
+     "block": [
+      5,
+      -1,
+      0
+     ],
+     "is": [
+      "minecraft:farmland",
+      "minecraft:grass_block",
+      "minecraft:dirt"
+     ]
+    },
+    {
+     "probe": "ground x=6",
+     "block": [
+      6,
+      -1,
+      0
+     ],
+     "is": [
+      "minecraft:farmland",
+      "minecraft:grass_block",
+      "minecraft:dirt"
+     ]
+    },
+    {
+     "probe": "plant x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:short_grass",
+      "minecraft:poppy",
+      "create:mechanical_plough",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "plant x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:short_grass",
+      "minecraft:poppy",
+      "create:mechanical_plough",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "piston_saw_fells",
+   "what": "A saw pushed into a small oak: it cuts the trunk and fells the tree.",
+   "setup": [
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(3,0,0) create:mechanical_saw[facing=east,axis_along_first=true]",
+    "setblock @(4,0,0) minecraft:oak_log",
+    "setblock @(4,1,0) minecraft:oak_log",
+    "setblock @(4,2,0) minecraft:oak_log",
+    "setblock @(4,3,0) minecraft:oak_leaves[persistent=false,distance=1]",
+    "setblock @(5,3,0) minecraft:oak_leaves[persistent=false,distance=2]"
+   ],
+   "steps": [
+    {
+     "tick": 30
+    },
+    {
+     "probe": "log +30",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:oak_log",
+      "minecraft:oak_leaves",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "offset +30",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 170
+    },
+    {
+     "probe": "y=0 +200",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:oak_log",
+      "minecraft:oak_leaves",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1 +200",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_log",
+      "minecraft:oak_leaves",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2 +200",
+     "block": [
+      4,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_log",
+      "minecraft:oak_leaves",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3 +200",
+     "block": [
+      4,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:oak_log",
+      "minecraft:oak_leaves",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "saw +200",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "create:mechanical_saw",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "offset +200",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    }
+   ]
+  },
+  {
+   "name": "bearing_drill",
+   "what": "A bearing turns a drill (stuck on with slime) through four stones: it stops at each until the drill breaks it. Its motor is taken away at the end so the contraption is put down before the next scene.",
+   "setup": [
+    "setblock @(0,-1,0) create:creative_motor[facing=up]",
+    "setblock @(0,0,0) create:mechanical_bearing[facing=up]",
+    "setblock @(0,1,0) minecraft:slime_block",
+    "setblock @(1,1,0) create:mechanical_drill[facing=east]",
+    "setblock @(2,1,0) minecraft:stone",
+    "setblock @(0,1,2) minecraft:stone",
+    "setblock @(0,1,-2) minecraft:stone",
+    "setblock @(-2,1,0) minecraft:stone"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "angle +20",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +20",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +20",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +20",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +20",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "angle +60",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +60",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +60",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +60",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +60",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "angle +100",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +100",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +100",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +100",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +100",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "angle +140",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +140",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +140",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +140",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +140",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "angle +200",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +200",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +200",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +200",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +200",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "angle +260",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +260",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +260",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +260",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +260",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "angle +320",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +320",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +320",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +320",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +320",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "angle +400",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "stone [2, 1, 0] +400",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, 2] +400",
+     "block": [
+      0,
+      1,
+      2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [0, 1, -2] +400",
+     "block": [
+      0,
+      1,
+      -2
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "stone [-2, 1, 0] +400",
+     "block": [
+      -2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "setblock @(0,-1,0) minecraft:stone",
+     "cleanup": true
+    },
+    {
+     "tick": 5,
+     "cleanup": true
+    }
+   ]
+  },
+  {
+   "name": "gantry_east_motor",
+   "what": "A gantry carriage with a plank on a seven-block gantry shaft driven from its start: where it rides and where it stops.",
+   "setup": [
+    "setblock @(0,0,0) create:gantry_shaft[facing=east,part=start,powered=false]",
+    "setblock @(1,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(2,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(3,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(4,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(5,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(6,0,0) create:gantry_shaft[facing=east,part=end,powered=false]",
+    "setblock @(2,1,0) create:gantry_carriage[facing=up,axis_along_first=false]",
+    "setblock @(2,2,0) minecraft:oak_planks",
+    "setblock @(-1,0,0) create:creative_motor[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "carriage x=0 +10",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +10",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +10",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +10",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +10",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +10",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +10",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "carriage x=0 +40",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +40",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +40",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +40",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +40",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +40",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +40",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "carriage x=0 +80",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +80",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +80",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +80",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +80",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +80",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +80",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "carriage x=0 +160",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +160",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +160",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +160",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +160",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +160",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +160",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 140
+    },
+    {
+     "probe": "carriage x=0 +300",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +300",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +300",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +300",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +300",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +300",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +300",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=0",
+     "block": [
+      0,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=1",
+     "block": [
+      1,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=3",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=4",
+     "block": [
+      4,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=5",
+     "block": [
+      5,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=6",
+     "block": [
+      6,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gantry_west_motor",
+   "what": "The same gantry driven from its end (the other way round).",
+   "setup": [
+    "setblock @(0,0,0) create:gantry_shaft[facing=east,part=start,powered=false]",
+    "setblock @(1,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(2,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(3,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(4,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(5,0,0) create:gantry_shaft[facing=east,part=middle,powered=false]",
+    "setblock @(6,0,0) create:gantry_shaft[facing=east,part=end,powered=false]",
+    "setblock @(2,1,0) create:gantry_carriage[facing=up,axis_along_first=false]",
+    "setblock @(2,2,0) minecraft:oak_planks",
+    "setblock @(7,0,0) create:creative_motor[facing=west]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "carriage x=0 +10",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +10",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +10",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +10",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +10",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +10",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +10",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "carriage x=0 +40",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +40",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +40",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +40",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +40",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +40",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +40",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "carriage x=0 +80",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +80",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +80",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +80",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +80",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +80",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +80",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "carriage x=0 +160",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +160",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +160",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +160",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +160",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +160",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +160",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 140
+    },
+    {
+     "probe": "carriage x=0 +300",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=1 +300",
+     "block": [
+      1,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=2 +300",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=3 +300",
+     "block": [
+      3,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=4 +300",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=5 +300",
+     "block": [
+      5,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "carriage x=6 +300",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=0",
+     "block": [
+      0,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=1",
+     "block": [
+      1,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=3",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=4",
+     "block": [
+      4,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=5",
+     "block": [
+      5,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks x=6",
+     "block": [
+      6,
+      2,
+      0
+     ],
+     "is": [
+      "create:gantry_carriage",
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  }
+ ]
+}

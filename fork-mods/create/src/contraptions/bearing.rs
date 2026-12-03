@@ -30,6 +30,10 @@ pub const ANGLE: &str = "Angle";
 const PREV_SPEED: &str = "HorizonPrevSpeed";
 const ASSEMBLE: &str = "HorizonAssemble";
 pub const SAILS: &str = "HorizonSails";
+/// Port key: the angle the actors last saw (the contraption entity's `prevAngle`).
+const ACTOR_ANGLE: &str = "HorizonActorAngle";
+/// Port key: an actor holds the contraption still (clients stop turning the top).
+pub const STALLED: &str = "HorizonStalled";
 
 /// `minimumWindmillSails`, `windmillSailsPerRPM`.
 pub const MIN_SAILS: i32 = 8;
@@ -111,6 +115,8 @@ fn assemble(
     };
     crate::GLUE.take(&*host, level.dimension_id(), &blocks, front, nbt);
     nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+    super::actors::start(host, id, nbt);
+    nbt.remove(&ACTOR_ANGLE.into());
     nbt.insert(RUNNING.into(), bool_tag(true));
     nbt.insert(ANGLE.into(), f32_tag(0.0));
     nbt.insert(SAILS.into(), Tag::Int(sails));
@@ -127,6 +133,7 @@ fn disassemble(
     if windmill {
         apply(host, nbt, facing, 0.0);
     }
+    super::actors::stop(host, level, nbt);
     if let Some(id) = super::structure_id(nbt)
         && let Ok(report) = host.disassemble_structure(id)
     {
@@ -140,6 +147,8 @@ fn disassemble(
 
 pub struct Out {
     pub changed: bool,
+    /// Clients need the angle again (an actor stalled it or let it go).
+    pub sync: bool,
     /// The bearing started or stopped: a windmill's generated speed changed.
     pub toggled: bool,
 }
@@ -160,6 +169,7 @@ pub fn tick(
 ) -> Out {
     let mut out = Out {
         changed: false,
+        sync: false,
         toggled: false,
     };
     let Some(facing) = level
@@ -177,6 +187,23 @@ pub fn tick(
     let prev = get_f32(nbt, PREV_SPEED);
     let running = get_bool(nbt, RUNNING);
     let mut angle = get_f32(nbt, ANGLE);
+    // The contraption's actors tick before the bearing, with the angle it turned last tick
+    // (`ControlledContraptionEntity.angleDelta`).
+    let stalled = running && {
+        let last = match nbt.get(&ACTOR_ANGLE.into()) {
+            Some(Tag::Float(_)) => get_f32(nbt, ACTOR_ANGLE),
+            _ => angle,
+        };
+        nbt.insert(ACTOR_ANGLE.into(), f32_tag(angle));
+        let drive = super::actors::Drive {
+            bearing: Some((facing, angle - last)),
+        };
+        super::actors::tick(host, level, nbt, drive)
+    };
+    if stalled != get_bool(nbt, STALLED) {
+        nbt.insert(STALLED.into(), bool_tag(stalled));
+        out.sync = true;
+    }
     if speed != prev {
         nbt.insert(PREV_SPEED.into(), f32_tag(speed));
         if !windmill {
@@ -193,8 +220,12 @@ pub fn tick(
         nbt.insert(ASSEMBLE.into(), bool_tag(false));
         out.changed = true;
         if running {
-            // A windmill toggles off; a mechanical bearing stops when its speed is 0.
-            if windmill || speed == 0.0 {
+            // A windmill toggles off; a mechanical bearing stops when its speed is 0, as its
+            // movement mode (`ScrollValue`) lets it: always, near where it started, never.
+            let mode = get_i32(nbt, crate::kinetics::world::SCROLL_VALUE);
+            let near = angle.abs() < 22.5 || angle.abs() > 337.5;
+            let may = mode == 0 || mode == 1 && near;
+            if windmill || speed == 0.0 && may {
                 disassemble(host, level, nbt, facing, windmill);
                 out.toggled = true;
                 return out;
@@ -222,8 +253,10 @@ pub fn tick(
     } else {
         speed
     };
-    let new = angle + rpm * 0.3;
-    angle = new % 360.0;
+    if !stalled {
+        let new = angle + rpm * 0.3;
+        angle = new % 360.0;
+    }
     nbt.insert(ANGLE.into(), f32_tag(angle));
     apply(host, nbt, facing, angle);
     out.changed = true;

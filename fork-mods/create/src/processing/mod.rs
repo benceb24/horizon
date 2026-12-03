@@ -3,6 +3,7 @@ pub mod basin;
 pub mod burner;
 pub mod crusher;
 pub mod depot;
+pub mod drill;
 pub mod fan;
 pub mod items;
 pub mod millstone;

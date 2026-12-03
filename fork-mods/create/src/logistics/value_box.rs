@@ -201,6 +201,28 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, si
             let y = if bool_prop(host, level, pos, "ceiling") { 13.0 } else { 3.0 };
             Some(rotate(voxel(8.0, y, 15.5), horizontal_angle(side), Axis::Y))
         }
+        // `DirectionalExtenderScrollOptionSlot`: the movement mode on the sides off the facing
+        // (and a piston's shaft), set back an eighth from the front.
+        ("mechanical_piston" | "sticky_mechanical_piston" | "mechanical_bearing", 0) => {
+            let facing = dir_prop(host, level, pos, "facing")?;
+            if side.axis() == facing.axis() {
+                return None;
+            }
+            if path != "mechanical_bearing" {
+                let along = bool_prop(host, level, pos, "axis_along_first");
+                if side.axis() == crate::kinetics::kinds::gauge_axis(facing, along) {
+                    return None;
+                }
+            }
+            let v = sided(voxel(8.0, 8.0, 15.5), side);
+            let n = facing.normal();
+            Some([
+                v[0] - f64::from(n[0]) * 0.125,
+                v[1] - f64::from(n[1]) * 0.125,
+                v[2] - f64::from(n[2]) * 0.125,
+            ])
+        }
+        ("rope_pulley", 0) => (side == Dir::Up).then(|| sided(voxel(8.0, 8.0, 15.5), side)),
         ("creative_motor", 0) => {
             let facing = dir_prop(host, level, pos, "facing")?;
             if facing.axis() != Axis::Y && side == Dir::Down || side.axis() == facing.axis() {
@@ -251,7 +273,10 @@ fn rotations(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: Di
             }
             r
         }
-        "create:deployer" => {
+        "create:deployer"
+        | "create:mechanical_piston"
+        | "create:sticky_mechanical_piston"
+        | "create:mechanical_bearing" => {
             let mut r = Vec::new();
             if side.axis() == Axis::Y
                 && let Some(facing) = dir_prop(host, level, pos, "facing")
@@ -320,6 +345,10 @@ pub fn kinds(id: &str) -> &'static [Kind] {
         "create:brass_tunnel" => &[Kind::SidedFilter, Kind::Option(6)],
         "create:mechanical_arm" => &[Kind::Option(3)],
         "create:creative_motor" => &[Kind::Speed],
+        "create:mechanical_piston"
+        | "create:sticky_mechanical_piston"
+        | "create:mechanical_bearing"
+        | "create:rope_pulley" => &[Kind::Option(3)],
         _ => &[],
     }
 }
@@ -430,7 +459,21 @@ pub struct Board {
     pub milestone: i32,
     /// `ScrollOptionSettingsFormatter`: one icon per value, named by these keys.
     pub options: &'static [&'static str],
+    /// Where the first option's icon is in `icons.png` (`AllIcons`); the rest follow it.
+    pub icons: [f32; 2],
 }
+
+const MOVE_MODES: &[&str] = &[
+    "create.contraptions.movement_mode.move_place",
+    "create.contraptions.movement_mode.move_place_returned",
+    "create.contraptions.movement_mode.move_never_place",
+];
+
+const ROTATE_MODES: &[&str] = &[
+    "create.contraptions.movement_mode.rotate_place",
+    "create.contraptions.movement_mode.rotate_place_returned",
+    "create.contraptions.movement_mode.rotate_never_place",
+];
 
 const ARM_MODES: &[&str] = &[
     "create.mechanical_arm.selection_mode.round_robin",
@@ -461,21 +504,46 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
                 max: filter_max(host, filter.as_ref()) as i32,
                 milestone: 16,
                 options: &[],
+                icons: [0.0, 0.0],
             }
         }
-        Kind::Option(n) => Board {
-            title: "create.logistics.when_multiple_outputs_available",
-            rows: vec!["Select".into()],
-            max: n - 1,
-            milestone: 1,
-            options: if id == "create:mechanical_arm" { ARM_MODES } else { TUNNEL_MODES },
-        },
+        Kind::Option(n) => {
+            let (title, options, icons) = match id {
+                "create:mechanical_arm" => (
+                    "create.logistics.when_multiple_outputs_available",
+                    ARM_MODES,
+                    [64.0, 64.0],
+                ),
+                "create:mechanical_bearing" => {
+                    ("create.contraptions.movement_mode", ROTATE_MODES, [96.0, 16.0])
+                }
+                "create:mechanical_piston"
+                | "create:sticky_mechanical_piston"
+                | "create:rope_pulley" => {
+                    ("create.contraptions.movement_mode", MOVE_MODES, [144.0, 16.0])
+                }
+                _ => (
+                    "create.logistics.when_multiple_outputs_available",
+                    TUNNEL_MODES,
+                    [64.0, 48.0],
+                ),
+            };
+            Board {
+                title,
+                rows: vec!["Select".into()],
+                max: n - 1,
+                milestone: 1,
+                options,
+                icons,
+            }
+        }
         Kind::Speed => Board {
             title: "create.kinetics.creative_motor.rotation_speed",
             rows: vec!["\u{27f3}".into(), "\u{27f2}".into()],
             max: 256,
             milestone: 32,
             options: &[],
+            icons: [0.0, 0.0],
         },
     }
 }

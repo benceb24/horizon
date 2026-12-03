@@ -180,9 +180,10 @@ def material(name):
 # Kinetic and machine blocks drawn by their block entity: the chunk mesh leaves their model out.
 # Shafts and cogwheels: `BracketedKineticBlockModel` gives the chunk only a bracket; the rest return
 # `RenderShape.ENTITYBLOCK_ANIMATED` in Create (`CrushingWheelBlock`, `HandCrankBlock` and the
-# valve handles, `LargeWaterWheelBlock`, `TurntableBlock`, `BeltBlock` without a casing).
+# valve handles, `LargeWaterWheelBlock`, `TurntableBlock`, `BeltBlock` without a casing,
+# `GantryShaftBlock`).
 ANIMATED = {"shaft", "cogwheel", "large_cogwheel", "powered_shaft", "crushing_wheel", "hand_crank",
-            "large_water_wheel", "turntable", "belt", "copper_valve_handle"} | {
+            "large_water_wheel", "turntable", "belt", "copper_valve_handle", "gantry_shaft"} | {
     f"{c}_valve_handle" for c in COLOURS}
 # Full blocks Create registers with `noOcclusion` (their block entity draws parts inside, lit by
 # the light in the block's own cell, which an occluding block would keep at 0). The fan draws its

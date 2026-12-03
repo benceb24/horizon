@@ -24,6 +24,28 @@ pub const INITIAL: &str = "InitialOffset";
 const PREV_SPEED: &str = "HorizonPrevSpeed";
 const ASSEMBLE: &str = "HorizonAssemble";
 const BLOCKS: &str = "HorizonBlocks";
+/// Port key: `waitingForSpeedChange`.
+const WAITING: &str = "HorizonWaiting";
+
+/// `tryDisassemble`: as the movement mode (`ScrollValue`) lets it; true when put down.
+fn try_disassemble(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+    range: i32,
+) -> bool {
+    let mode = get_i32(nbt, crate::kinetics::world::SCROLL_VALUE);
+    let at = grid(get_f32(nbt, OFFSET), range);
+    if mode == 2 || mode == 1 && at != get_i32(nbt, INITIAL) {
+        nbt.insert(WAITING.into(), bool_tag(true));
+        nbt.insert(OFFSET.into(), f32_tag(at as f32));
+        pose(host, nbt, at as f32);
+        return false;
+    }
+    disassemble(host, level, pos, nbt, range);
+    true
+}
 
 /// `kinetics.maxRopeLength`.
 pub const MAX_ROPE: i32 = 384;
@@ -65,15 +87,15 @@ fn collides_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool
 }
 
 /// The carried blocks' offsets from the anchor, those with a collision box.
-fn cells(nbt: &Compound) -> HashSet<[i32; 3]> {
-    let mut out = HashSet::new();
+fn cells(nbt: &Compound) -> std::collections::HashMap<[i32; 3], i32> {
+    let mut out = std::collections::HashMap::new();
     if let Some(Tag::List(list)) = nbt.get(&BLOCKS.into()) {
         for t in list.iter() {
             if let Tag::IntArray(v) = t
-                && v.len() == 4
+                && v.len() >= 4
                 && v[3] != 0
             {
-                out.insert([v[0], v[1], v[2]]);
+                out.insert([v[0], v[1], v[2]], v.get(4).copied().unwrap_or(0));
             }
         }
     }
@@ -84,21 +106,22 @@ fn cells(nbt: &Compound) -> HashSet<[i32; 3]> {
 fn colliding(
     host: &dyn mod_api::Host,
     level: LevelRef,
-    cells: &HashSet<[i32; 3]>,
+    cells: &std::collections::HashMap<[i32; 3], i32>,
     anchor: [i32; 3],
     down: bool,
 ) -> bool {
     let dy = if down { -1 } else { 1 };
     cells
         .iter()
-        .filter(|q| !cells.contains(&[q[0], q[1] + dy, q[2]]))
-        .any(|q| {
+        .filter(|(q, _)| !cells.contains_key(&[q[0], q[1] + dy, q[2]]))
+        .any(|(q, &code)| {
             let at = [anchor[0] + q[0], anchor[1] + q[1], anchor[2] + q[2]];
             // The anchor going up may enter its own magnet's place.
             if !down && *q == [0, 0, 0] && id_at(host, level, at) == "create:pulley_magnet" {
                 return false;
             }
-            collides_at(host, level, at)
+            super::actors::blocks_move(host, level, code, at)
+                .unwrap_or_else(|| collides_at(host, level, at))
         })
 }
 
@@ -129,11 +152,15 @@ pub fn tick(
     let speed = get_f32(nbt, SPEED);
     let prev = get_f32(nbt, PREV_SPEED);
     let running = get_bool(nbt, RUNNING);
+    // The contraption's actors tick before its controller (entities before block entities).
+    let stalled =
+        running && super::actors::tick(host, level, nbt, super::actors::Drive { bearing: None });
     let mut offset = get_f32(nbt, OFFSET);
     let range = range(pos, min_y);
     if speed != prev {
         nbt.insert(PREV_SPEED.into(), f32_tag(speed));
         nbt.insert(ASSEMBLE.into(), bool_tag(true));
+        nbt.remove(&WAITING.into());
         if running && prev != 0.0 && speed != 0.0 && speed.signum() != prev.signum() {
             offset = ((offset * 16.0).round() as i32 / 16) as f32;
             nbt.insert(OFFSET.into(), f32_tag(offset));
@@ -147,7 +174,7 @@ pub fn tick(
         out.sync = true;
         if running {
             if speed == 0.0 {
-                disassemble(host, level, pos, nbt, range);
+                try_disassemble(host, level, pos, nbt, range);
             }
         } else if speed != 0.0 {
             assemble(host, level, pos, nbt, speed, range, glue);
@@ -155,6 +182,14 @@ pub fn tick(
         return out;
     }
     if !running {
+        return out;
+    }
+    if get_bool(nbt, WAITING) {
+        return out;
+    }
+    if stalled {
+        // An actor is breaking a block: the contraption holds still.
+        out.changed = true;
         return out;
     }
     let m = movement_speed(speed);
@@ -178,7 +213,7 @@ pub fn tick(
             let g = grid(offset, range) as f32;
             offset = grid(g - m, range) as f32;
             nbt.insert(OFFSET.into(), f32_tag(offset));
-            disassemble(host, level, pos, nbt, range);
+            try_disassemble(host, level, pos, nbt, range);
             out.changed = true;
             out.sync = true;
             return out;
@@ -191,7 +226,7 @@ pub fn tick(
     if offset <= 0.0 || offset >= range as f32 {
         let at = if offset <= 0.0 { 0.0 } else { range as f32 };
         nbt.insert(OFFSET.into(), f32_tag(at));
-        disassemble(host, level, pos, nbt, range);
+        try_disassemble(host, level, pos, nbt, range);
         return out;
     }
     pose(host, nbt, offset);
@@ -269,8 +304,9 @@ fn assemble(
             .and_then(|s| level.block_shape(&*host, s, *b, mod_api::BlockShapeKind::Collision))
             .is_some_and(|boxes| !boxes.is_empty());
         let q = [b[0] - anchor[0], b[1] - anchor[1], b[2] - anchor[2]];
+        let actor = super::actors::code_at(&*host, level, *b);
         list.push(Tag::IntArray(
-            vec![q[0], q[1], q[2], collides as i32].into(),
+            vec![q[0], q[1], q[2], collides as i32, actor].into(),
         ));
     }
     nbt.insert(BLOCKS.into(), Tag::List(list.into()));
@@ -302,6 +338,7 @@ fn assemble(
             .with_kind("create:pulley");
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+            super::actors::start(host, id, nbt);
             crate::GLUE.take(&*host, level.dimension_id(), &blocks, anchor, nbt);
         }
     } else {
@@ -333,6 +370,7 @@ fn disassemble(
             let _ = level.set_block(host, below(pos, k), rope, flags);
         }
     }
+    super::actors::stop(host, level, nbt);
     if let Some(id) = super::structure_id(nbt)
         && let Ok(report) = host.disassemble_structure(id)
     {
@@ -341,6 +379,7 @@ fn disassemble(
     nbt.remove(&STRUCTURE.into());
     nbt.remove(&BLOCKS.into());
     nbt.insert(RUNNING.into(), bool_tag(false));
+    nbt.remove(&WAITING.into());
     nbt.insert(INITIAL.into(), Tag::Int(0));
 }
 
