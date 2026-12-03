@@ -344,6 +344,49 @@ fn uses_name(code: &str, name: &str) -> bool {
         .any(|(at, _)| !code[..at].ends_with(ident) && !code[at + name.len()..].starts_with(ident))
 }
 
+/// Whether `code` declares `name` (an input, a global, a local or a parameter): a type or
+/// qualifier word right before it.
+fn declares(code: &str, name: &str) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    code.match_indices(name).any(|(at, _)| {
+        let before = code[..at].trim_end();
+        !code[..at].ends_with(ident)
+            && !code[at + name.len()..].starts_with(ident)
+            && before.ends_with(ident)
+            && !before.ends_with("return")
+    })
+}
+
+/// A gbuffers vertex stage with the core-profile attributes the game gives the draw declared
+/// where the stage reads them without declaring them: Complementary's `gbuffers_line` reads
+/// `vaPosition` and `vaNormal` so. (Undeclared core matrices are the scan's: `core_matrix`.)
+/// `None`: nothing to declare.
+fn undeclared_attributes(pp: &Preprocessed, gbuffers: &GbuffersInputs) -> Option<Preprocessed> {
+    const ATTRIBUTES: [(&str, &str); 6] = [
+        ("vaPosition", "vec3"),
+        ("vaColor", "vec4"),
+        ("vaUV0", "vec2"),
+        ("vaUV1", "ivec2"),
+        ("vaUV2", "ivec2"),
+        ("vaNormal", "vec3"),
+    ];
+    let input = if pp.version.as_ref().is_none_or(|(v, _)| *v < 130) {
+        "attribute"
+    } else {
+        "in"
+    };
+    let declarations: Vec<String> = ATTRIBUTES
+        .iter()
+        .filter(|(name, _)| {
+            gbuffers.attributes.iter().any(|(n, _)| n == name)
+                && uses_name(&pp.code, name)
+                && !declares(&pp.code, name)
+        })
+        .map(|(name, ty)| format!("{input} {ty} {name};"))
+        .collect();
+    (!declarations.is_empty()).then(|| with_declaration(pp, &declarations.join(" ")))
+}
+
 fn translate(
     vertex: &Preprocessed,
     fragment: &Preprocessed,
@@ -376,6 +419,8 @@ fn translate(
         .filter(|g| g.water_mask)
         .map(|_| with_declaration(fragment, &format!("uniform sampler2D {WATER_MASK};")));
     let fragment = masked.as_ref().unwrap_or(fragment);
+    let declared = gbuffers.and_then(|g| undeclared_attributes(vertex, g));
+    let vertex = declared.as_ref().unwrap_or(vertex);
     // The boats' water patches (`GbuffersInputs::water_patches`): the vertex's camera-relative
     // place to the fragment, and the patches' boxes.
     let patches = gbuffers.is_some_and(|g| g.water_patches);
@@ -1369,8 +1414,45 @@ pub(super) fn split_sampler(ty: &str) -> (String, &'static str) {
     (base, if shadow { "samplerShadow" } else { "sampler" })
 }
 
-/// Parses and validates one stage; errors at the pack's files and lines.
+/// How deep naga's GLSL frontend may recurse while it parses and lowers a pack's stage: each
+/// statement, operator and call argument is a step, and an `else if` is a statement inside the
+/// `else`. naga's own default (32) suits its callers' 2 MiB thread stacks; packs nest deeper:
+/// Complementary picks a block's material in a tree of `if (mat < ...)` blocks 14 deep
+/// (`lib/materials/materialHandling/terrainIPBR.glsl`), around the material's own code.
+const GLSL_NESTING_LIMIT: u16 = 1024;
+
+/// The stack [`compile`] runs on. naga's frontend, validator and Horizon's passes over a module
+/// recurse once per nested block or expression: 120 nested blocks overflowed a test thread's
+/// 2 MiB in an unoptimized build, and 450 (900 steps) fit in this one there. The stack is only
+/// reserved; a shallow shader touches little of it.
+const COMPILE_STACK: usize = 128 << 20;
+
+fn parse_glsl(
+    kind: ShaderStage,
+    text: &str,
+) -> Result<naga::Module, naga::front::glsl::ParseErrors> {
+    Frontend::default().parse_with_nesting_limit(&Options::from(kind), text, GLSL_NESTING_LIMIT)
+}
+
+/// Parses and validates one stage; errors at the pack's files and lines. On a thread with a
+/// stack deep enough for [`GLSL_NESTING_LIMIT`] (packs load on threads with ordinary stacks).
 fn compile(stage: &Stage, text: &str, header_lines: usize) -> Result<naga::Module, Vec<Error>> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("glsl compile".into())
+            .stack_size(COMPILE_STACK)
+            .spawn_scoped(scope, || compile_here(stage, text, header_lines))
+            .expect("a thread to compile a shader stage")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn compile_here(
+    stage: &Stage,
+    text: &str,
+    header_lines: usize,
+) -> Result<naga::Module, Vec<Error>> {
     let specialized = image_parameters::rewrite(text).map_err(|message| {
         vec![Error {
             file: stage.pp.files.first().cloned().unwrap_or_default(),
@@ -1405,14 +1487,12 @@ fn compile(stage: &Stage, text: &str, header_lines: usize) -> Result<naga::Modul
         }
     };
     let parse = |text: &str| {
-        Frontend::default()
-            .parse(&Options::from(stage.kind), text)
-            .map_err(|e| {
-                e.errors
-                    .into_iter()
-                    .map(|e| at(text, e.meta, e.kind.to_string()))
-                    .collect::<Vec<_>>()
-            })
+        parse_glsl(stage.kind, text).map_err(|e| {
+            e.errors
+                .into_iter()
+                .map(|e| at(text, e.meta, e.kind.to_string()))
+                .collect::<Vec<_>>()
+        })
     };
     // naga's frontend refuses a few things GL takes: a scalar's swizzle (`f.x`, GLSL 4.20), a
     // matrix column's component written to (`m[1].y =`) and `min`/`max`/`clamp` of a `uint` and
@@ -1422,7 +1502,7 @@ fn compile(stage: &Stage, text: &str, header_lines: usize) -> Result<naga::Modul
     let mut tries = 0;
     let mut module = loop {
         tries += 1;
-        match Frontend::default().parse(&Options::from(stage.kind), &text) {
+        match parse_glsl(stage.kind, &text) {
             Ok(m) => break m,
             Err(e) => match e.errors.iter().find_map(|e| {
                 scalar_swizzle(&text, e)
@@ -1974,6 +2054,22 @@ mod tests {
         } else {
             translate_gbuffers(&vertex, &fragment, Target::Buffers, &inputs)
         }
+    }
+
+    /// Complementary's `gbuffers_line` reads `vaPosition` without declaring it, which is the
+    /// game's attribute; a stage's own variable of that name stays its own.
+    #[test]
+    fn an_undeclared_core_attribute_is_the_games() {
+        core_matrix_program(
+            "#version 130\nvoid main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(vaPosition, 1.0); }",
+            false,
+        )
+        .unwrap();
+        core_matrix_program(
+            "#version 130\nvoid main() { vec3 vaPosition = vec3(1.0); gl_Position = vec4(vaPosition, 1.0); }",
+            false,
+        )
+        .unwrap();
     }
 
     #[test]

@@ -66,10 +66,11 @@ Every preset also turns on the optimizations that leave the picture as it is: as
 
 Classic `shaders/` packs written for Distant Horizons draw Horizon's far terrain with their `dh_terrain` and `dh_water` programs: see [Distant terrain](#distant-terrain).
 
-Classic `shaders/` packs use GLSL. The translator allows up to 32 active nesting steps while parsing
-after macro expansion and while lowering expressions and composite types. If it needs to go deeper, it
-reports a source diagnostic. This is a depth limit, not a limit on the size or number of statements
-in the shader.
+Classic `shaders/` packs use GLSL. The translator allows up to 1024 active nesting steps while parsing
+after macro expansion and while lowering expressions and composite types (each statement, an `else if`
+included, each operator and each call argument is a step; Complementary's terrain needs more than
+naga's own 32), on a thread with a stack sized for it. If it needs to go deeper, it reports a source
+diagnostic. This is a depth limit, not a limit on the size or number of statements in the shader.
 
 `options.txt` keeps exactly vanilla's keys and values, so the options harness still compares it with vanilla; Horizon's settings live in `horizon-graphics.txt` beside it. Their defaults render as vanilla does: cave culling on, GPU, entity, particle and leaf culling off, no upload budgets, sky, fog and weather on, 100% resolution, no anti-aliasing, HDR off, the present mode following VSync. VSync on always waits for the display (Fifo), in a window and in fullscreen, as in vanilla; the present mode setting chooses how frames are shown only while VSync is off. Frame pacing defaults to Efficient: the limiter sleeps through the last half millisecond where vanilla spins, and paces frames on a fixed grid of slots (vanilla starts each slot when the thread wakes up, so every late wake-up lengthens a frame), which changes timing, not pixels.
 
