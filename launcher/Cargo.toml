@@ -141,3 +141,7 @@ opt-level = 3
 # d3dcompiler_47.dll instead of fxc.exe at build time, so the launcher cross-compiles from Linux.
 [patch.crates-io]
 gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
+# GPUI's Apple renderer, patched so a host without Xcode (Linux) builds it for macOS: its Metal
+# shaders are compiled when the launcher starts (newLibraryWithSource) instead of by `xcrun metal`
+# at build time. A Mac with Xcode still builds the metallib as before.
+gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
