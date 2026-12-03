@@ -131,6 +131,7 @@
   "horizon.options.search": "Search settings...",
   "horizon.studio.record.usage": "Usage: /studio record <start [name]|stop|status>",
   "horizon.studio.record.started": "Studio recording started: %s",
+  "horizon.mods.stopped": "The mod %s stopped after an error; its blocks no longer work until you restart the game. The game log says why.",
   "horizon.studio.record.saved": "Studio recording saved: %s",
   "horizon.studio.record.error": "Studio recording error: %s",
   "horizon.studio.record.status.active": "Studio recording active — %s s, %s packets, %s KB (%s)",

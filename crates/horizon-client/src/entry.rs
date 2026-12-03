@@ -74,6 +74,8 @@ pub struct CodeRuntime {
     pub initialize: fn(&[mod_api::PackageInfo]),
     pub refusal: fn(&str) -> Option<String>,
     pub startup_refused: fn(&str) -> bool,
+    /// The code mods stopped since the last call (a fault or a call past its time budget).
+    pub take_stopped: fn() -> Vec<String>,
 }
 static CODE_RUNTIME: std::sync::OnceLock<CodeRuntime> = std::sync::OnceLock::new();
 pub(crate) fn initialize_code(inventory: &[mod_api::PackageInfo]) {
@@ -86,6 +88,12 @@ pub(crate) fn code_startup_refused(id: &str) -> bool {
     CODE_RUNTIME
         .get()
         .is_some_and(|runtime| (runtime.startup_refused)(id))
+}
+/// The code mods stopped since the last call, for the player's chat.
+pub(crate) fn take_stopped_code() -> Vec<String> {
+    CODE_RUNTIME
+        .get()
+        .map_or_else(Vec::new, |runtime| (runtime.take_stopped)())
 }
 pub(crate) fn code_refusal(id: &str) -> Option<String> {
     CODE_RUNTIME.get().and_then(|runtime| (runtime.refusal)(id))
