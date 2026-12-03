@@ -519,10 +519,26 @@ def check_carts():
             ('screenshots of the cart carrying them (look at them)', all(Path(p).exists() for p in shots), ' '.join(shots))]
 
 
+def check_deployer_down():
+    """A down-facing deployer given cobblestone by a click on its front places it on the floor
+    (its fake player used to stand in that cell and block the placement)."""
+    x, z = 300, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y + 2} {z + 4} create:deployer[facing=down,axis_along_first=false]{{Mode:"USE"}}')
+    cmd(f'setblock {x + 4} {Y + 2} {z + 5} create:creative_motor[facing=north]{{ScrollValue:64}}')
+    ctl('tp', x + 4.5, Y, z + 2.6)
+    time.sleep(1)
+    hold('minecraft:cobblestone', 8)
+    ctl('interact', x + 4, Y + 2, z + 4, 'down')
+    wait_ticks(80)
+    placed = block(x + 4, Y, z + 4)
+    return [('the deployer places the cobblestone under it', 'cobblestone' in placed, placed)]
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
-          'turntable': check_turntable, 'carts': check_carts}
+          'turntable': check_turntable, 'carts': check_carts, 'deployer_down': check_deployer_down}
 
 
 def main():

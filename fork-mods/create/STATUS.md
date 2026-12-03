@@ -30,6 +30,14 @@ Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-
   inventory as contraption storage, the minecart contraption item (wrench pickup), activator
   rails ejecting the contraption, players riding seats on carts, chests drawn on any moving
   structure (block-entity-rendered blocks aren't meshed: carried chests are invisible).
+- **In game** (single player, real clicks, `ingame.py carts deployer_down`, all pass): a player
+  builds two assemblers by right-clicking a powered rail and a plain rail with the assembler item,
+  places planks on one and a redstone block beside it, and puts a minecart on a powered rail: the
+  cart takes the planks, speeds off and puts them down on the other assembler. Looked at in
+  screenshots: the carried blocks ride on the cart (after the draw fix), a leading drill's head
+  turns and the cart waits at stone with its crack showing. A down-facing deployer given
+  cobblestone by a click on its front places it; a piston-carried one paved a row (screenshot).
+  Not checked in game: the value box mode switch, rail-type swap by click, braking assemblers.
 - Harness (`scenarios/carts.json`, 5 scenes, all matching Create): a powered regular assembler
   takes a furnace and a backwards one puts it down turned half round; a powered-rail assembler
   brakes and puts down a casing with a torch; a leading drill breaks stone (the cart waits); a
