@@ -6,7 +6,9 @@
 //! server's number (long), the level id and the mod's kind (strings), the anchor's origin (three
 //! ints), the pivot (three doubles), the pose (position as three doubles, rotation as four
 //! doubles), the mod's data (network NBT), then a varint count of blocks, each its local
-//! position (three varints) and its state's network id (varint). A pose update (1) has a varint
+//! position (three varints) and its state's network id (varint), then a varint count of carried
+//! block entities, each its block's index (varint) and its data (network NBT, what clients draw
+//! it from). A pose update (1) has a varint
 //! count of (number, pose). A removal (2) has a varint count of numbers.
 use crate::{
     Error, Result,
@@ -42,6 +44,8 @@ pub struct StructureForm {
     pub data: Tag,
     /// Local position and network state id of each block.
     pub blocks: Vec<([i32; 3], u32)>,
+    /// The carried block entities' data, by index in `blocks`: what clients draw them from.
+    pub block_entities: Vec<(u32, Tag)>,
 }
 
 /// A change to what a client holds.
@@ -96,6 +100,12 @@ pub fn encode(message: &Message) -> Result<Vec<u8>> {
                     pos.iter().for_each(|&c| w.varint(c));
                     w.varint(*state as i32);
                 }
+                check_count(f.block_entities.len(), f.blocks.len())?;
+                w.varint(f.block_entities.len() as i32);
+                for (index, tag) in &f.block_entities {
+                    w.varint(*index as i32);
+                    w.nbt(tag);
+                }
             }
         }
         Message::Pose(poses) => {
@@ -143,6 +153,15 @@ pub fn decode(data: &[u8]) -> Result<Message> {
                     }
                     blocks.push((pos, state as u32));
                 }
+                let count = r.count(blocks.len())?;
+                let mut block_entities = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let index = r.varint()?;
+                    if index < 0 || index as usize >= blocks.len() {
+                        return Err(Error::new("structure sync: block entity index"));
+                    }
+                    block_entities.push((index as u32, r.nbt()?));
+                }
                 forms.push(StructureForm {
                     id,
                     level,
@@ -152,6 +171,7 @@ pub fn decode(data: &[u8]) -> Result<Message> {
                     pose,
                     data,
                     blocks,
+                    block_entities,
                 });
             }
             Message::Add(forms)
@@ -200,6 +220,10 @@ mod tests {
             pose,
             data: Tag::compound([("angle", Tag::Int(45))]),
             blocks: vec![([0, 0, 0], 1), ([-1, 2, 3], 4000)],
+            block_entities: vec![(
+                1,
+                Tag::compound([("id", Tag::String("minecraft:chest".into()))]),
+            )],
         }]);
         for message in [
             add,
