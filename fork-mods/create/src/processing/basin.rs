@@ -196,6 +196,19 @@ pub fn matching(
     let slots = depot::read_slots(&*host, level, pos, SLOTS)?;
     let fluids = crate::fluids::tanks::read(&*host, level, pos, FLUIDS, TANKS);
     let h = heat(&*host, level, pos);
+    // A check is a function of the basin's contents, its heat and the recipes in force: one that
+    // found nothing finds nothing again until one of them changes (Create checks again only on
+    // a change too, `BasinOperatingBlockEntity.basinChecker`).
+    let key = (kind.to_owned(), level.dimension_id().to_owned(), pos);
+    let fingerprint = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{slots:?}{fluids:?}{h:?}").hash(&mut hasher);
+        (crate::processing::recipes::data_load(), hasher.finish())
+    };
+    if !apply && FOUND_NOTHING.lock().unwrap().get(&key) == Some(&fingerprint) {
+        return None;
+    }
     let recipes = candidates(&*host, book, kind);
     let mut rng = items::Rng::new(seed);
     for recipe in recipes.iter() {
@@ -208,17 +221,53 @@ pub fn matching(
                     crate::fluids::tanks::write(host, level, pos, FLUIDS, &trial_fluids);
                 }
             }
+            FOUND_NOTHING.lock().unwrap().remove(&key);
             return Some(recipe.processing_time);
         }
     }
+    if !apply {
+        FOUND_NOTHING.lock().unwrap().insert(key, fingerprint);
+    }
     None
 }
+
+/// The last check of each basin that found no recipe: kind, dimension and position, with the
+/// data load and contents it saw.
+type Checked = std::collections::HashMap<(String, String, [i32; 3]), (u64, u64)>;
+static FOUND_NOTHING: std::sync::LazyLock<std::sync::Mutex<Checked>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// [`candidates`] of each kind for the current data load.
+type Candidates = std::collections::HashMap<String, (u64, std::sync::Arc<Vec<Recipe>>)>;
+static CANDIDATES: std::sync::LazyLock<std::sync::Mutex<Candidates>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The recipes a mixer (`create:mixing`) or a press (`create:compacting`) runs in a basin
 /// (`matchStaticFilters`): its own type's, and crafting recipes: shapeless ones of more than one
 /// ingredient that don't compress for the mixer, the ones of 4 or 9 of one ingredient for the
 /// press. Most item ingredients first (`getMatchingRecipes`).
-pub fn candidates(host: &dyn mod_api::Host, book: &Book, kind: &str) -> Vec<Recipe> {
+pub fn candidates(
+    host: &dyn mod_api::Host,
+    book: &Book,
+    kind: &str,
+) -> std::sync::Arc<Vec<Recipe>> {
+    let load = crate::processing::recipes::data_load();
+    if let Some((l, cached)) = CANDIDATES.lock().unwrap().get(kind)
+        && *l == load
+    {
+        return std::sync::Arc::clone(cached);
+    }
+    let out = std::sync::Arc::new(collect_candidates(host, book, kind));
+    if !out.is_empty() {
+        CANDIDATES
+            .lock()
+            .unwrap()
+            .insert(kind.to_owned(), (load, std::sync::Arc::clone(&out)));
+    }
+    out
+}
+
+fn collect_candidates(host: &dyn mod_api::Host, book: &Book, kind: &str) -> Vec<Recipe> {
     let mut out: Vec<Recipe> = book.of(host, kind).iter().cloned().collect();
     for r in book.of(host, "minecraft:crafting").iter() {
         if r.manual_only() {

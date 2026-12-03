@@ -264,32 +264,51 @@ impl Recipe {
     }
 }
 
-/// One type's parsed recipes and the stamp of the table they came from.
-type Parsed = (usize, Arc<Vec<Recipe>>);
+/// One type's parsed recipes and the data load they came from.
+type Parsed = (u64, Arc<Vec<Recipe>>);
 
-/// The parsed recipes of each type, read once per data load.
-#[derive(Default)]
-pub struct Book {
-    by_type: Mutex<HashMap<String, Parsed>>,
+/// Bumped on every server data load (`add_server_reload_listeners`): the recipes in force may
+/// have changed, so every cached table is read again.
+static DATA_LOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The parsed recipes of each type, shared by every [`Book`], read once per data load.
+static PARSED: std::sync::LazyLock<Mutex<HashMap<String, Parsed>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// A server data load started (world opened, `/reload`): recipes are read again on next use.
+pub fn data_loaded() {
+    DATA_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
+
+/// Which data load the cached recipes belong to.
+pub fn data_load() -> u64 {
+    DATA_LOADS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The parsed recipes of each type. Reading a type's table copies every recipe, JSON
+/// included, into the mod, so it is read once per data load, not on each use.
+#[derive(Default)]
+pub struct Book;
 
 impl Book {
     /// The recipes of `kind` in force.
     pub fn of(&self, host: &dyn mod_api::Host, kind: &str) -> Arc<Vec<Recipe>> {
-        let raw = host.recipes_of_type(kind);
-        // The game hands the same table until a reload: its address tells them apart.
-        let stamp = raw.as_ptr() as usize ^ raw.len();
-        if let Some((s, parsed)) = self.by_type.lock().unwrap().get(kind)
-            && *s == stamp
+        let load = data_load();
+        if let Some((l, parsed)) = PARSED.lock().unwrap().get(kind)
+            && *l == load
         {
             return Arc::clone(parsed);
         }
+        let raw = host.recipes_of_type(kind);
         let parsed: Arc<Vec<Recipe>> =
             Arc::new(raw.iter().filter_map(|r| parse(&r.id, &r.json)).collect());
-        self.by_type
-            .lock()
-            .unwrap()
-            .insert(kind.to_owned(), (stamp, Arc::clone(&parsed)));
+        // Outside a world the table is empty: not worth keeping.
+        if !raw.is_empty() {
+            PARSED
+                .lock()
+                .unwrap()
+                .insert(kind.to_owned(), (load, Arc::clone(&parsed)));
+        }
         parsed
     }
 }

@@ -1444,6 +1444,15 @@ impl BlockEntityPart for BasinEntity {
 
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
+    /// Every server data load: the recipes machines cache are read again on next use.
+    fn add_server_reload_listeners(
+        &self,
+        _host: &dyn Host,
+        _event: &mut mod_api::AddServerReloadListenersEvent<'_>,
+    ) {
+        processing::recipes::data_loaded();
+    }
+
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         recipes::register(registrar);
         logistics::value_settings::register(registrar);
