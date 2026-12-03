@@ -59,7 +59,8 @@ impl DiskCache {
         decode(&bytes).map(Arc::new)
     }
 
-    fn contains(&self, x: i32, z: i32) -> bool {
+    /// Whether chunk (`x`, `z`) is kept, without reading it.
+    pub fn contains(&self, x: i32, z: i32) -> bool {
         let Ok(mut regions) = self.regions.lock() else {
             return false;
         };

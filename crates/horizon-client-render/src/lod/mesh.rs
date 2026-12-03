@@ -84,6 +84,8 @@ impl Look for [u32; 2] {
 #[derive(Default)]
 pub(super) struct Mesher {
     styles: FxHashMap<(BlockStateId, u8), Styles>,
+    /// Each state's `Canopy` class, by its name.
+    canopy: FxHashMap<BlockStateId, Canopy>,
     /// Whether quads get their looks (`crate::mesher::QuadLook`), as the section mesher's
     /// `looks`: 0 not, 1 with the Overworld's face shades, 2 with the Nether's.
     pub(super) looks: u8,
@@ -103,6 +105,35 @@ impl Mesher {
         finer: &[TileKey],
     ) -> SectionMesh {
         let (c, b) = (covered, covered_bounds);
+        // Cells wider than a block draw a trunk under its crown as a column of the cell's
+        // width: give it the crown's leaves, so a forest reads as green masses from afar, as
+        // it does in the world, rather than boxes of bark.
+        let skirted: Vec<Option<Spans>> = if key.level > 0 {
+            let registry = &context.assets.registry;
+            let canopy = &mut self.canopy;
+            let mut class = |state: BlockStateId| {
+                *canopy.entry(state).or_insert_with(|| {
+                    Canopy::of(registry.state(state).map_or("", |s| s.name.as_str()))
+                })
+            };
+            columns
+                .iter()
+                .map(|spans| skirt_crowns(spans, &mut class))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let rebuilt: Vec<&[Span]>;
+        let columns = if skirted.iter().any(Option::is_some) {
+            rebuilt = columns
+                .iter()
+                .zip(&skirted)
+                .map(|(spans, skirted)| skirted.as_deref().unwrap_or(spans))
+                .collect();
+            &rebuilt
+        } else {
+            columns
+        };
         match self.looks != 0 {
             false => {
                 let material = |s: &Span, d, at| self.material(s, d, at, context);
@@ -270,6 +301,48 @@ impl Mesher {
             opaque: styles.opaque,
         }
     }
+}
+
+/// What a state is to a tree's crown (`skirt_crowns`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Canopy {
+    Other,
+    Trunk,
+    Crown,
+}
+impl Canopy {
+    fn of(name: &str) -> Self {
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        if name.ends_with("_leaves") || name == "nether_wart_block" || name == "warped_wart_block" {
+            Self::Crown
+        } else if name.ends_with("_log") || name.ends_with("_wood") || name.ends_with("_stem") {
+            Self::Trunk
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// A coarse column whose trunk runs straight up into its crown, with the trunk taking the
+/// crown's leaves (and keeping its own light, darker under the crown); `None` where nothing
+/// changes. A trunk with no crown on it (a bare stump, a log cabin's wall) keeps its bark.
+fn skirt_crowns(spans: &[Span], class: &mut impl FnMut(BlockStateId) -> Canopy) -> Option<Spans> {
+    let mut out: Option<Spans> = None;
+    // Top down, so a trunk of several runs (two kinds of log) takes the crown all the way down.
+    let mut crown: Option<(i16, BlockStateId)> = None;
+    for (i, span) in spans.iter().enumerate().rev() {
+        let kind = class(span.state);
+        match (kind, crown) {
+            (Canopy::Crown, _) => crown = Some((span.min, span.state)),
+            (Canopy::Trunk, Some((bottom, leaves))) if span.max == bottom => {
+                let out = out.get_or_insert_with(|| spans.iter().copied().collect());
+                out[i].state = leaves;
+                crown = Some((span.min, leaves));
+            }
+            _ => crown = None,
+        }
+    }
+    out
 }
 
 /// A far face's vertex colour: tint 0xRRGGBB times `shade`, with its block's HDR tier and light
@@ -1421,6 +1494,23 @@ mod tests {
     }
     fn tiled_uv(v: &TerrainVertex) -> [f32; 2] {
         v.uv.map(|u| f32::from(u) / crate::mesher::TILED_UV_STEPS)
+    }
+    #[test]
+    fn coarse_trunks_under_a_crown_take_its_leaves() {
+        // 1 ground, 2 log, 3 leaves, 4 another log.
+        let mut class = |s: BlockStateId| match s.0 {
+            2 | 4 => Canopy::Trunk,
+            3 => Canopy::Crown,
+            _ => Canopy::Other,
+        };
+        let tree = [span(0, 4, 1), span(4, 6, 4), span(6, 9, 2), span(9, 13, 3)];
+        let skirted = skirt_crowns(&tree, &mut class).unwrap();
+        let states: Vec<u32> = skirted.iter().map(|s| s.state.0).collect();
+        assert_eq!(states, [1, 3, 3, 3]);
+        assert_eq!(skirted[1].min, 4);
+        // A stump and a trunk under a gap keep their bark; nothing changes, nothing is copied.
+        assert!(skirt_crowns(&[span(0, 4, 1), span(4, 6, 2)], &mut class).is_none());
+        assert!(skirt_crowns(&[span(4, 6, 2), span(7, 9, 3)], &mut class).is_none());
     }
     #[test]
     fn wide_faces_split_and_keep_their_texture_phase() {

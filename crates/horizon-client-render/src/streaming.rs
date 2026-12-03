@@ -191,6 +191,17 @@ pub trait LodSampler: Send {
     fn drain_details(&mut self) -> Vec<LodDetail> {
         Vec::new()
     }
+    /// Whether the decorated chunks `ready` are in hand, so `grid` draws their real trees and
+    /// structures; asks for `wanted` (all the chunks waited for, nearest `center` first) to be
+    /// decorated, in place of what it asked for before. `None`: this sampler decorates nothing.
+    fn detail_ready(
+        &mut self,
+        _ready: &[(i32, i32)],
+        _wanted: &[(i32, i32)],
+        _center: [i32; 2],
+    ) -> Option<bool> {
+        None
+    }
     /// A loaded chunk's summary, made on the far-terrain worker.
     fn observed(&mut self, _key: (i32, i32), _columns: &Arc<[crate::lod::Column; 256]>) {}
     /// Reduced far detail (`graphics::FarDetail::Reduced`): `grid` may then
