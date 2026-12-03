@@ -460,9 +460,9 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     *SIZE.lock().unwrap() = [sw, sh];
     draw.fill_gradient([0.0, 0.0, sw, sh], 0xC010_1010, 0xD010_1010);
     let l = layout(ui.kind, [sw, sh]);
-    let window_w = l.bg[2].max(176.0);
     // `renderBg`: the player inventory, centred, under the filter's own panel.
-    let inv_x = l.left + ((window_w - 176.0) / 2.0).floor();
+    // `getLeftOfCentered`: centred on the screen, not on the shifted window.
+    let inv_x = ((sw - 176.0) / 2.0).floor();
     let inv_y = l.top + l.bg[3] + 4.0;
     sheet(draw, "create:gui/player_inventory", [0.0, 0.0, 176.0, 108.0], [inv_x, inv_y]);
     sheet(draw, "create:gui/filters", l.bg, [l.left, l.top]);
