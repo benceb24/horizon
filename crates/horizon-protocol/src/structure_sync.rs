@@ -189,7 +189,7 @@ mod tests {
     fn every_message_round_trips() {
         let pose = PoseForm {
             position: [1.5, 64.5, -2.5],
-            rotation: [0.0, 0.7071, 0.0, 0.7071],
+            rotation: [0.0, 0.6, 0.0, 0.8],
         };
         let add = Message::Add(vec![StructureForm {
             id: 7,

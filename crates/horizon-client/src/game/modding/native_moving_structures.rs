@@ -398,18 +398,18 @@ impl Game<'_> {
                 pose,
                 data,
             );
-            if let Some(m) = s.get("motion") {
-                if let (Some(v), Some(a), Some(d)) = (
+            if let Some(m) = s.get("motion")
+                && let (Some(v), Some(a), Some(d)) = (
                     doubles(m.get("velocity"), 3),
                     doubles(m.get("spin_axis"), 3),
                     m.get("spin_degrees").and_then(tag_f64),
-                ) {
-                    body.motion = StructureMotion {
-                        velocity: [v[0], v[1], v[2]],
-                        spin_axis: [a[0], a[1], a[2]],
-                        spin_degrees: d,
-                    };
-                }
+                )
+            {
+                body.motion = StructureMotion {
+                    velocity: [v[0], v[1], v[2]],
+                    spin_axis: [a[0], a[1], a[2]],
+                    spin_degrees: d,
+                };
             }
             self.moving_structure_shapes(&mut body);
             highest = highest.max(id);
@@ -786,7 +786,7 @@ impl Game<'_> {
         for _ in 0..turns[0] {
             state = self.turn_properties(state, 0);
         }
-        if turns[1] % 4 != 0
+        if !turns[1].is_multiple_of(4)
             && let Some(transforms) = self.state_transforms()
         {
             // A +90 turn about y is vanilla's counterclockwise one (north to west).
