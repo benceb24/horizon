@@ -46,7 +46,8 @@ scenarios:
     what: >
       Standing east of the build looking west: an extension pole and a mechanical piston placed in a row from a
       stone block, two planks stacked in front of the piston, super glue clicked on the lower then the upper
-      plank, a creative motor on the piston's top: the piston pushes both planks.
+      plank, a creative motor on the piston's south face (its shaft runs north-south; on the north face it
+      turns the retracting way): the piston pushes both planks.
     setup: ["setblock @(0,0,2) minecraft:stone"]
     player: [4.5, 0, 2.5, 90, 25]
     give:
@@ -69,20 +70,22 @@ scenarios:
       - probe: glued
         blocks: [[0, 0, 1], [4, 3, 3]]
         entities: [{type: "create:super_glue", round: 0.25}]
+      - stand: [3.5, 0, 4.5, 180, 30]
       - select: 4
-      - place: [2, 0, 2, up, -0.3, 0]
+      - place: [2, 0, 2, south]
       - wait: 60
       - probe: pushed
         blocks: [[0, 0, 1], [5, 3, 3]]
         window: 20
 
   - name: cart_drill
-    draft: true  # Java: the rails were not placed (clicks hit the floor); planks miss the assembler's top
     what: >
-      Rails on the floor, a cart assembler on them, planks on the assembler and a mechanical drill on the
-      planks' east side (placed looking west), a minecart put on the assembler and a redstone block beside
-      it: the cart contraption assembles. The player walks into it from the west; it rolls east into stone.
-    setup: ["fill @(5,0,2) @(5,1,2) minecraft:stone"]
+      Rails on the floor (west to east), a cart assembler clicked onto the middle rail while looking east, oak
+      planks on the assembler, a mechanical drill on the planks' east face (placed looking west, so it faces
+      east), super glue clicked on the planks then the drill, a redstone block beside the assembler and a
+      minecart put on it: the cart contraption assembles.
+      The player walks east into it and pushes it along the rails into a stone block at drill height.
+    setup: ["setblock @(4,1,2) minecraft:stone"]
     player: [1.5, 0, 0.5, 0, 40]
     give:
       - {slot: 0, item: "minecraft:rail", count: 16}
@@ -91,34 +94,172 @@ scenarios:
       - {slot: 3, item: "create:mechanical_drill", count: 2}
       - {slot: 4, item: "minecraft:minecart", count: 1}
       - {slot: 5, item: "minecraft:redstone_block", count: 2}
+      - {slot: 7, item: "create:super_glue", count: 1}
     steps:
       - select: 0
       - place: [-2, -1, 2, up]
       - place: [-1, -1, 2, up]
+      - place: [0, -1, 2, up]
       - place: [1, -1, 2, up]
       - place: [2, -1, 2, up]
       - place: [3, -1, 2, up]
       - place: [4, -1, 2, up]
+      - place: [5, -1, 2, up]
+      - stand: [-2.5, 0, 2.5, -90, 30]
       - select: 1
-      - place: [0, -1, 2, up]
+      - use: [0.5, 0.06, 2.5]
       - select: 2
       - place: [0, 0, 2, up]
       - stand: [3.5, 0, 2.5, 90, 20]
       - select: 3
       - place: [0, 1, 2, east]
       - stand: [1.5, 0, 0.5, 0, 40]
-      - select: 4
-      - use: [0, 0, 2, north]
+      - select: 7
+      - use: [0, 1, 2, north]
+      - use: [1, 1, 2, north]
+      - stand: [-2.5, 0, 2.5, -90, 30]
       - select: 5
       - place: [0, -1, 1, up]
+      - select: 4
+      - use: [0, 0, 2, west, -0.2, 0]
       - wait: 20
       - probe: assembled
-        blocks: [[-2, 0, 0], [5, 3, 3]]
-        entities: [{type: "minecraft:minecart", round: 0.5}]
-      - stand: [-2.5, 0, 2.5, -90, 0]
-      - walk: {dir: forward, ticks: 30}
+        blocks: [[-2, 0, 0], [6, 3, 3]]
+        entities: [{type: "minecraft:minecart", round: 0.5}, {type: "create:super_glue", round: 0.5}]
+      - walk: {dir: forward, ticks: 40}
       - wait: 100
-      - probe: rolled and drilled
+      - probe: pushed and drilled
         blocks: [[-2, 0, 0], [6, 3, 3]]
         entities: [{type: "minecraft:minecart", round: 1}, {type: "minecraft:item", positions: false}]
         window: 40
+
+  - name: cart_wrench_pickup
+    what: >
+      The cart contraption of `cart_drill` built the same way, then picked up from the assembler by
+      sneak-right-clicking the minecart with a wrench, and the contraption item placed back on a rail further
+      east.
+    setup: ["setblock @(6,1,2) minecraft:stone"]
+    player: [1.5, 0, 0.5, 0, 40]
+    give:
+      - {slot: 0, item: "minecraft:rail", count: 16}
+      - {slot: 1, item: "create:cart_assembler", count: 2}
+      - {slot: 2, item: "minecraft:oak_planks", count: 16}
+      - {slot: 3, item: "create:mechanical_drill", count: 2}
+      - {slot: 4, item: "minecraft:minecart", count: 1}
+      - {slot: 5, item: "minecraft:redstone_block", count: 2}
+      - {slot: 6, item: "create:wrench", count: 1}
+      - {slot: 7, item: "create:super_glue", count: 1}
+    steps:
+      - select: 0
+      - place: [-2, -1, 2, up]
+      - place: [-1, -1, 2, up]
+      - place: [0, -1, 2, up]
+      - place: [1, -1, 2, up]
+      - place: [2, -1, 2, up]
+      - place: [3, -1, 2, up]
+      - place: [4, -1, 2, up]
+      - place: [5, -1, 2, up]
+      - stand: [-2.5, 0, 2.5, -90, 30]
+      - select: 1
+      - use: [0.5, 0.06, 2.5]
+      - select: 2
+      - place: [0, 0, 2, up]
+      - stand: [3.5, 0, 2.5, 90, 20]
+      - select: 3
+      - place: [0, 1, 2, east]
+      - stand: [1.5, 0, 0.5, 0, 40]
+      - select: 7
+      - use: [0, 1, 2, north]
+      - use: [1, 1, 2, north]
+      - stand: [-2.5, 0, 2.5, -90, 30]
+      - select: 5
+      - place: [0, -1, 1, up]
+      - select: 4
+      - use: [0, 0, 2, west, -0.2, 0]
+      - wait: 20
+      - probe: assembled
+        entities: [{type: "minecraft:minecart", round: 0.5}, {type: "create:super_glue", round: 0.5}]
+        shot: false
+      - select: 6
+      - use_sneak: [0, 0, 2, west, -0.2, 0]
+      - wait: 10
+      - probe: picked up
+        blocks: [[-2, 0, 0], [6, 3, 3]]
+        entities: [{type: "minecraft:minecart"}]
+        inventory: true
+      - stand: [1.5, 0, 0.5, 0, 40]
+      - select: 8
+      - use: [3.5, 0.06, 2.5]
+      - wait: 20
+      - probe: placed back
+        blocks: [[-2, 0, 0], [6, 3, 3]]
+        entities: [{type: "minecraft:minecart", round: 1}]
+        inventory: true
+
+  - name: glue_remove
+    what: >
+      Standing on the floor north of the build: two oak planks stacked, super glue clicked on the lower then the
+      upper plank (one glue area), then the glue removed by left-clicking the glued planks with super glue in
+      hand.
+    player: [1.5, 0, 0.5, 0, 40]
+    give:
+      - {slot: 0, item: "minecraft:oak_planks", count: 16}
+      - {slot: 1, item: "create:super_glue", count: 1}
+    steps:
+      - select: 0
+      - place: [1, -1, 2, up]
+      - place: [1, 0, 2, up]
+      - select: 1
+      - use: [1, 0, 2, north]
+      - use: [1, 1, 2, north]
+      - wait: 5
+      - probe: glued
+        blocks: [[0, 0, 1], [2, 2, 3]]
+        entities: [{type: "create:super_glue", round: 0.25}]
+      - break: [1, 0, 2, north]
+      - wait: 5
+      - probe: glue removed
+        blocks: [[0, 0, 1], [2, 2, 3]]
+        entities: [{type: "create:super_glue", round: 0.25}, {type: "minecraft:item", positions: false}]
+
+  - name: harvester_piston_wheat
+    what: >
+      A wheat farm harvested by a moving contraption: two extension poles and a mechanical piston placed in a
+      row from a stone block (looking west, so the piston faces east), oak planks on the piston's front, a
+      mechanical harvester on the planks' south face (facing south), three grown wheat on farmland in the
+      harvester's path; a creative motor on the piston's south face (its shaft runs north-south; on the north
+      face it turns the retracting way) pushes the planks and harvester two blocks east.
+    setup:
+      - "setblock @(0,0,2) minecraft:stone"
+      - "fill @(5,-1,3) @(7,-1,3) minecraft:farmland[moisture=7]"
+      - "fill @(5,0,3) @(7,0,3) minecraft:wheat[age=7]"
+    player: [4.5, 0, 2.5, 90, 20]
+    give:
+      - {slot: 0, item: "create:piston_extension_pole", count: 8}
+      - {slot: 1, item: "create:mechanical_piston", count: 2}
+      - {slot: 2, item: "minecraft:oak_planks", count: 16}
+      - {slot: 3, item: "create:mechanical_harvester", count: 2}
+      - {slot: 4, item: "create:creative_motor", count: 2}
+    steps:
+      - select: 0
+      - place: [0, 0, 2, east]
+      - place: [1, 0, 2, east]
+      - select: 1
+      - place: [2, 0, 2, east]
+      - stand: [5.5, 0, 2.5, 90, 20]
+      - select: 2
+      - place: [3, 0, 2, east]
+      - stand: [4.5, 0, 4.5, 180, 30]
+      - select: 3
+      - place: [4, 0, 2, south]
+      - probe: built
+        blocks: [[0, -1, 1], [7, 1, 3]]
+      - stand: [4.5, 0, 4.5, 180, 30]
+      - select: 4
+      - place: [3, 0, 2, south]
+      - stand: [1.5, 0, 0.5, 0, 40]  # away from the drops (a player picks them up)
+      - wait: 100
+      - probe: harvested
+        blocks: [[0, -1, 1], [7, 1, 3]]
+        entities: [{type: "minecraft:item", positions: false, counts: false}]
+        window: 20

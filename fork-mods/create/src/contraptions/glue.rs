@@ -1,22 +1,31 @@
-//! Super glue (`SuperGlueEntity`, `SuperGlueSelectionHandler`): a box of blocks that move
-//! together. Create keeps each glued area as an entity; the port keeps them per level in the
-//! world's mod data (`horizon-mod-data/create/glue.txt`), made by the super glue item: a click
-//! on one corner block, then on the other (at most 24 blocks apart, `SuperGlueSelectionHelper`).
-//! A contraption takes the areas holding any block it carries and puts them back moved and
-//! turned with its blocks.
+//! Super glue (`SuperGlueEntity`, `SuperGlueSelectionPacket`, `SuperGlueRemovalPacket`,
+//! `SuperGlueHandler`, `SuperGlueSelectionHelper`): a box of blocks that move together. Create
+//! keeps each glued area as an entity; the port keeps them per level in the world's mod data
+//! (`horizon-mod-data/create/glue.txt`). The client chooses the box (`glue_view`, Create's
+//! `SuperGlueSelectionHandler`) and sends its corners; the server checks the selection again,
+//! wears the glue and adds the area. A contraption takes the areas holding any block it carries
+//! and puts them back moved and turned with its blocks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use mod_api::{Compound, DisassemblyReport, InteractionResult, ServerHost, Tag};
+use mod_api::{Compound, DisassemblyReport, Hand, Host, LevelRef, PlayerRef, ServerHost, Tag};
 
-/// `SuperGlueSelectionHandler`'s reach.
-pub const MAX_SPAN: i32 = 24;
+use super::{attached_towards, id_at, movement_necessary, not_supportive};
+use crate::kinetics::geometry::Dir;
+
+/// `SuperGlueSelectionHandler`: the second corner must be closer than this to the first.
+pub const MAX_SPAN: f64 = 24.0;
+/// `SuperGlueSelectionPacket.handle`: the server's own limit.
+const SERVER_SPAN: f64 = 25.0;
+/// `SuperGlueRemovalPacket.handle`: how far the player may be from the glue removed.
+const REMOVAL_RANGE: f64 = 32.0;
 const FILE: &str = "glue.txt";
 const KEY: &str = "HorizonGlue";
+pub const ITEM: &str = "create:super_glue";
 
 /// One glued area, both corners inclusive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Glue {
     pub lo: [i32; 3],
     pub hi: [i32; 3],
@@ -38,13 +47,104 @@ impl Glue {
     pub fn joins(&self, a: [i32; 3], b: [i32; 3]) -> bool {
         self.contains(a) && self.contains(b)
     }
+
+    /// The entity's position (`resetPositionToBB`): the box's bottom centre.
+    pub fn position(&self) -> [f64; 3] {
+        [
+            (self.lo[0] as f64 + self.hi[0] as f64 + 1.0) / 2.0,
+            self.lo[1] as f64,
+            (self.lo[2] as f64 + self.hi[2] as f64 + 1.0) / 2.0,
+        ]
+    }
+}
+
+/// `BlockPos.closerThan`: the centres' distance under `d`.
+pub fn closer_than(a: [i32; 3], b: [i32; 3], d: f64) -> bool {
+    let s: f64 = (0..3).map(|i| ((a[i] - b[i]) as f64).powi(2)).sum();
+    s < d * d
+}
+
+/// `SuperGlueEntity.isSideSticky`: faces that hold what is in front of them without glue.
+pub fn is_side_sticky(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir) -> bool {
+    let id = id_at(host, level, pos);
+    let facing = || {
+        level
+            .block_property(host, pos, "facing")
+            .and_then(|f| Dir::parse(&f))
+    };
+    match id.as_str() {
+        "create:sticky_mechanical_piston"
+        | "create:sticker"
+        | "create:gantry_carriage"
+        | "create:mechanical_bearing"
+        | "create:windmill_bearing"
+        | "create:clockwork_bearing" => facing() == Some(d),
+        "minecraft:slime_block" | "minecraft:honey_block" => true,
+        "create:cart_assembler" => d == Dir::Up,
+        _ if super::chassis::is_chassis(&id) => super::chassis::axis_at(host, level, pos)
+            .and_then(|axis| super::chassis::glueable_side(&id, axis, d))
+            .is_some_and(|k| level.block_property(host, pos, k).as_deref() == Some("true")),
+        _ => false,
+    }
+}
+
+/// `SuperGlueEntity.isValidFace`: glue can hold the block by this face.
+pub fn is_valid_face(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir) -> bool {
+    if attached_towards(host, level, pos, d) {
+        return true;
+    }
+    movement_necessary(host, level, pos) && !not_supportive(host, level, pos, d)
+}
+
+fn step(p: [i32; 3], d: Dir) -> [i32; 3] {
+    let n = d.normal();
+    [p[0] + n[0], p[1] + n[1], p[2] + n[2]]
+}
+
+/// `SuperGlueSelectionHelper.searchGlueGroup`: the blocks joined to `start` inside the box to
+/// `end` (and, with `other` glue, through it and through sticky faces). None when only the one
+/// block at `end` is reached.
+pub fn search_group(
+    host: &dyn Host,
+    level: LevelRef,
+    start: [i32; 3],
+    end: [i32; 3],
+    other: Option<&[Glue]>,
+) -> Option<HashSet<[i32; 3]>> {
+    let bb = Glue::new(start, end);
+    let mut frontier = std::collections::VecDeque::from([start]);
+    let mut visited = HashSet::from([start]);
+    let mut attached = HashSet::new();
+    while let Some(pos) = frontier.pop_front() {
+        attached.insert(pos);
+        if attached.len() > super::MAX_BLOCKS {
+            break;
+        }
+        for d in Dir::ALL {
+            let next = step(pos, d);
+            let glued = other.is_some_and(|g| g.iter().any(|g| g.joins(pos, next)));
+            let sticky = (other.is_some() && is_side_sticky(host, level, pos, d))
+                || is_side_sticky(host, level, next, d.opposite());
+            if (sticky || glued || bb.contains(next))
+                && movement_necessary(host, level, next)
+                && is_valid_face(host, level, pos, d)
+                && is_valid_face(host, level, next, d.opposite())
+                && visited.insert(next)
+            {
+                frontier.push_back(next);
+            }
+        }
+    }
+    if attached.len() < 2 && attached.contains(&end) {
+        return None;
+    }
+    Some(attached)
 }
 
 /// The glued areas of every level, by dimension, read from the world once.
 #[derive(Default)]
 pub struct Glues {
     areas: Mutex<Option<HashMap<String, Vec<Glue>>>>,
-    clicks: Mutex<HashMap<u128, (String, [i32; 3])>>,
 }
 
 fn parse(text: &str) -> HashMap<String, Vec<Glue>> {
@@ -62,6 +162,50 @@ fn parse(text: &str) -> HashMap<String, Vec<Glue>> {
         }
     }
     out
+}
+
+/// The player's eye (`Player.getEyePosition`).
+fn eye(host: &dyn Host, player: PlayerRef) -> Option<[f64; 3]> {
+    let e = player.entity();
+    let p = e.position(host)?;
+    let h = e.eye_height(host).unwrap_or(1.62);
+    Some([p[0], p[1] + h, p[2]])
+}
+
+/// `Player.canInteractWithBlock(pos, extra)`: the block's box within reach plus `extra`.
+fn can_interact_with_block(host: &dyn Host, player: PlayerRef, pos: [i32; 3], extra: f64) -> bool {
+    let Some(eye) = eye(host, player) else {
+        return false;
+    };
+    let reach = if player.has_infinite_materials(&*host) == Some(true) { 5.0 } else { 4.5 };
+    let d2: f64 = (0..3)
+        .map(|i| {
+            let (lo, hi) = (pos[i] as f64, pos[i] as f64 + 1.0);
+            let c = eye[i].clamp(lo, hi);
+            (eye[i] - c).powi(2)
+        })
+        .sum();
+    d2 < (reach + extra).powi(2)
+}
+
+fn holds_glue(host: &dyn Host, player: PlayerRef, hand: Hand) -> Option<mod_api::ItemStack> {
+    mod_api::LivingRef::new(player.entity())
+        .hand_item(host, hand)
+        .filter(|s| s.item().id(host) == ITEM)
+}
+
+/// `ItemStack.hurtAndBreak` on the glue in `hand`: worn by `amount`, gone with the break sound
+/// when it runs out. Nothing in creative (`SuperGlueSelectionHelper.collectGlueFromInventory`).
+fn wear(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, amount: i32) {
+    if player.has_infinite_materials(&*host) == Some(true) {
+        return;
+    }
+    for _ in 0..amount {
+        let Some(stack) = holds_glue(&*host, player, hand) else {
+            return;
+        };
+        crate::processing::application::use_up(host, player.uuid(), hand, &stack);
+    }
 }
 
 impl Glues {
@@ -123,6 +267,123 @@ impl Glues {
             m.entry(dimension.to_owned()).or_default().push(glue)
         });
         self.save(host);
+    }
+
+    /// Removes one area equal to `glue`; false when there is none.
+    pub fn remove(&self, host: &dyn ServerHost, dimension: &str, glue: Glue) -> bool {
+        let removed = self.with(host, |m| {
+            let Some(list) = m.get_mut(dimension) else {
+                return false;
+            };
+            match list.iter().position(|g| *g == glue) {
+                Some(i) => {
+                    list.remove(i);
+                    true
+                }
+                None => false,
+            }
+        });
+        if removed {
+            self.save(host);
+        }
+        removed
+    }
+
+    /// `SuperGlueSelectionPacket.handle`: the client confirmed the box `from`..`to`.
+    pub fn select(&self, host: &mut dyn ServerHost, player: PlayerRef, from: [i32; 3], to: [i32; 3]) {
+        if !can_interact_with_block(&*host, player, to, 2.0) || !closer_than(to, from, SERVER_SPAN) {
+            return;
+        }
+        let Some(level) = player.level(&*host) else {
+            return;
+        };
+        let Some(group) = search_group(&*host, level, from, to, None) else {
+            return;
+        };
+        if !group.contains(&to) {
+            return;
+        }
+        let creative = player.has_infinite_materials(&*host) == Some(true);
+        if !creative && holds_glue(&*host, player, Hand::Main).is_none() {
+            return;
+        }
+        // `collectGlueFromInventory` ignores `simulate`: the check before the use wears the
+        // glue too, two uses per area.
+        wear(host, player, Hand::Main, 2);
+        let dim = level.dimension_id().to_owned();
+        self.add(&*host, &dim, Glue::new(from, to));
+    }
+
+    /// `SuperGlueRemovalPacket.handle`: the client punched `glue`.
+    pub fn remove_by(&self, host: &mut dyn ServerHost, player: PlayerRef, glue: Glue, sound: [i32; 3]) {
+        let Some(level) = player.level(&*host) else {
+            return;
+        };
+        let Some(p) = player.entity().position(&*host) else {
+            return;
+        };
+        let at = glue.position();
+        let d2: f64 = (0..3).map(|i| (p[i] - at[i]).powi(2)).sum();
+        if d2 > REMOVAL_RANGE * REMOVAL_RANGE {
+            return;
+        }
+        let dim = level.dimension_id().to_owned();
+        if self.remove(&*host, &dim, glue) {
+            let at = [sound[0] as f64 + 0.5, sound[1] as f64 + 0.5, sound[2] as f64 + 0.5];
+            let _ = level.play_sound(host, "create:slime_added", at, mod_api::SoundSource::Neutral, 0.5, 0.5);
+        }
+    }
+
+    /// `SuperGlueHandler.glueInOffHandAppliesOnBlockPlace`: a player placing a block with super
+    /// glue in the off hand glues it to the block it was placed against. True cancels the
+    /// placement (the block the view reaches isn't the one placed against).
+    pub fn placed(&self, host: &mut dyn ServerHost, player: PlayerRef, pos: [i32; 3]) -> bool {
+        if holds_glue(&*host, player, Hand::Off).is_none() {
+            return false;
+        }
+        let main = mod_api::LivingRef::new(player.entity()).hand_item(&*host, Hand::Main);
+        if main.is_some_and(|s| s.item().id(&*host) == "create:wrench") {
+            return false;
+        }
+        let Some(level) = player.level(&*host) else {
+            return false;
+        };
+        let (Some(eye), Some(look)) = (eye(&*host, player), player.entity().view_vector(&*host)) else {
+            return false;
+        };
+        let reach = if player.has_infinite_materials(&*host) == Some(true) { 5.0 } else { 4.5 };
+        // The ray through the level with the placed block's cell empty: the first neighbour of
+        // it the view enters is the block it was placed against (blocks taken as full cubes).
+        let Some((glue_pos, face)) = Dir::ALL
+            .into_iter()
+            .filter_map(|d| {
+                let p = step(pos, d);
+                if !movement_necessary(&*host, level, p) {
+                    return None;
+                }
+                let t = enter_box(eye, look, p)?;
+                (t <= reach).then_some((t, p, d.opposite()))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, p, face)| (p, face))
+        else {
+            return false;
+        };
+        if step(glue_pos, face) != pos {
+            return true;
+        }
+        let dim = level.dimension_id().to_owned();
+        if self.of(&*host, &dim).iter().any(|g| g.joins(glue_pos, pos)) {
+            return false;
+        }
+        if !is_valid_face(&*host, level, glue_pos, face) {
+            return false;
+        }
+        self.add(&*host, &dim, Glue::new(glue_pos, pos));
+        wear(host, player, Hand::Off, 1);
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+        let _ = level.play_sound(host, "create:slime_added", at, mod_api::SoundSource::Blocks, 0.5, 0.75);
+        false
     }
 
     /// Takes the areas holding any of `blocks` into `nbt`, relative to `anchor`.
@@ -221,51 +482,28 @@ impl Glues {
         });
         self.save(host);
     }
-
-    /// The super glue item used on a block: the first click picks a corner, the second glues the
-    /// box between them.
-    pub fn click(
-        &self,
-        host: &mut dyn ServerHost,
-        player: u128,
-        pos: [i32; 3],
-    ) -> Option<InteractionResult> {
-        let level = host.players().acting_player()?.level(&*host)?;
-        let dim = level.dimension_id().to_owned();
-        let first = self.clicks.lock().unwrap().remove(&player);
-        match first {
-            Some((d, a)) if d == dim && a != pos => {
-                if (0..3).all(|i| (a[i] - pos[i]).abs() <= MAX_SPAN) {
-                    self.add(&*host, &dim, Glue::new(a, pos));
-                    return Some(InteractionResult::Success);
-                }
-                Some(InteractionResult::Fail)
-            }
-            _ => {
-                self.clicks.lock().unwrap().insert(player, (dim, pos));
-                Some(InteractionResult::Success)
-            }
-        }
-    }
 }
 
-/// The super glue item.
-pub struct GlueItem;
+/// Where a ray from `from` along `dir` enters the unit box at `p`, in ray lengths.
+pub fn enter_box(from: [f64; 3], dir: [f64; 3], p: [i32; 3]) -> Option<f64> {
+    enter_aabb(from, dir, p.map(f64::from), p.map(|v| v as f64 + 1.0))
+}
 
-#[mod_api::horizon_part]
-impl mod_api::ItemPart for GlueItem {
-    fn use_on(
-        &self,
-        host: mod_api::HostSide<'_>,
-        event: &mut mod_api::UseOnEvent<'_>,
-    ) -> Option<InteractionResult> {
-        let mod_api::HostSide::Server(host) = host else {
-            // The client draws the box being chosen from its own clicks.
-            super::glue_view::clicked(event.pos);
-            return None;
-        };
-        crate::GLUE.click(host, event.player, event.pos)
+/// Where a ray from `from` along `dir` enters the box `lo`..`hi` (`AABB.clip`), in ray lengths.
+pub fn enter_aabb(from: [f64; 3], dir: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> Option<f64> {
+    let (mut near, mut far) = (0.0f64, f64::INFINITY);
+    for i in 0..3 {
+        if dir[i].abs() < 1e-12 {
+            if from[i] < lo[i] || from[i] > hi[i] {
+                return None;
+            }
+            continue;
+        }
+        let (t0, t1) = ((lo[i] - from[i]) / dir[i], (hi[i] - from[i]) / dir[i]);
+        near = near.max(t0.min(t1));
+        far = far.min(t0.max(t1));
     }
+    (near <= far).then_some(near)
 }
 
 #[cfg(test)]
@@ -278,5 +516,13 @@ mod tests {
         let g = m["minecraft:overworld"][0];
         assert!(g.joins([0, 0, 0], [1, 0, 0]));
         assert!(!g.joins([2, 1, 0], [3, 1, 0]));
+    }
+
+    #[test]
+    fn selections_reach_closer_than_24_blocks_between_centres() {
+        assert!(closer_than([0, 0, 0], [23, 0, 0], MAX_SPAN));
+        assert!(!closer_than([0, 0, 0], [24, 0, 0], MAX_SPAN));
+        // Per axis 20 is fine; together they're too far.
+        assert!(!closer_than([0, 0, 0], [20, 20, 0], MAX_SPAN));
     }
 }

@@ -375,6 +375,7 @@ pub fn tick(
         nbt.insert(ACTOR_ANGLE.into(), f32_tag(angle));
         let drive = super::actors::Drive {
             bearing: Some((facing, angle - last)),
+            mounted: false,
         };
         super::actors::tick(host, level, nbt, drive)
     };

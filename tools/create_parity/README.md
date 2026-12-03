@@ -142,8 +142,8 @@ click; commands only for setup (items, plain terrain such as stone pillars, grow
       - wait: 200                       # game ticks
       - probe: what this checks
         blocks: [[-1, 0, 0], [3, 3, 3]] # block states in a box (true: the whole area)
-        be: [{at: [0, 0, 2], fields: [speed, contents]}]   # also kinetic, fluids, kinds, count:<item id>, or an NBT path
-        entities: [{type: "minecraft:item", positions: false}]
+        be: [{at: [0, 0, 2], fields: [speed, contents]}]   # also kinetic, fluids, kinds, {count: ITEM}, or an NBT path
+        entities: [{type: "minecraft:item", positions: false}]   # counts: false: which items only (chance outputs)
         inventory: true
         window: 40                      # timing tolerance: sample every 5 ticks for 40 ticks
 ```
@@ -160,3 +160,19 @@ turning). Mark it `draft: true` with the reason until they do. Things that bit:
 - Value boxes (bearing movement mode, motor speed) sit in the middle of side faces and take a click there.
 - Water falling into a waterloggable wheel doesn't turn it: pour it so it falls past the wheel's side.
 - Drop, hotbar and other press-once keys need `click: true` (a held key does nothing for them).
+- `use_sneak` aims after crouching: the eye drops from 1.62 to 1.27, and an aim taken standing passes under
+  the target (a wrench aimed at a cart dismantled the rail behind it).
+- Aim at a block's real surface when it is lower than a full block (`[x.5, 0.8, z.5]` for a depot top seen
+  from the floor, `0.6` for a belt): the face-centre aim of a full block passes over it.
+- Placement: Create blocks face away from the look (`DirectionalKineticBlock`); sneaking faces them along it
+  and ignores a neighbouring shaft. Look steeply up or down from close by to get `up`/`down`.
+- Where the shaft is: mixers, arms and pumps are cogs (`ICogWheel`, no shaft): drive them with a meshing
+  cogwheel. Deployers and pistons take theirs sideways (`axis_along_first`), not at the back. A motor on the
+  wrong side of a piston turns it the retracting way: it stays retracted.
+- Mixing needs 30 rpm (a creative motor gives 16): a large cogwheel diagonal to the mixer doubles it.
+- Items reach a basin, belt or crusher only by falling onto it (right-clicking a basin or belt with items does
+  nothing): stand in the basin, or on a block edge above, and drop; a dropped item that stays near the
+  player is picked up again after 2 s. Belts move items towards their controller end whatever the `facing`.
+- Only glued (or chassis-held) blocks ride a cart contraption besides the block above the assembler; a cart
+  assembler is placed by clicking a rail with it. Killing a contraption entity puts its blocks back, so
+  `prepare` kills entities before clearing.

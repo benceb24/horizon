@@ -1,12 +1,14 @@
 feature: factories
 scenarios:
   - name: belt_pressing
-    draft: true  # Java: the second shaft and the belt clicks miss (the stand block hides them)
     what: >
-      Two shafts placed against stone blocks, a belt connected between them (belt connector on one shaft, then
-      the other), a creative motor on the first shaft, a press over the belt's middle with its own motor, iron
-      ingots right-clicked onto the belt.
-    setup: ["setblock @(-1,0,2) minecraft:stone", "fill @(1,0,2) @(1,2,2) minecraft:stone", "setblock @(2,0,2) minecraft:stone"]
+      Standing on the floor north of the build: two shafts placed against the north faces of stone blocks (axis
+      z), a belt connector clicked on one shaft then the other (a belt four long, west to east), a creative motor
+      on the east pulley's north face (the belt runs west), a press placed against a stone pillar's north face
+      two above the belt's second segment with its own motor; iron ingots dropped onto the belt's east part ride
+      under the press and fall off the west end.
+    setup: ["setblock @(-1,0,3) minecraft:stone", "setblock @(2,0,3) minecraft:stone", "fill @(0,0,3) @(0,2,3) minecraft:stone"]
+    player: [1.5, 0, 0.5, 0, 40]
     give:
       - {slot: 0, item: "create:shaft", count: 8}
       - {slot: 1, item: "create:belt_connector", count: 8}
@@ -15,192 +17,236 @@ scenarios:
       - {slot: 4, item: "minecraft:iron_ingot", count: 4}
     steps:
       - select: 0
-      - place: [-1, 0, 2, north]
-      - place: [2, 0, 2, north]
+      - place: [-1, 0, 3, north]
+      - place: [2, 0, 3, north]
       - select: 1
-      - use: [-1, 0, 1, north]
-      - use: [2, 0, 1, north]
+      - use: [-1, 0, 2, north]
+      - use: [2, 0, 2, north]
       - probe: belt
-        blocks: [[-1, 0, 0], [3, 3, 2]]
+        blocks: [[-1, 0, 1], [2, 3, 3]]
       - select: 3
-      - place: [1, 2, 2, north]
+      - place: [0, 2, 3, north]
       - select: 2
-      - place: [1, 2, 1, north]
-      - place: [2, 0, 1, north]
+      - place: [0, 2, 2, north]
+      - place: [2, 0, 2, north, 0, -0.2]
+      - probe: built
+        blocks: [[-1, 0, 1], [2, 3, 3]]
+        be: [{at: [0, 2, 2], fields: [speed]}, {at: [2, 0, 2], fields: [speed]}]
+      - stand: [1.5, 0, 1.5, 0, 40]
       - select: 4
-      - use: [0, 0, 1, up]
-      - wait: 200
+      - look_at: [1.5, 0.6, 2.5]
+      - key: {key: drop, click: true, times: 4}
+      - wait: 300
       - probe: pressed
-        blocks: [[-1, 0, 0], [3, 3, 2]]
-        be: [{at: [-1, 0, 1], fields: [contents]}, {at: [1, 2, 1], fields: [speed]}]
+        blocks: [[-1, 0, 1], [2, 3, 3]]
+        be: [{at: [-1, 0, 2], fields: [contents]}, {at: [2, 0, 2], fields: [contents]}]
         entities: [{type: "minecraft:item", positions: false}]
-        window: 40
+        window: 60
 
   - name: mixing_brass
-    draft: true  # Java: the motor lands on the mixer's side (speed 0); copper never enters the basin
     what: >
-      A blaze burner, a basin on it, a mechanical mixer two above the basin (against a stone pillar), a creative
-      motor on the mixer; the burner fed with coal, copper and zinc ingots right-clicked into the basin.
-    setup: ["fill @(-1,0,2) @(-1,3,2) minecraft:stone"]
+      A blaze burner on the floor, a basin on it, the burner fed with coal (kindled); the player stands in the
+      basin and drops copper and zinc ingots into it. Then a creative motor on the floor with two shafts and a
+      large cogwheel stacked on it, and a mechanical mixer placed against a stone pillar two above the basin,
+      diagonal to the large cogwheel (geared up to 32 rpm: 16 is too slow for mixing): the heated mix makes
+      brass.
+    setup: ["fill @(0,0,1) @(0,3,1) minecraft:stone"]
     give:
       - {slot: 0, item: "create:blaze_burner", count: 2}
       - {slot: 1, item: "create:basin", count: 2}
       - {slot: 2, item: "create:mechanical_mixer", count: 2}
       - {slot: 3, item: "create:creative_motor", count: 2}
       - {slot: 4, item: "minecraft:coal", count: 8}
-      - {slot: 5, item: "minecraft:copper_ingot", count: 4}
-      - {slot: 6, item: "create:zinc_ingot", count: 4}
+      - {slot: 5, item: "minecraft:copper_ingot", count: 2}
+      - {slot: 6, item: "create:zinc_ingot", count: 2}
+      - {slot: 7, item: "create:shaft", count: 4}
+      - {slot: 8, item: "create:large_cogwheel", count: 2}
     steps:
-      - select: 0
-      - place: [0, -1, 2, up]
-      - select: 1
-      - place: [0, 0, 2, up]
       - stand: high
-      - select: 2
-      - place: [-1, 3, 2, east]
+      - select: 0
+      - place: [1, -1, 1, up]
+      - select: 1
+      - place: [1, 0, 1, up]
       - select: 3
-      - place: [0, 3, 2, up, 0.3, -0.3]
+      - place: [2, -1, 2, up]
+      - select: 7
+      - place: [2, 0, 2, up]
+      - place: [2, 1, 2, up]
+      - select: 8
+      - place: [2, 2, 2, up]
       - stand: low
       - select: 4
-      - use: [0, 0, 2, north]
+      - use: [1, 0, 1, north]
+      - stand: [1.5, 2.2, 1.5, 0, 90]
+      - wait: 10
       - select: 5
-      - use: [0, 1, 2, north]
+      - key: {key: drop, click: true, times: 2}
       - select: 6
-      - use: [0, 1, 2, north]
+      - key: {key: drop, click: true, times: 2}
+      - wait: 20
       - probe: filled
-        blocks: [[-1, 0, 1], [1, 4, 3]]
-        be: [{at: [0, 1, 2], fields: [contents]}]
+        blocks: [[0, 0, 1], [2, 4, 2]]
+        be: [{at: [1, 1, 1], fields: [contents]}]
+      - stand: high
+      - select: 2
+      - place: [0, 3, 1, east]
       - wait: 300
       - probe: mixed
-        be: [{at: [0, 1, 2], fields: [contents]}, {at: [0, 3, 2], fields: [speed]}]
-        blocks: [[0, 0, 2], [0, 0, 2]]
+        be: [{at: [1, 1, 1], fields: [contents]}, {at: [1, 3, 1], fields: [speed]}]
+        blocks: [[0, 0, 1], [2, 4, 2]]
         window: 60
 
   - name: arm_depots
-    draft: true  # Java: the arm gets no speed from the motor below it and moves nothing
     what: >
-      Two depots and a creative motor between them on the floor; a mechanical arm in hand clicks the first
-      depot (input) and the second twice (output), then is placed on the motor; iron ingots on the first depot.
+      A creative motor on the floor (facing up) with a cogwheel on it, a stone block beside it; two depots on the
+      floor either side; a mechanical arm in hand clicks the west depot (input) and the east depot twice
+      (output), then is placed on the stone, meshing with the cogwheel; iron ingots right-clicked onto the input
+      depot.
+    setup: ["setblock @(1,0,2) minecraft:stone"]
     give:
       - {slot: 0, item: "create:depot", count: 4}
       - {slot: 1, item: "create:creative_motor", count: 2}
       - {slot: 2, item: "create:mechanical_arm", count: 2}
       - {slot: 3, item: "minecraft:iron_ingot", count: 8}
+      - {slot: 4, item: "create:cogwheel", count: 2}
     steps:
-      - select: 0
-      - place: [0, -1, 2, up]
-      - place: [2, -1, 2, up]
       - stand: high
       - select: 1
-      - place: [1, -1, 2, up]
+      - place: [2, -1, 2, up]
+      - select: 4
+      - place: [2, 0, 2, up]
       - stand: low
+      - select: 0
+      - place: [0, -1, 1, up]
+      - place: [2, -1, 1, up]
       - select: 2
-      - use: [0, 0, 2, up]
-      - use: [2, 0, 2, up]
-      - use: [2, 0, 2, up]
+      - use: [0, 0, 1, up]
+      - use: [2, 0, 1, up]
+      - use: [2, 0, 1, up]
       - place: [1, 0, 2, up]
+      - probe: built
+        blocks: [[0, 0, 1], [2, 1, 2]]
+        be: [{at: [1, 1, 2], fields: [speed]}, {at: [2, 1, 2], fields: [speed]}]
       - select: 3
-      - use: [0, 0, 2, up]
-      - wait: 200
+      - use: [0, 0, 1, up]
+      - wait: 300
       - probe: moved
-        blocks: [[0, 0, 2], [2, 1, 2]]
-        be: [{at: [0, 0, 2], fields: [contents]}, {at: [2, 0, 2], fields: [contents]}, {at: [1, 1, 2], fields: [speed]}]
+        be: [{at: [0, 0, 1], fields: [contents]}, {at: [2, 0, 1], fields: [contents]}]
         window: 60
 
   - name: deployer_casing
-    draft: true  # Java: the deployer is never placed (the depot hides the floor behind it)
     what: >
-      Standing on the floor: a depot with a stripped oak log on it, a deployer two blocks south facing it
-      (placed looking south), andesite alloy right-clicked into the deployer, a creative motor on its top.
-    player: [1.5, 0, 0.5, 0, 40]
+      Standing on the floor beside the build: a depot on the floor, a deployer placed looking up against a stone
+      pillar's west face two above it (so it faces down, its shaft north-south), a creative motor on the
+      deployer's north face, andesite alloy right-clicked into the deployer's front (bottom), a stripped oak log
+      right-clicked onto the depot: the deployer makes andesite casing.
+    setup: ["fill @(2,0,2) @(2,2,2) minecraft:stone"]
+    player: [1.5, 0, 1.6, 0, 40]
     give:
       - {slot: 0, item: "create:depot", count: 2}
       - {slot: 1, item: "create:deployer", count: 2}
       - {slot: 2, item: "create:creative_motor", count: 2}
       - {slot: 3, item: "create:andesite_alloy", count: 8}
-      - {slot: 4, item: "minecraft:stripped_oak_log", count: 4}
+      - {slot: 4, item: "minecraft:stripped_oak_log", count: 1}
     steps:
       - select: 0
-      - place: [1, -1, 1, up]
+      - place: [1, -1, 2, up]
       - select: 1
-      - place: [1, -1, 3, up]
+      - place: [2, 2, 2, west, 0.3, -0.2]
+      - select: 2
+      - place: [1, 2, 2, north]
       - probe: placed
-        blocks: [[1, 0, 1], [1, 1, 3]]
+        blocks: [[1, 0, 1], [1, 3, 2]]
+        be: [{at: [1, 2, 2], fields: [speed]}]
         shot: false
       - select: 3
-      - use: [1, 0, 3, north, 0.3, 0.3]
+      - use: [1, 2, 2, down]
       - select: 4
-      - use: [1, 0, 1, up]
-      - select: 2
-      - place: [1, 0, 3, up]
+      - use: [1, 0, 2, up]
       - wait: 200
       - probe: deployed
-        blocks: [[1, 0, 1], [1, 1, 3]]
-        be: [{at: [1, 0, 1], fields: [contents]}, {at: [1, 0, 3], fields: [contents, speed]}]
+        blocks: [[1, 0, 1], [1, 3, 2]]
+        be: [{at: [1, 0, 2], fields: [contents]}, {at: [1, 2, 2], fields: [contents, speed]}]
         window: 60
 
   - name: fan_washing
-    draft: true  # Java: the thrown crushed iron is not found as items afterwards
     what: >
-      Standing close on the floor, a creative motor placed looking down (facing up), an encased fan on it,
-      water poured on top of the fan; crushed raw iron thrown into the stream.
-    player: [0.5, 0, 0.3, 0, 55]
+      Standing on the floor east of the build looking west: a creative motor placed against a stone block, an
+      encased fan placed against the motor (blowing east), a depot placed two blocks east of the fan, a bucket
+      of water poured against the fan's front between two stone blocks; crushed raw iron right-clicked onto the
+      depot, washed, taken back, then gravel on the depot.
+    setup: ["setblock @(-2,0,2) minecraft:stone", "setblock @(1,0,1) minecraft:stone", "setblock @(1,0,3) minecraft:stone"]
+    player: [3.5, 0, 2.5, 90, 20]
     give:
       - {slot: 0, item: "create:encased_fan", count: 2}
       - {slot: 1, item: "create:creative_motor", count: 2}
       - {slot: 2, item: "minecraft:water_bucket", count: 1}
       - {slot: 3, item: "create:crushed_raw_iron", count: 4}
+      - {slot: 4, item: "create:depot", count: 2}
+      - {slot: 5, item: "minecraft:gravel", count: 8}
     steps:
       - select: 1
-      - place: [0, -1, 1, up]
+      - place: [-2, 0, 2, east]
       - select: 0
-      - place: [0, 0, 1, up]
-      - probe: placed
-        blocks: [[-1, 0, 0], [1, 3, 2]]
-        be: [{at: [0, 1, 1], fields: [speed]}]
-        shot: false
+      - place: [-1, 0, 2, east]
+      - select: 4
+      - place: [2, -1, 2, up]
       - select: 2
-      - use: [0, 1, 1, up]
+      - use: [0, 0, 2, east]
+      - probe: placed
+        blocks: [[-2, 0, 1], [2, 1, 3]]
+        be: [{at: [0, 0, 2], fields: [speed]}]
+        shot: false
       - select: 3
-      - key: {key: drop, click: true, times: 4}
-      - wait: 200
+      - use: [2, 0, 2, up]
+      - wait: 300
       - probe: washed
-        entities: [{type: "minecraft:item", positions: false}]
+        be: [{at: [2, 0, 2], fields: [kinds]}]
+        window: 60
+      - select: 8
+      - use: [2, 0, 2, up]
+      - select: 5
+      - use: [2, 0, 2, up]
+      - wait: 400
+      - probe: gravel washed
+        be: [{at: [2, 0, 2], fields: [{count: "minecraft:gravel"}]}]
         window: 60
 
   - name: saw_logs
-    draft: true  # Java: the saw on the motor faces north (speed 0)
     what: >
-      Standing close on the floor, a mechanical saw placed looking down (facing up), a creative motor on its
-      side, an oak log thrown onto it.
-    player: [0.5, 0, 0.3, 0, 55]
+      From the high stand looking down: a mechanical saw placed on the floor (facing up), a creative motor placed
+      against the saw's shaft end, oak logs thrown onto the saw from the ledge.
     give:
       - {slot: 0, item: "create:mechanical_saw", count: 2}
       - {slot: 1, item: "create:creative_motor", count: 2}
       - {slot: 3, item: "minecraft:oak_log", count: 4}
     steps:
-      - select: 1
-      - place: [0, -1, 1, up]
+      - stand: high
       - select: 0
-      - place: [0, 0, 1, up]
+      - place: [1, -1, 1, up]
+      - probe: saw placed
+        blocks: [[0, 0, 0], [2, 1, 2]]
+        shot: false
+      - stand: low
+      - select: 1
+      - place: [1, 0, 1, north]
       - probe: placed
-        blocks: [[-1, 0, 0], [1, 2, 2]]
-        be: [{at: [0, 1, 1], fields: [speed]}]
+        blocks: [[0, 0, 0], [2, 1, 2]]
+        be: [{at: [1, 0, 1], fields: [speed]}]
         shot: false
       - select: 3
-      - look_at: [0.5, 2.0, 1.5]
+      - look_at: [1.5, 1.3, 1.5]
       - key: {key: drop, click: true, times: 4}
-      - wait: 200
+      - wait: 400
       - probe: sawn
         entities: [{type: "minecraft:item", positions: false}]
-        be: [{at: [0, 1, 1], fields: [contents]}]
+        be: [{at: [1, 0, 1], fields: [contents]}]
         window: 60
 
   - name: millstone_wheat
     what: >
-      A creative motor on the floor, a millstone on it, wheat thrown onto the millstone from standing on
-      it (thrown from beside it, vanilla's random throw spread decides how many land on top); after
-      milling the flour is taken out with an empty hand.
+      A creative motor on the floor, a millstone on it; the player stands on the millstone and drops wheat
+      onto it; after milling the flour is taken out with an empty hand.
     give:
       - {slot: 0, item: "create:creative_motor", count: 2}
       - {slot: 1, item: "create:millstone", count: 2}
@@ -211,50 +257,90 @@ scenarios:
       - place: [1, -1, 1, up]
       - select: 1
       - place: [1, 0, 1, up]
-      - stand: [1.5, 2, 1.5, 0, 90]
+      - stand: [1.5, 2.2, 1.5, 0, 90]
+      - wait: 10
       - select: 2
       - key: {key: drop, click: true, times: 4}
+      - stand: low
       - wait: 300
-      # Each wheat gives flour, and by chance more flour and seeds: only the wheat left compares.
       - probe: milled
-        be: [{at: [1, 1, 1], fields: ["count:minecraft:wheat", speed]}]
+        be: [{at: [1, 1, 1], fields: [{count: "minecraft:wheat"}, speed]}]
         blocks: [[1, 0, 1], [1, 1, 1]]
         window: 60
-      - stand: low
       - select: 8
       - use: [1, 1, 1, north]
       - probe: taken out
-        be: [{at: [1, 1, 1], fields: [contents]}]
+        be: [{at: [1, 1, 1], fields: [{count: "minecraft:wheat"}]}]
 
   - name: cobble_drill
-    draft: true  # the trench layout makes no cobblestone in Java yet
     what: >
-      A cobblestone generator: lava and water poured into a trench either side of a cobblestone cell, a
-      mechanical drill facing the cell with a creative motor behind it.
+      A cobblestone generator: a stone trench on the floor with a hole at one end, lava poured at the other end
+      and water beside the hole; a creative motor placed against the ledge's south face (facing south) and a
+      mechanical drill against the motor, facing the cell where lava and water make cobblestone.
     setup:
-      - "fill @(-1,-1,2) @(3,-1,2) minecraft:air"
-      - "fill @(-1,-2,2) @(3,-2,2) minecraft:stone"
-      - "fill @(-1,-1,1) @(3,-1,1) minecraft:stone"
-      - "fill @(-1,-1,3) @(3,-1,3) minecraft:stone"
+      - "fill @(-1,0,1) @(4,0,1) minecraft:stone"
+      - "setblock @(1,0,1) minecraft:air"
+      - "fill @(-1,0,3) @(4,0,3) minecraft:stone"
+      - "setblock @(-1,0,2) minecraft:stone"
+      - "setblock @(4,0,2) minecraft:stone"
+      - "setblock @(2,-1,2) minecraft:air"
+    player: [1.5, 1, 3.5, 180, 40]
     give:
       - {slot: 0, item: "minecraft:lava_bucket", count: 1}
       - {slot: 1, item: "minecraft:water_bucket", count: 1}
       - {slot: 2, item: "create:mechanical_drill", count: 2}
       - {slot: 3, item: "create:creative_motor", count: 2}
     steps:
-      - select: 0
-      - use: [-1, -2, 2, up]
-      - select: 1
-      - use: [3, -2, 2, up]
-      - wait: 60
-      - probe: cobble formed
-        blocks: [[-1, -2, 1], [3, 1, 3]]
-      - select: 2
-      - place: [1, -1, 2, up]
       - select: 3
-      - place: [1, 0, 2, up]
+      - place: [1, 0, -1, south]
+      - select: 2
+      - place: [1, 0, 0, south]
+      - probe: placed
+        blocks: [[0, 0, 0], [2, 1, 1]]
+        be: [{at: [1, 0, 1], fields: [speed]}]
+        shot: false
+      - select: 0
+      - use: [0, -1, 2, up]
+      - select: 1
+      - use: [3, -1, 2, up]
       - wait: 300
-      - probe: drilled
-        blocks: [[-1, -2, 1], [3, 2, 3]]
-        entities: [{type: "minecraft:item", positions: false}]
-        window: 60
+      - probe: drilling
+        blocks: [[-1, -1, 2], [4, 0, 2]]
+        entities: [{type: "minecraft:item", positions: false, counts: false}]
+        window: 100
+
+  - name: crushing_wheels_cobble
+    what: >
+      Two crushing wheels with a one-block gap (axis north-south: the west one placed against a stone block's
+      south face, the east one against a stone block's north face), each with a creative motor on its free
+      face, so they turn against each other, inwards; a hole under the gap; cobblestone dropped into the gap
+      from the edge of a stone block above it comes out as gravel.
+    setup: ["setblock @(0,0,1) minecraft:stone", "setblock @(2,0,3) minecraft:stone", "setblock @(1,-1,2) minecraft:air",
+            "setblock @(1,3,1) minecraft:stone"]
+    player: [1.5, 0, 0.5, 0, 40]
+    give:
+      - {slot: 0, item: "create:crushing_wheel", count: 4}
+      - {slot: 1, item: "create:creative_motor", count: 4}
+      - {slot: 2, item: "minecraft:cobblestone", count: 4}
+    steps:
+      - select: 0
+      - place: [2, 0, 3, north]
+      - select: 1
+      - place: [2, 0, 2, north]
+      - stand: [0.5, 0, 4.5, 180, 30]
+      - select: 0
+      - place: [0, 0, 1, south]
+      - select: 1
+      - place: [0, 0, 2, south]
+      - wait: 10
+      - probe: built
+        blocks: [[0, -1, 1], [2, 1, 3]]
+        be: [{at: [0, 0, 2], fields: [speed]}, {at: [2, 0, 2], fields: [speed]}]
+      - stand: [1.5, 4, 1.9, 0, 60]
+      - select: 2
+      - look_at: [1.5, 1, 2.9]
+      - key: {key: drop, click: true, times: 4}
+      - wait: 600
+      - probe: crushed
+        entities: [{type: "minecraft:item", positions: false, box: [[-2, -2, -1], [4, 5, 5]]}]
+        window: 100

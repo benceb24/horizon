@@ -371,10 +371,13 @@ class Run:
         p.cmd(f'tp @s {pl.origin[0]} {pl.origin[1]} {pl.origin[2] - 6} 0 30')
         p.cmd(f'forceload add {a[0] - 16} {a[2] - 16} {b[0] + 16} {b[2] + 16}')
         p.wait_ticks(10)
+        # Entities first: a killed Create contraption disassembles, putting its blocks back into the world.
+        p.cmd('kill @e[type=!player]')
+        p.wait_ticks(2)
         self.setup_cmd(f'fill {a[0]} {a[1]} {a[2]} {b[0]} {b[1]} {b[2]} minecraft:air')
         self.setup_cmd(f'fill {a[0]} {a[1] - 1} {a[2]} {b[0]} {a[1] - 1} {b[2]} '
                        f'{self.sc.get("floor", "minecraft:grass_block")}')
-        p.cmd('kill @e[type=!player]')
+        p.cmd('kill @e[type=item]')  # what the clearing dropped
         p.cmd('clear @s')
         p.cmd('effect give @s minecraft:night_vision infinite 0 true')
         if self.sc.get('ledge', True):
@@ -412,11 +415,12 @@ class Run:
         self.log.append({'aim': target, 'hit': hit})
 
     def click(self, key, target, sneak=False):
+        if sneak:
+            # Sneaking lowers the eye (1.62 -> 1.27): aim once crouched, or the ray passes under the target.
+            self.p.key('sneak', 'down')
+            self.p.wait_ticks(3)
         if target is not None:
             self.aim(target)
-        if sneak:
-            self.p.key('sneak', 'down')
-            self.p.wait_ticks(2)
         self.p.key(key, 'click')
         self.p.wait_ticks(3)
         if sneak:
@@ -579,8 +583,8 @@ def be_fields(side, nbt, fields, spec):
             out['fluids'] = normalize.fluids(nbt)
         elif f == 'kinds':  # which items, not how many (chance outputs)
             out['kinds'] = sorted(normalize.contents(nbt))
-        elif isinstance(f, str) and f.startswith('count:'):  # one item's count, 0 when absent
-            out[f] = normalize.contents(nbt).get(f[len('count:'):], 0)
+        elif isinstance(f, dict) and 'count' in f:  # how many of one item (0 when none): what's left to process
+            out[f'count {f["count"]}'] = normalize.contents(nbt).get(f['count'], 0)
         else:  # a field path, the same on both sides or {java: path, horizon: path}
             path = f if isinstance(f, str) else f[side if side == 'horizon' else 'java']
             name = f if isinstance(f, str) else f['name']
@@ -615,6 +619,8 @@ def entity_list(ents, spec, pl):
         merged = {}
         for what, count in out:
             merged[what] = merged.get(what, 0) + count
+        if not spec.get('counts', True):  # which items, not how many (chance outputs, timing)
+            return sorted(merged)
         return sorted([k, v] for k, v in merged.items())
     return sorted(out)
 
@@ -733,9 +739,8 @@ def cell(s):
 def compare(names):
     scenarios = {sc['name']: sc for sc in load_scenarios()}
     results = []
+    # The report covers every scenario with both runs saved; `names` only picks what is printed.
     for name, sc in scenarios.items():
-        if names and name not in names and sc['feature'] not in names:
-            continue
         jf, hf = RUNS / 'java' / f'{name}.json', RUNS / 'horizon' / f'{name}.json'
         if not (jf.exists() and hf.exists()):
             continue
@@ -745,7 +750,8 @@ def compare(names):
             row['pair'] = pair_shots(row.get('java_shot'), row.get('horizon_shot'), SHOTS / f'{name}-{i:02d}-pair.png')
         results.append({'name': name, 'feature': sc['feature'], 'what': sc.get('what', ''), 'verdict': v,
                         'seconds': {'java': java.get('seconds'), 'horizon': horizon.get('seconds')}})
-        print(f"{sc['feature']:>14} {name:<36} {v['summary']:<9} {v['matched']}/{v['probes']}")
+        if not names or name in names or sc['feature'] in names:
+            print(f"{sc['feature']:>14} {name:<36} {v['summary']:<9} {v['matched']}/{v['probes']}")
     write_report(results)
     return results
 

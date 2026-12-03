@@ -2000,9 +2000,9 @@ def cart_still(x0, z0, limit=400):
     return last
 
 
-def walk_into(x, z, yaw, seconds=1.0):
+def walk_into(x, z, yaw, seconds=1.0, y=Y):
     """The player stands at (x, z) facing `yaw` and walks forward into what is there."""
-    ctl('tp', x, Y, z)
+    ctl('tp', x, y, z)
     ctl('look', yaw, 10)
     time.sleep(0.5)
     ctl('move', 'forward', seconds)
@@ -2132,7 +2132,7 @@ def cart_rolls(out):
     wrench_cart(at, s)
     ctl('select', 'create:minecart_contraption')
     time.sleep(0.5)
-    ctl('tp', x + 2.5, Y, p - 2 + 0.8)
+    ctl('tp', x + 1.5, Y + 1, p + 0.5)
     time.sleep(1)
     click_rail(x + 2, p)
     # Side on while it runs: the carried planks stay on the cart.
@@ -2323,7 +2323,359 @@ def check_harvester_upgrade():
     shot = WORK / 'harvester_upgrade.png'
     clean_shot(shot)
     out.append(('upgraded: screenshot of both blades (look at it)', shot.exists(), str(shot)))
+
+
+# --- super glue: Create's player flow (`SuperGlueSelectionHandler`) ---------------------------------------
+
+def glue_areas():
+    """The glued areas the server saved (`horizon-mod-data/create/glue.txt`), as sets of corner tuples."""
+    out = set()
+    for f in (WORK / 'game').rglob('horizon-mod-data/create/glue.txt'):
+        for line in f.read_text().splitlines():
+            parts = line.split()
+            if len(parts) == 7:
+                out.add(tuple(int(v) for v in parts[1:]))
     return out
+
+
+def action_bar():
+    return json.dumps(ctl('messages', 1).get('actionbar'))
+
+
+def glue_click(x, y, z, face='up', settle=4):
+    """A right-click on a face of the block at x y z, after the hover had a few ticks (the handler
+    works out the box on the tick the crosshair moves)."""
+    ctl('look-at-block', x, y, z, face)
+    wait_ticks(settle)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(2)
+
+
+def glue_held(survival):
+    if survival:
+        cmd('gamemode survival')
+    hold('create:super_glue', 1)
+
+
+def check_glue():
+    """Super glue as a Create player uses it: glue in the main hand, a click on one corner, a click on
+    the other (the second confirms when the blocks between are joined), sneak-clicking discards, punching
+    a glued box removes it, glue in the off hand glues a placed block to the one it went against; the
+    glued blocks go with a piston and a bearing, and the glue stays after a reload. Survival wears the
+    glue (two uses an area, Create's own count); creative doesn't."""
+    x, z = 480, 0
+    arena(x, z)
+    out = []
+    before = glue_areas()
+
+    # 1. Survival, glue in the main hand: the stone in front of a piston and gold to its side.
+    for i in (1, 2, 3):
+        cmd(f'setblock {x + i} {Y} {z + 6} create:piston_extension_pole[facing=east]')
+    cmd(f'setblock {x + 4} {Y} {z + 6} create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
+    cmd(f'setblock {x + 5} {Y} {z + 6} minecraft:stone')
+    cmd(f'setblock {x + 5} {Y} {z + 5} minecraft:gold_block')
+    cmd(f'tp @s {x + 5.5} {Y} {z + 2.5} 0 0')
+    time.sleep(1)
+    glue_held(survival=True)
+    glue_click(x + 5, Y, z + 6)
+    first = action_bar()
+    out.append(('a click on a block picks the first corner', 'First position' in first or 'first_pos' in first, first))
+    ctl('look-at-block', x + 5, Y, z + 5, 'up')
+    wait_ticks(4)
+    hover = action_bar()
+    out.append(('hovering the second corner asks to click again', 'confirm' in hover, hover))
+    shot = WORK / 'glue_selecting.png'
+    ctl('screenshot', str(shot))
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    done = action_bar()
+    added = glue_areas() - before
+    want = (x + 5, Y, z + 5, x + 5, Y, z + 6)
+    out.append(('the second click glues the box', want in added and ('Applying' in done or 'success' in done),
+                f'{sorted(added)} {done}'))
+    held = ctl('inventory').get('hotbar', [{}])[0]
+    out.append(('survival: one area wears the glue by 2 (of 99)', isinstance(held, dict) and held.get('damage') == 2,
+                json.dumps(held)))
+    cmd('gamemode creative')
+    # Power: the piston pushes east and takes the gold with the stone.
+    cmd(f'setblock {x + 4} {Y} {z + 7} create:shaft[axis=z]')
+    cmd(f'setblock {x + 4} {Y} {z + 8} create:creative_motor[facing=north]')
+    for _ in range(20):
+        wait_ticks(20)
+        if any(block(x + i, Y, z + 5) == 'minecraft:gold_block' for i in range(6, 12)):
+            break
+    wait_ticks(10)
+    gold = [i for i in range(5, 12) if block(x + i, Y, z + 5) == 'minecraft:gold_block']
+    out.append(('a piston carries the block glued to the side of the one in front', gold and gold[0] > 5,
+                f'gold at x+{gold}'))
+    moved = {g for g in glue_areas() if g[2] == z + 5 or g[5] == z + 5}
+    out.append(('the glue moves with the blocks', any(g[0] > x + 5 for g in moved), f'{sorted(moved)}'))
+
+    # 2. Creative, a bearing: gold glued beside the block on its top goes round with it.
+    bx, bz = x + 12, z + 12
+    cmd(f'setblock {bx} {Y} {bz} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {bx} {Y + 1} {bz} minecraft:stone')
+    cmd(f'setblock {bx + 1} {Y + 1} {bz} minecraft:gold_block')
+    cmd(f'tp @s {bx + 0.5} {Y} {bz - 2.5} 0 0')
+    time.sleep(1)
+    glue_held(survival=False)
+    before = glue_areas()
+    glue_click(bx, Y + 1, bz, 'north')
+    glue_click(bx + 1, Y + 1, bz, 'north')
+    added = glue_areas() - before
+    out.append(('creative: two clicks glue the blocks on a bearing', (bx, Y + 1, bz, bx + 1, Y + 1, bz) in added,
+                f'{sorted(added)}'))
+    held = ctl('inventory').get('hotbar', [{}])[0]
+    out.append(('creative: the glue is not worn', isinstance(held, dict) and not held.get('damage'), json.dumps(held)))
+    # Powered after the glue: a new speed starts it (else a click does).
+    cmd(f'setblock {bx} {Y - 1} {bz} create:creative_motor[facing=up]')
+    wait_ticks(10)
+    if not bearing_state(bx, Y, bz)[0]:
+        click_side(bx, Y, bz)
+        wait_ticks(10)
+    running = bearing_state(bx, Y, bz)[0]
+    out.append(('the bearing takes the glued gold along', running and 'air' in block(bx + 1, Y + 1, bz),
+                f'{running} {block(bx + 1, Y + 1, bz)}'))
+    shot2 = WORK / 'glue_bearing.png'
+    cmd(f'tp @s {bx + 0.5} {Y} {bz - 3.5} 0 0')
+    ctl('look-at', bx + 0.5, Y + 1.5, bz + 0.5)
+    time.sleep(1)
+    clean_shot(shot2)
+    click_side(bx, Y, bz)
+    wait_ticks(10)
+    back = [b for b in ((bx + 1, bz), (bx - 1, bz), (bx, bz + 1), (bx, bz - 1))
+            if block(b[0], Y + 1, b[1]) == 'minecraft:gold_block']
+    out.append(('stopped, the gold is put back beside the top block', len(back) == 1, f'{back}'))
+
+    # 3. Sneak-clicking after the first corner discards it; the next click starts over.
+    cmd(f'fill {x + 2} {Y} {z + 12} {x + 4} {Y} {z + 12} minecraft:oak_planks')
+    cmd(f'tp @s {x + 3.5} {Y} {z + 10.5} 0 0')
+    time.sleep(1)
+    hold('create:super_glue', 1)
+    before = glue_areas()
+    glue_click(x + 2, Y, z + 12)
+    ctl('key', 'shift', 'down')
+    wait_ticks(4)
+    glue_click(x + 4, Y, z + 12)
+    discarded = action_bar()
+    ctl('key', 'shift', 'up')
+    wait_ticks(4)
+    glue_click(x + 4, Y, z + 12)
+    out.append(('sneak-clicking discards the selection', glue_areas() == before
+                and ('discarded' in discarded or 'abort' in discarded), discarded))
+    # 4. The selection needs joined blocks: a gap between them can't be confirmed.
+    cmd(f'setblock {x + 3} {Y} {z + 12} minecraft:air')
+    glue_click(x + 2, Y, z + 12)
+    ctl('look-at-block', x + 4, Y, z + 12, 'up')
+    wait_ticks(4)
+    apart = action_bar()
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out.append(('blocks with a gap between are not glued', glue_areas() == before
+                and ('connected' in apart or 'cannot_reach' in apart), apart))
+    ctl('key', 'shift', 'down')
+    ctl('mouse', 'right', 'click')
+    ctl('key', 'shift', 'up')
+    wait_ticks(2)
+
+    # 5. Punching a glued box with glue in hand removes it, and breaks nothing.
+    cmd(f'setblock {x + 3} {Y} {z + 12} minecraft:oak_planks')
+    glue_click(x + 2, Y, z + 12)
+    glue_click(x + 3, Y, z + 12)
+    glued = glue_areas() - before
+    ctl('look-at-block', x + 2, Y, z + 12, 'up')
+    wait_ticks(4)
+    ctl('mouse', 'left', 'click')
+    wait_ticks(6)
+    out.append(('punching the glued box removes it, the blocks stay', glued and not (glue_areas() & glued)
+                and block(x + 2, Y, z + 12) == 'minecraft:oak_planks', f'{sorted(glued)} {block(x + 2, Y, z + 12)}'))
+
+    # 6. Glue only in the off hand: clicks select nothing; a block placed with it is glued on.
+    to_hand_empty()
+    cmd('item replace entity @s weapon.offhand with create:super_glue')
+    time.sleep(0.5)
+    before = glue_areas()
+    glue_click(x + 2, Y, z + 12)
+    glue_click(x + 3, Y, z + 12)
+    out.append(('off hand only: the clicks glue nothing', glue_areas() == before, f'{sorted(glue_areas() - before)}'))
+    hold('minecraft:stone', 4)
+    glue_click(x + 4, Y, z + 12)
+    placed = block(x + 4, Y + 1, z + 12)
+    added = glue_areas() - before
+    out.append(('off hand: a placed block is glued to the block it went on', placed == 'minecraft:stone'
+                and (x + 4, Y, z + 12, x + 4, Y + 1, z + 12) in added, f'{placed} {sorted(added)}'))
+    cmd('item replace entity @s weapon.offhand with minecraft:air')
+
+    # 7. A reload keeps the glue, and holding glue outlines it.
+    kept = glue_areas()
+    reload_world()
+    out.append(('after a reload the glue is still there', glue_areas() == kept, f'{len(kept)} areas'))
+    hold('create:super_glue', 1)
+    cmd(f'tp @s {x + 3.5} {Y + 1} {z + 9.5} 0 30')
+    ctl('look-at', x + 3.5, Y + 0.5, z + 12.5)
+    wait_ticks(10)
+    shot3 = WORK / 'glue_outlines.png'
+    clean_shot(shot3)
+    out.append(('screenshots (look at them)', shot.exists() and shot2.exists() and shot3.exists(),
+                ' '.join(map(str, (shot, shot2, shot3)))))
+    return out
+
+
+
+
+def drill_through(x0, row, wall, out, what, shot, ticks=200):
+    """Watch the cart in `row` while its leading drill meets the stone at (`wall`, Y + 1): the cart
+    waits at the stone (its drill no deeper than Create lets it: the active area 0.65 ahead of the
+    drill's centre, plus a tick's motion), the drill breaks it, and the cart goes on."""
+    samples = []
+    held = None
+    for _ in range(ticks // 2):
+        wait_ticks(2)
+        stone = 'stone' in block(wall, Y + 1, row)
+        at = cart_x(x0, row, dx=20)
+        samples.append((stone, at))
+        if stone and held is None and at is not None and at > wall - 0.8:
+            # At the stone: two cart positions a tick apart while the stone stands, then a
+            # screenshot side on.
+            ctl('tp', wall - 0.5, Y, row - 3.5)
+            ctl('look-at', wall - 0.5, Y + 1, row + 0.5)
+            first = cart_x(x0, row, dx=20)
+            wait_ticks(1)
+            second = cart_x(x0, row, dx=20)
+            still_there = 'stone' in block(wall, Y + 1, row)
+            clean_shot(shot)
+            held = (first, second, still_there)
+        if not stone and at is not None and at > wall + 0.6:
+            break
+    standing = [a for s, a in samples if s and a is not None]
+    broken = any(not s for s, _ in samples)
+    deepest = max(standing) if standing else None
+    after = samples[-1][1] if samples else None
+    out.append((f'{what}: its drill breaks the stone it runs into', broken,
+                f'stone {"gone" if broken else "still there"} after {len(samples) * 2} sampled ticks'))
+    # The drill's block is above the cart: at cart X > wall - 0.5 it would be inside the stone.
+    waits = (held is not None and held[2] and None not in held[:2] and abs(held[1] - held[0]) < 0.02)
+    out.append((f'{what}: the cart waits at the stone while the drill breaks it (no driving into it)',
+                deepest is not None and deepest < wall - 0.5 + 0.35 and waits,
+                f'deepest cart X {deepest} (stone face at {wall}); at the stone {held}'))
+    out.append((f'{what}: the cart goes on once it is broken', broken and after is not None and after > wall,
+                f'{after}; {shot}'))
+    return after
+
+
+def check_cart_drill():
+    """The player's report: a cart contraption's drill went into the block without drilling. A drill
+    leading a cart breaks what it runs into while the cart waits (`BlockBreakingMovementBehaviour`,
+    `MinecartController.setStalledExternally`), however the cart moves: pushed by a player walking
+    into it, down a slope after a wrench put it back on the rails, off a powered rail, and pushed
+    again after the world was reloaded."""
+    out = []
+    try:
+        cart_drill(out)
+    except Exception as e:  # noqa: BLE001 - keep what passed before the failure
+        out.append(('the checks went on', False, f'error: {e}'))
+    return out
+
+
+def cart_drill(out):
+    x, z = 480, 0
+    arena(x, z)
+    r, s, p, t = z + 2, z + 6, z + 10, z + 14
+
+    def click_rail(bx, row, y=Y):
+        ctl('look-at', bx + 0.5, y + 0.06, row + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+
+    def pick_up(at, row):
+        # Earlier checks leave their own cart contraptions in the shared inventory.
+        cmd('clear @s create:minecart_contraption')
+        wrench_cart(at, row)
+        n = count_of('create:minecart_contraption')
+        ctl('select', 'create:minecart_contraption')
+        time.sleep(0.5)
+        return n
+
+    # Row r: a regular assembler the player puts on the rail looking east (its arrow east, so the
+    # contraption's front is east), a drill facing east on it, a cart, power: then a walk into it.
+    cmd(f'fill {x + 2} {Y} {r} {x + 15} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 16} {Y} {r} minecraft:stone')
+    ctl('tp', x + 2.5, Y, r + 0.5)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 4, r)
+    assembler = block(x + 4, Y, r)
+    out.append(('the assembler put on the rail looking east points east', 'backwards=true' in assembler, assembler))
+    cmd(f'setblock {x + 4} {Y + 1} {r} create:mechanical_drill[facing=east]')
+    cmd(f'setblock {x + 10} {Y + 1} {r} minecraft:stone')
+    hold('minecraft:minecart', 1)
+    ctl('look-at', x + 4.0, Y + 0.3, r + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    ctl('tp', x + 4.5, Y, r - 2.4)
+    time.sleep(1)
+    hold('minecraft:redstone_block', 4)
+    ctl('place', x + 4, Y, r - 1)
+    wait_ticks(30)
+    taken = block(x + 4, Y + 1, r)
+    out.append(('the cart took the drill once the assembler was powered', 'air' in taken, taken))
+    walk_into(x + 2.6, r + 0.5, -90)
+    end = drill_through(x, r, x + 10, out, 'pushed by walking', WORK / 'cart_drill_pushed.png')
+    end = cart_still(x, r) or end
+
+    # Row s: picked up with a wrench and put back at the top of a slope down to the east.
+    cmd(f'fill {x + 2} {Y} {s} {x + 4} {Y} {s} minecraft:stone')
+    cmd(f'fill {x + 2} {Y + 1} {s} {x + 4} {Y + 1} {s} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 5} {Y} {s} minecraft:rail[shape=ascending_west]')
+    cmd(f'fill {x + 6} {Y} {s} {x + 15} {Y} {s} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 16} {Y} {s} minecraft:stone')
+    cmd(f'setblock {x + 11} {Y + 1} {s} minecraft:stone')
+    picked = pick_up(end or x + 15, r)
+    out.append(('a wrench picks the drill cart up', picked >= 1, f'{picked} items'))
+    # Put down on the level rails at the top from the west, looking east (a contraption put down
+    # faces the player's way), then a walk sends it over the edge.
+    ctl('tp', x + 1.5, Y + 1, s + 0.5)
+    time.sleep(1)
+    click_rail(x + 3, s, Y + 1)
+    cmd(f'setblock {x + 1} {Y} {s} minecraft:stone')
+    walk_into(x + 1.6, s + 0.5, -90, y=Y + 1)
+    end = drill_through(x, s, x + 11, out, 'put back on a slope', WORK / 'cart_drill_slope.png')
+    end = cart_still(x, s) or end
+
+    # Row p: put back on a powered rail beside a block, it sets off east.
+    cmd(f'setblock {x + 1} {Y} {p} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {p} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {p} minecraft:powered_rail[shape=east_west]')
+    cmd(f'fill {x + 3} {Y} {p} {x + 15} {Y} {p} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 16} {Y} {p} minecraft:stone')
+    cmd(f'setblock {x + 10} {Y + 1} {p} minecraft:stone')
+    pick_up(end or x + 15, s)
+    ctl('tp', x + 2.5, Y, p - 2 + 0.8)
+    time.sleep(1)
+    click_rail(x + 2, p)
+    end = drill_through(x, p, x + 10, out, 'off a powered rail', WORK / 'cart_drill_powered.png')
+    end = cart_still(x, p) or end
+
+    # Row t: put down standing, the world reloaded, then a walk into it.
+    cmd(f'fill {x + 2} {Y} {t} {x + 15} {Y} {t} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {t} minecraft:stone')
+    cmd(f'setblock {x + 16} {Y} {t} minecraft:stone')
+    # Far enough that the walk has ended when it gets there (a walking player still nudges a
+    # stalled cart, in Create too).
+    cmd(f'setblock {x + 12} {Y + 1} {t} minecraft:stone')
+    pick_up(end or x + 15, p)
+    ctl('tp', x + 2.5, Y, t + 0.5)
+    time.sleep(1)
+    click_rail(x + 4, t)
+    wait_ticks(20)
+    reload_world()
+    at = cart_x(x, t)
+    if at is not None:
+        walk_into(at - 1.6, t + 0.5, -90)
+    drill_through(x, t, x + 12, out, 'pushed after a reload', WORK / 'cart_drill_reloaded.png')
 
 
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
@@ -2336,11 +2688,12 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'contraption_parts': check_contraption_parts, 'contraption_chest': check_contraption_chest,
           'gantry_parts': check_gantry_parts, 'radial_chassis': check_radial_chassis,
           'cart_activator': check_cart_activator, 'furnace_cart': check_furnace_cart,
-          'cart_pickup': check_cart_pickup, 'cart_rolls': check_cart_rolls, 'bearing': check_bearing,
+          'cart_pickup': check_cart_pickup, 'cart_rolls': check_cart_rolls, 'cart_drill': check_cart_drill, 'bearing': check_bearing,
           'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
           'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover,
           'bearing_user': check_bearing_user, 'bearing_upgrade': check_bearing_upgrade,
-          'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade}
+          'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade,
+          'glue': check_glue}
 
 
 def main():

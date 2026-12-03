@@ -2,7 +2,28 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click`, `t3/fix-create-cart-movement` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click`, `t3/fix-create-cart-movement`, `t3/cart-drill-motion` (this file's current state). Each slice ends built, checked and committed.
+
+## Cart drill fix (`t3/cart-drill-motion`)
+
+From a player's report (single player): a cart contraption's drill rolled into a block without
+breaking it. Reproduced in a real game with the earlier build (`ingame.py cart_drill`): a freshly
+assembled cart pushed into stone drilled it, but once the cart had been picked up with a wrench and
+put back (rolled down a slope or off a powered rail) or the world reloaded, it ran to the end of
+its line with the drill through the stone. The cart's actor contexts (`MovementContext`) lived only
+in the mod's in-memory controller map: `pick_up` stopped them and the placed cart started without
+any, and a reload or a game restart dropped the map. A cart contraption now takes its actors up
+again whenever its controller has none (Create saves them with the entity), and the motion a stall
+holds goes with the structure's data (`CachedMotion`), so a cart stalled at a save goes on after
+the reload. Also from Create: breakers on a cart contraption never break slower than speed 1
+(`getBlockBreakingSpeed`'s `MountedContraption` lower limit; it was 1/128, about 4 s a stone for a
+slowly pushed cart), and the cart's end of tick no longer writes stale structure data over the
+actors' `Stalled`/`Anim` of the same tick (the drill head's spin). `cart_drill` checks a drill
+leading the cart into stone pushed by walking, put back on a slope, put back on a powered rail,
+and pushed after a reload: the stone breaks, the cart waits at it (drill no deeper than Create's
+active area plus a tick) and goes on; screenshots show the crack. Not changed: clients draw the
+cart up to ~0.4 of a block ahead of its structure for a moment when a fast cart stalls (the
+drawn cart's lerp, rendering).
 
 ## Cart movement fix (`t3/fix-create-cart-movement`)
 
@@ -581,11 +602,20 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   toggle on use, need 8 sails, generate 1 rpm per 8 sails (1 to 16), 512 su.
 - Rope pulleys: lower and raise what hangs under the magnet, bare rope picks up the first block it
   reaches; rope and magnet put back at the end. Not yet: mirrored pulleys side by side.
-- Super glue: two clicks glue a box (24 blocks at most); glue travels with contraptions. Kept in
-  `horizon-mod-data/create/glue.txt`; the server sends each level's areas to its players
-  (`create:glue_boxes`) and while super glue is held they are outlined, the one under the
-  crosshair brighter, and after a first click the box being chosen (`contraptions/glue_view.rs`).
-  Not checked in game yet.
+- Super glue (`SuperGlueSelectionHandler`, `SuperGlueSelectionPacket`, `SuperGlueRemovalPacket`,
+  `SuperGlueHandler`): with glue in the main hand a click on a block picks the first corner, the box
+  to the block under the crosshair is outlined with the blocks it would join (`searchGlueGroup`), the
+  action bar says whether a click there confirms (closer than 24 blocks, the blocks joined), and a
+  click on one of those blocks sends the box to the server, which checks it again and keeps it. The
+  clicks are the client's (`interaction_key_mapping_triggered`): the server never sees them. Sneak-click
+  discards the selection, punching an outlined box removes it, and glue never digs blocks. Glue in the
+  off hand glues a placed block to the block it went against. 99 durability; survival wears 2 per
+  area (Create's `collectGlueFromInventory` ignores `simulate`) and 1 per off-hand placement, creative
+  none. Glue travels with contraptions. Kept in `horizon-mod-data/create/glue.txt`; the server sends
+  each level's areas to its players (`create:glue_boxes`), outlined while glue is held
+  (`contraptions/glue_view.rs`). Under a shaders/ pack the outlines go through the pack's lines program.
+  Not ported: the glue face textures on the boxes, the slime particles. Checked in game:
+  `ingame.py glue`.
 - Actors (`contraptions/actors.rs`): drills, saws, harvesters and ploughs work while a piston,
   pulley, bearing or gantry carries them, ticked as `AbstractContraptionEntity.tickActors` before
   their controller, on the pose it set the tick before: each keeps Create's `MovementContext`

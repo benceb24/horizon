@@ -22,8 +22,9 @@ use std::{
 /// for again by the client, while its chunks are decorated, so it carries the world's real trees
 /// rather than the generator's stand-ins.
 const DETAIL_STRIDE: i32 = 4;
-/// How long a tile waits for its decoration before the stand-ins are served instead.
-const DETAIL_WAIT: Duration = Duration::from_secs(20);
+/// How long a tile waits for its decoration before the stand-ins are served instead, marked
+/// provisional: the client draws them and asks again.
+const DETAIL_WAIT: Duration = Duration::from_secs(5);
 /// How long a chunk stays asked for after the last refusal of a tile over it: a player who
 /// moved on stops asking.
 const DETAIL_KEEP: Duration = Duration::from_secs(10);
@@ -263,6 +264,7 @@ impl Worker {
                     // (not kept): every job gets a reply, which frees its slot.
                     let mut sampled = false;
                     let mut refused = false;
+                    let mut provisional = false;
                     let tile = catch_unwind(AssertUnwindSafe(|| {
                         let same = samplers
                             .get(&job.level)
@@ -298,8 +300,18 @@ impl Worker {
                                 return Vec::new();
                             }
                             waiting.remove(&key);
-                            for chunk in &chunks {
-                                level.remove(chunk);
+                            if ready == Some(false) {
+                                // Waited long enough: the stand-ins now, marked provisional and
+                                // not kept, and its chunks still decorated, so the client's next
+                                // ask (`lod::RECHECK`) gets the real trees.
+                                provisional = true;
+                                for &chunk in &chunks {
+                                    level.insert(chunk, now + DETAIL_WAIT);
+                                }
+                            } else {
+                                for chunk in &chunks {
+                                    level.remove(chunk);
+                                }
                             }
                         }
                         let columns = sampler.grid(r.x, r.z, r.stride, SIDE);
@@ -325,9 +337,14 @@ impl Worker {
                     });
                     // The tile, not this request's reply: a refusal kept is
                     // one every request gets (`encode_tile`).
-                    if sampled {
+                    if sampled && !provisional {
                         lock(&worker.tiles).put(&job.level, &job.source, &r, &tile);
                     }
+                    let tile = if provisional {
+                        super::provisional(&tile)
+                    } else {
+                        tile
+                    };
                     lock(&worker.done).push(Completed {
                         conn: job.conn,
                         level: job.level,

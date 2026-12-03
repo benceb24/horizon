@@ -1,34 +1,87 @@
 feature: fluids
 scenarios:
   - name: pump_tank
-    draft: true  # out of reach / hidden faces in Java: needs a new layout
     what: >
-      A water source poured into a stone pocket by the ledge, a fluid pipe, a mechanical pump and a fluid tank
-      placed in a line south of it (looking south), a creative motor on the pump's east side.
-    setup: ["setblock @(-1,0,0) minecraft:stone", "setblock @(1,0,0) minecraft:stone"]
+      Standing on the floor north of the build: a mechanical pump placed sneaking while looking east (so it pumps
+      east), a fluid tank either side of it, a cogwheel on the pump's north face (the pump is driven through its
+      cog) and a creative motor on the cogwheel's east face; the west tank filled with a water bucket: the pump
+      moves the water into the east tank.
+    player: [-1.5, 0, 1.5, -90, 30]
     give:
-      - {slot: 0, item: "create:fluid_pipe", count: 8}
       - {slot: 1, item: "create:mechanical_pump", count: 2}
-      - {slot: 2, item: "create:fluid_tank", count: 2}
+      - {slot: 2, item: "create:fluid_tank", count: 4}
       - {slot: 3, item: "create:creative_motor", count: 2}
       - {slot: 4, item: "minecraft:water_bucket", count: 1}
+      - {slot: 5, item: "create:cogwheel", count: 2}
     steps:
-      - select: 0
-      - place: [0, -1, 1, up]
       - select: 1
-      - place: [0, -1, 2, up]
+      - use_sneak: [0, -1, 2, up]
+      - stand: [0.5, 0, 0.5, 0, 40]
       - select: 2
-      - place: [0, -1, 3, up]
+      - place: [-1, -1, 2, up]
+      - place: [1, -1, 2, up]
+      - select: 5
+      - place: [0, 0, 2, north]
+      - stand: [2.5, 0, 0.5, 90, 30]
       - select: 3
-      - place: [0, 0, 2, east]
+      - place: [0, 0, 1, east]
       - probe: built
-        blocks: [[-1, 0, 0], [1, 1, 3]]
-        be: [{at: [0, 0, 2], fields: [speed]}]
+        blocks: [[-1, 0, 1], [1, 1, 3]]
+        be: [{at: [0, 0, 2], fields: [speed]}, {at: [0, 0, 1], fields: [speed]}]
         shot: false
+      - stand: [0.5, 0, 0.5, 0, 40]
       - select: 4
-      - use: [0, -1, 0, up]
+      - use: [-1, 0, 2, north]
       - wait: 200
       - probe: pumped
-        blocks: [[-1, 0, 0], [1, 1, 3]]
-        be: [{at: [0, 0, 3], fields: [fluids]}]
+        blocks: [[-1, 0, 1], [1, 1, 3]]
+        be: [{at: [-1, 0, 2], fields: [fluids]}, {at: [1, 0, 2], fields: [fluids]}]
+        window: 60
+
+  - name: spout_bottles
+    what: >
+      A depot on the floor; from a stone platform above, a spout placed against a stone pillar two above the
+      depot, a mechanical pump placed sneaking on the spout's top while looking down (pumping down), a creative
+      motor on a stone block beside the spout with a cogwheel on it meshing with the pump, a fluid tank on the
+      pump; the tank filled with a water bucket, glass bottles right-clicked onto the depot: the spout fills
+      them.
+    setup: ["fill @(0,0,2) @(0,2,2) minecraft:stone", "fill @(2,0,2) @(2,1,2) minecraft:stone", "fill @(0,4,0) @(1,4,1) minecraft:stone"]
+    player: [1.5, 0, 0.5, 0, 40]
+    give:
+      - {slot: 0, item: "create:depot", count: 2}
+      - {slot: 1, item: "create:spout", count: 2}
+      - {slot: 2, item: "create:mechanical_pump", count: 2}
+      - {slot: 3, item: "create:fluid_tank", count: 2}
+      - {slot: 4, item: "create:creative_motor", count: 2}
+      - {slot: 5, item: "create:cogwheel", count: 2}
+      - {slot: 6, item: "minecraft:water_bucket", count: 1}
+      - {slot: 7, item: "minecraft:glass_bottle", count: 2}
+    steps:
+      - select: 0
+      - place: [1, -1, 2, up]
+      - stand: [1.5, 5, 1.9, 0, 60]
+      - select: 1
+      - place: [0, 2, 2, east]
+      - select: 2
+      - use_sneak: [1, 2, 2, up]
+      - select: 4
+      - place: [2, 1, 2, up]
+      - select: 5
+      - place: [2, 2, 2, up]
+      - select: 3
+      - place: [1, 3, 2, up]
+      - probe: built
+        blocks: [[0, 0, 1], [2, 4, 2]]
+        be: [{at: [1, 3, 2], fields: [speed]}]
+        shot: false
+      - select: 6
+      - use: [1, 4, 2, up]
+      - stand: [1.5, 0, 0.5, 0, 40]
+      - wait: 10
+      - select: 7
+      - use: [1.5, 0.8, 2.5]
+      - wait: 200
+      - probe: filled
+        blocks: [[0, 0, 1], [2, 4, 2]]
+        be: [{at: [1, 0, 2], fields: [contents]}, {at: [1, 4, 2], fields: [fluids]}]
         window: 60

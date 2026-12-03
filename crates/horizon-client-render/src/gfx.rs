@@ -2067,6 +2067,9 @@ pub struct Renderer {
     instances: wgpu::Buffer,
     instance_capacity: u64,
     outline: wgpu::Buffer,
+    /// Mods' world lines for a shader pack's `gbuffers_line` (`pack_mod_lines`), and how many
+    /// lines it holds room for.
+    pack_mod_lines: Option<(wgpu::Buffer, u64)>,
     /// `None` while it has no room at the window's size (`remake_depth`): window frames are
     /// skipped until it does.
     depth: Option<wgpu::TextureView>,
@@ -5394,6 +5397,7 @@ impl Renderer {
             pack_pages: Vec::new(),
             outline_edges_scratch: Vec::new(),
             outline_lines_scratch: Vec::new(),
+            pack_mod_lines: None,
             debug_lines_scratch: Vec::new(),
             screen_vertices_scratch: Vec::new(),
             lod_leaving_scratch: crate::fast_hash::FxHashSet::default(),
@@ -5574,6 +5578,48 @@ impl Renderer {
     /// LevelRenderer.submitBlockOutline: the buffer holds `edges` per stroke, the black
     /// secondary stroke first when high contrast is on.
     #[horizon_mod_api_macros::replaceable]
+    /// Uploads the mods' world lines (depth tested, then through walls) for a shader pack's
+    /// lines program: the outline's edge layout (`pack_lines::layout`). None without lines.
+    fn pack_mod_lines(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        batch: &world_primitives::Batch<'_>,
+    ) -> Option<pack_post::Lines> {
+        const MAX: usize = 1 << 16;
+        let count = (batch.lines.len() + batch.lines_through.len()).min(MAX);
+        if count == 0 {
+            return None;
+        }
+        if self
+            .pack_mod_lines
+            .as_ref()
+            .is_none_or(|(_, room)| *room < count as u64)
+        {
+            let room = (count as u64).next_power_of_two().max(256);
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Mod lines for a shader pack"),
+                size: 32 * room,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.pack_mod_lines = Some((buffer, room));
+        }
+        let (buffer, _) = self.pack_mod_lines.as_ref()?;
+        let lines: Vec<[f32; 8]> = batch
+            .lines
+            .iter()
+            .chain(batch.lines_through)
+            .take(count)
+            .copied()
+            .collect();
+        self.uploads
+            .buffer(encoder, buffer, 0, bytemuck::cast_slice(&lines));
+        Some(pack_post::Lines {
+            edges: buffer.clone(),
+            count: count as u32,
+        })
+    }
+
     fn draw_outline(&self, pass: &mut wgpu::RenderPass<'_>, edges: u32, high_contrast: bool) {
         pass.set_vertex_buffer(0, self.outline.slice(..));
         // Both strokes are LINES: a pack's rendertype_lines draws them.
@@ -13264,6 +13310,10 @@ impl Renderer {
             && pack_post
             && let Some((dimension, Some(mut post))) = self.pack_post.take()
         {
+            // Uploaded before the pack's draws borrow the renderer (`add_lines` below).
+            let mod_lines = (pack_draws_outline && world_primitives)
+                .then(|| self.pack_mod_lines(&mut encoder, &frame.world_primitives))
+                .flatten();
             let size = self.world_post.size().unwrap_or([1, 1]);
             // With frame generation the pack's picture is its world image's, the real frame's
             // and the made one's taken from it (`draw_generated`).
@@ -13420,6 +13470,10 @@ impl Renderer {
                 edges: self.outline.clone(),
                 count: outline_edges as u32 * if frame.outline_high_contrast { 2 } else { 1 },
             }));
+            // The pack's composite covers the world this renderer drew, mods' lines with it
+            // (glue and selection outlines): they go through its lines program too, as Iris
+            // sends a mod's `RenderType.lines` to `gbuffers_line`.
+            post.add_lines(mod_lines);
             post.set_clouds(pack_draws_clouds.then(|| pack_post::Clouds {
                 vertices: self.cloud_buffer.clone(),
                 group: self.cloud_group.clone(),

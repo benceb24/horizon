@@ -154,7 +154,7 @@ pub fn tick(
     let running = get_bool(nbt, RUNNING);
     // The contraption's actors tick before its controller (entities before block entities).
     let stalled =
-        running && super::actors::tick(host, level, nbt, super::actors::Drive { bearing: None });
+        running && super::actors::tick(host, level, nbt, super::actors::Drive { bearing: None, mounted: false });
     let mut offset = get_f32(nbt, OFFSET);
     let range = range(pos, min_y);
     if speed != prev {
