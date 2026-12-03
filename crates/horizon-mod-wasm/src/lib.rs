@@ -21,6 +21,8 @@ mod no_hooks;
 mod prepared;
 mod registration_capabilities;
 mod runtime;
+pub mod stopped;
+mod watchdog;
 // Why this thread's last guest call answered nothing, for the generated proxies' errors.
 use runtime::take_refusal as wasm_call_refusal;
 #[allow(
