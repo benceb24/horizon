@@ -36,6 +36,19 @@
 //! except where `Inputs::object_motion` has an entity's own; textures AMD updates
 //! with image atomics are storage buffers; SPD's single-pass pyramids are a pass per
 //! level; and there is no HUD-less pass, as Horizon draws its HUD over the made frame.
+//!
+//! What Horizon does for speed, as AMD's design allows:
+//! - the vector fields and reconstructed depths (the passes AMD runs at the render size) are
+//!   at the depth's size over `field_divisor`: half of it each way where the depth is the
+//!   display's or near it (no upscaling, or a light one), each field texel taking the nearest
+//!   of 4x4 depth texels, so they cost about what they cost AMD under its upscaler. AMD's
+//!   fields are the render size, which its upscaling makes smaller than the display;
+//!   `HORIZON_FRAMEGEN_FIELDS=full` keeps them at the depth's size (`frame_gen.rs`);
+//! - the optical flow's vector field has buffers of the flow's own size, not the render's;
+//! - the previous frame is the caller's (`Inputs::previous`: frame generation keeps two world
+//!   images and takes turns), not a copy;
+//! - the inpainting runs in the draw of the made frame onto its target (`Interpolation::draw`),
+//!   so the made frame is written once, not into an output and copied from there.
 
 use glam::Mat4;
 
@@ -43,13 +56,17 @@ use glam::Mat4;
 pub struct Inputs<'a> {
     /// This frame's colour without the hand and HUD: `display` size, a filterable
     /// float texture (gamma-encoded RGB: the swapchain's values, or the float frame's light
-    /// past 1, which the blend keeps) that can be copied from.
+    /// past 1, which the blend keeps).
     pub color: &'a wgpu::TextureView,
+    /// The previous dispatch's `color`, as it was then (unread on a `reset`).
+    pub previous: &'a wgpu::TextureView,
     /// This frame's depth: `Depth32Float` at `render_size`, reversed (1 at the near
     /// plane, 0 at the far one), finite, jittered by `jitter`.
     pub depth: &'a wgpu::TextureView,
     pub render_size: [u32; 2],
-    /// The projection's sub-pixel jitter this frame, in render pixels (FSR's
+    /// The vector fields are `render_size` over this, rounded up: 1 or 2 (`field_divisor`).
+    pub field_divisor: u32,
+    /// The projection's sub-pixel jitter this frame, in the depth's pixels (FSR's
     /// `jitterOffset`); zero without TAA.
     pub jitter: [f32; 2],
     /// This frame's unjittered clip space to the previous frame's (camera-relative, as
@@ -66,9 +83,23 @@ pub struct Inputs<'a> {
     /// The previous frame is unrelated (first frame, resize, teleport): show this one.
     pub reset: bool,
     /// The optical flow from the previous frame's `color` to this one's
-    /// (`OpticalFlow::vectors`, `scene_change`).
+    /// (`OpticalFlow::vectors`, `scene_change`), and the size of the luma it ran on
+    /// (`OpticalFlow::luma_size`): its vectors are in that luma's pixels.
     pub flow_vectors: &'a wgpu::TextureView,
+    pub flow_luma: [u32; 2],
     pub scene_change: &'a wgpu::Buffer,
+}
+
+/// The vector fields' divisor of the depth's size: 2 where the depth is more than 70% of the
+/// display's width (no upscaling, or one lighter than Quality's 2/3, rounded either way), so
+/// the passes AMD runs at the render size don't run at the display's; 1 under upscaling,
+/// whose render size is already smaller.
+pub fn field_divisor(depth: [u32; 2], display: [u32; 2]) -> u32 {
+    if u64::from(depth[0]) * 10 > u64::from(display[0]) * 7 {
+        2
+    } else {
+        1
+    }
 }
 
 /// `interpolation.wgsl`'s `Params`.
@@ -85,7 +116,8 @@ struct Params {
     reset: u32,
     tan_half_fov: f32,
     level_size: [i32; 2],
-    _pad: [u32; 2],
+    depth_scale: i32,
+    _pad: u32,
 }
 
 /// The game vector field pyramid's levels (`LoadInpaintedGameFieldMv`) and the
@@ -105,7 +137,13 @@ struct Pipelines {
     interpolate: wgpu::ComputePipeline,
     inpainting_pyramid_first: wgpu::ComputePipeline,
     inpainting_pyramid: wgpu::ComputePipeline,
-    inpainting: wgpu::ComputePipeline,
+}
+
+/// The made frame's draw onto a target of one format (`Interpolation::draw`).
+struct Made {
+    format: wgpu::TextureFormat,
+    pipeline: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
 }
 
 /// A texture with a view of each of its levels (`levels`, for writing one from the one
@@ -116,9 +154,10 @@ struct Pyramid {
     sizes: Vec<[u32; 2]>,
 }
 
-/// What is sized like the world's render.
+/// What is sized like the vector fields (`size`), and the optical flow's field (`flow_size`).
 struct RenderTargets {
     size: [u32; 2],
+    flow_size: [u32; 2],
     dilated_depth: wgpu::TextureView,
     dilated_mv: wgpu::TextureView,
     rec_prev_depth: wgpu::Buffer,
@@ -133,6 +172,7 @@ struct RenderTargets {
 
 pub struct Interpolation {
     display: [u32; 2],
+    module: wgpu::ShaderModule,
     pipelines: Pipelines,
     sampler: wgpu::Sampler,
     /// The passes' constants, and each pyramid level's.
@@ -141,11 +181,10 @@ pub struct Interpolation {
     inpainting_level_params: Vec<wgpu::Buffer>,
     counters: wgpu::Buffer,
     interpolated: wgpu::TextureView,
-    output: wgpu::TextureView,
     inpainting_pyramid: Pyramid,
-    /// The last dispatch's colour (`PREVIOUS_INTERPOLATION_SOURCE`), made on the first.
-    previous: Option<wgpu::Texture>,
     render: Option<RenderTargets>,
+    /// The made frame's draws, one per target format.
+    made: Vec<Made>,
 }
 
 fn texture(
@@ -221,11 +260,13 @@ fn pyramid(device: &wgpu::Device, label: &str, base: [u32; 2], max: u32) -> Pyra
 }
 
 impl RenderTargets {
-    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+    fn new(device: &wgpu::Device, size: [u32; 2], flow_size: [u32; 2]) -> Self {
         let view = |t: wgpu::Texture| t.create_view(&Default::default());
         let field = |label| storage(device, label, u64::from(size[0] * size[1]) * 4);
+        let flow_field = |label| storage(device, label, u64::from(flow_size[0] * flow_size[1]) * 4);
         Self {
             size,
+            flow_size,
             dilated_depth: view(texture(
                 device,
                 "Frame interpolation dilated depth",
@@ -244,8 +285,8 @@ impl RenderTargets {
             rec_interp_depth: field("Frame interpolation interpolated depth"),
             game_x: field("Frame interpolation game vectors x"),
             game_y: field("Frame interpolation game vectors y"),
-            of_x: field("Frame interpolation flow vectors x"),
-            of_y: field("Frame interpolation flow vectors y"),
+            of_x: flow_field("Frame interpolation flow vectors x"),
+            of_y: flow_field("Frame interpolation flow vectors y"),
             disocclusion: view(texture(
                 device,
                 "Frame interpolation disocclusion",
@@ -331,7 +372,6 @@ impl Interpolation {
                 interpolate: pipeline("interpolate_pass"),
                 inpainting_pyramid_first: pipeline("inpainting_pyramid_first_pass"),
                 inpainting_pyramid: pipeline("inpainting_pyramid_pass"),
-                inpainting: pipeline("inpainting_pass"),
             },
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Frame interpolation"),
@@ -350,26 +390,19 @@ impl Interpolation {
                 wgpu::TextureFormat::Rgba16Float,
                 1,
             )),
-            output: view(texture(
-                device,
-                "Interpolated frame",
-                display,
-                wgpu::TextureFormat::Rgba16Float,
-                1,
-            )),
             inpainting_pyramid: pyramid(
                 device,
                 "Frame interpolation inpainting pyramid",
                 display,
                 INPAINTING_LEVELS,
             ),
-            previous: None,
             render: None,
+            made: Vec::new(),
+            module,
         }
     }
 
-    /// The frame halfway between the previous dispatch's `color` and this one's, into
-    /// `output`. Keeps what it needs of this frame for the next dispatch.
+    /// The frame halfway between `inputs.previous` and `inputs.color`, for `draw`.
     pub fn dispatch(
         &mut self,
         device: &wgpu::Device,
@@ -377,58 +410,40 @@ impl Interpolation {
         encoder: &mut wgpu::CommandEncoder,
         inputs: &Inputs,
     ) {
-        let color = inputs.color.texture();
         let mut reset = inputs.reset;
-        if self
-            .previous
-            .as_ref()
-            .is_none_or(|p| p.size() != color.size() || p.format() != color.format())
-        {
-            self.previous = Some(device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("Frame interpolation previous frame"),
-                size: color.size(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: color.format(),
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            }));
-            reset = true;
-        }
+        debug_assert!(
+            reset || inputs.previous.texture().size() == inputs.color.texture().size(),
+            "the previous frame is the current one's size"
+        );
+        let divisor = inputs.field_divisor.clamp(1, 2);
+        let field = inputs.render_size.map(|v| v.div_ceil(divisor).max(1));
+        let flow_vectors = inputs.flow_vectors.texture().size();
+        let flow_size = [flow_vectors.width, flow_vectors.height];
         if self
             .render
             .as_ref()
-            .is_none_or(|r| r.size != inputs.render_size)
+            .is_none_or(|r| r.size != field || r.flow_size != flow_size)
         {
-            self.render = Some(RenderTargets::new(device, inputs.render_size));
+            self.render = Some(RenderTargets::new(device, field, flow_size));
             reset = true;
         }
         let r = self.render.as_ref().expect("made above");
-        let previous_texture = self.previous.as_ref().expect("made above");
-        let previous = previous_texture.create_view(&Default::default());
+        let previous = inputs.previous;
         let display = self.display.map(|v| v as i32);
-        let render = inputs.render_size.map(|v| v as i32);
-        let flow_size = self
-            .display
-            .map(|v| v.div_ceil(super::optical_flow::BLOCK_SIZE) as i32);
+        let aspect = inputs.render_size[0] as f32 / inputs.render_size[1].max(1) as f32;
         let base = Params {
             reproject: inputs.reproject.to_cols_array_2d(),
-            device_to_view: device_to_view(
-                inputs.near,
-                inputs.far,
-                inputs.fov_y,
-                render[0] as f32 / render[1].max(1) as f32,
-            ),
-            render_size: render,
+            device_to_view: device_to_view(inputs.near, inputs.far, inputs.fov_y, aspect),
+            render_size: field.map(|v| v as i32),
             display_size: display,
             jitter: inputs.jitter,
-            optical_flow_scale: self.display.map(|v| 1.0 / v as f32),
-            optical_flow_size: flow_size,
+            optical_flow_scale: inputs.flow_luma.map(|v| 1.0 / v.max(1) as f32),
+            optical_flow_size: flow_size.map(|v| v as i32),
             reset: u32::from(reset),
-            tan_half_fov: (0.5 * inputs.fov_y).tan() * render[0] as f32 / render[1].max(1) as f32,
+            tan_half_fov: (0.5 * inputs.fov_y).tan() * aspect,
             level_size: [0; 2],
-            _pad: [0; 2],
+            depth_scale: divisor as i32,
+            _pad: 0,
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&base));
         let level_params = |buffers: &[wgpu::Buffer], sizes: &[[u32; 2]]| {
@@ -482,13 +497,7 @@ impl Interpolation {
                 (23, whole(&self.counters)),
             ],
         );
-        let colors = || {
-            [
-                (3, view(inputs.color)),
-                (4, view(&previous)),
-                (1, sampler()),
-            ]
-        };
+        let colors = || [(3, view(inputs.color)), (4, view(previous)), (1, sampler())];
         let reconstruct = groups(
             &p.reconstruct_previous_depth,
             &[
@@ -572,17 +581,8 @@ impl Interpolation {
                 }
             })
             .collect();
-        let inpainting = groups(
-            &p.inpainting,
-            &[
-                (0, params()),
-                (28, view(&self.inpainting_pyramid.all)),
-                (32, view(&self.interpolated)),
-                (33, view(&self.output)),
-            ],
-        );
         let groups_for = |size: [u32; 2]| (size[0].div_ceil(8), size[1].div_ceil(8));
-        let (rx, ry) = groups_for(inputs.render_size);
+        let (rx, ry) = groups_for(field);
         let (dx, dy) = groups_for(self.display);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("Frame interpolation"),
@@ -609,7 +609,7 @@ impl Interpolation {
             run(
                 &p.optical_flow_vector_field,
                 &flow_field,
-                groups_for(flow_size.map(|v| v as u32)),
+                groups_for(flow_size),
             );
             run(&p.disocclusion_mask, &disocclusion, (rx, ry));
         }
@@ -626,19 +626,89 @@ impl Interpolation {
             };
             run(pipeline, group, groups_for(*size));
         }
-        run(&p.inpainting, &inpainting, (dx, dy));
-        drop(pass);
-        encoder.copy_texture_to_texture(
-            color.as_image_copy(),
-            previous_texture.as_image_copy(),
-            color.size(),
-        );
     }
 
-    /// The interpolated frame: `display` size, `Rgba16Float`, sampled; its colour is
-    /// encoded as `Inputs::color`'s is.
-    pub fn output(&self) -> &wgpu::TextureView {
-        &self.output
+    /// Draws the last dispatch's frame onto `target` (`display` size, of `format`), its holes
+    /// inpainted: its colour encoded as `Inputs::color`'s is, the values as they are (a float
+    /// target keeps light past 1).
+    pub fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+    ) {
+        let i = match self.made.iter().position(|m| m.format == format) {
+            Some(i) => i,
+            None => {
+                let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("Made frame"),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module: &self.module,
+                        entry_point: Some("vs_made"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &self.module,
+                        entry_point: Some("fs_made"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Made frame"),
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: whole(&self.params),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 28,
+                            resource: view(&self.inpainting_pyramid.all),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 32,
+                            resource: view(&self.interpolated),
+                        },
+                    ],
+                });
+                self.made.push(Made {
+                    format,
+                    pipeline,
+                    group,
+                });
+                self.made.len() - 1
+            }
+        };
+        let made = &self.made[i];
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Made frame"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&made.pipeline);
+        pass.set_bind_group(0, &made.group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -672,12 +742,15 @@ mod tests {
     /// a camera that moves by `reproject` each frame, and returns the mean error of the
     /// last made frame's interior against `expected`, and the last two real frames'.
     /// `object`: every pixel's own motion vector (UV), as if all of it moved on its own.
+    /// `divisors`: the vector fields' (`field_divisor`) and the optical flow's
+    /// (`optical_flow::flow_divisor`).
     fn interpolate(
         seed: u32,
         shifts: &[[i32; 2]],
         reproject: Mat4,
         object: Option<[f32; 2]>,
         expected: [i32; 2],
+        [field_divisor, flow_divisor]: [u32; 2],
     ) -> Option<[f32; 3]> {
         let (device, queue) = of::device()?;
         let size = [512, 288];
@@ -740,13 +813,12 @@ mod tests {
             );
         }
         let object_motion = object_motion.create_view(&Default::default());
-        let mut flow = OpticalFlow::new(&device, size);
+        let mut flow = OpticalFlow::new(&device, size, flow_divisor);
         let mut interpolation = Interpolation::new(&device, size);
         let frames: Vec<_> = shifts
             .iter()
             .map(|s| {
                 let pixels = of::pattern(size, seed, *s);
-                // COPY_SRC as the frame generation's world texture has.
                 let t = device.create_texture(&wgpu::TextureDescriptor {
                     label: None,
                     size: wgpu::Extent3d {
@@ -758,9 +830,7 @@ mod tests {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::COPY_SRC,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                 });
                 queue.write_texture(
@@ -776,6 +846,21 @@ mod tests {
                 (t.create_view(&Default::default()), pixels)
             })
             .collect();
+        // The made frame drawn as frame generation draws it onto a float frame.
+        let made = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
         for (i, (color, _)) in frames.iter().enumerate() {
             let mut encoder = device.create_command_encoder(&Default::default());
             flow.dispatch(&device, &queue, &mut encoder, color, None, i == 0);
@@ -785,8 +870,10 @@ mod tests {
                 &mut encoder,
                 &Inputs {
                     color,
+                    previous: &frames[i.saturating_sub(1)].0,
                     depth: &depth,
                     render_size: size,
+                    field_divisor,
                     jitter: [0.0; 2],
                     reproject: if i == 0 { Mat4::IDENTITY } else { reproject },
                     object_motion: &object_motion,
@@ -795,12 +882,15 @@ mod tests {
                     fov_y: 1.2,
                     reset: i == 0,
                     flow_vectors: flow.vectors(),
+                    flow_luma: flow.luma_size(),
                     scene_change: flow.scene_change(),
                 },
             );
+            let target = made.create_view(&Default::default());
+            interpolation.draw(&device, &mut encoder, &target, made.format());
             queue.submit([encoder.finish()]);
         }
-        let out = of::read(&device, &queue, interpolation.output.texture(), 8);
+        let out = of::read(&device, &queue, &made, 8);
         let made: Vec<f32> = out
             .chunks(2)
             .map(|c| f16(u16::from_le_bytes([c[0], c[1]])))
@@ -837,7 +927,7 @@ mod tests {
         let mut shifts = vec![[0, 0]; 20];
         shifts.push([16, 8]);
         let Some([made, previous, current]) =
-            interpolate(100, &shifts, Mat4::IDENTITY, None, [8, 4])
+            interpolate(100, &shifts, Mat4::IDENTITY, None, [8, 4], [1, 1])
         else {
             return;
         };
@@ -857,7 +947,8 @@ mod tests {
         // What is at a pixel now was 16 pixels to its right last frame.
         let reproject = Mat4::from_translation(glam::Vec3::new(32.0 / size[0], 0.0, 0.0));
         let shifts = [[0, 0], [-16, 0], [-32, 0], [-48, 0]];
-        let Some([made, previous, current]) = interpolate(1, &shifts, reproject, None, [-40, 0])
+        let Some([made, previous, current]) =
+            interpolate(1, &shifts, reproject, None, [-40, 0], [1, 1])
         else {
             return;
         };
@@ -865,6 +956,36 @@ mod tests {
             made * 4.0 < previous.min(current),
             "{made} against {previous} and {current}"
         );
+    }
+
+    /// The same with the vector fields at half the depth's size and the optical flow at half
+    /// the display's, as at 1440p without upscaling: the made frame is still halfway.
+    #[test]
+    fn moves_the_view_halfway_with_fields_and_flow_at_half_size() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        let size = [512.0, 288.0];
+        let reproject = Mat4::from_translation(glam::Vec3::new(32.0 / size[0], 0.0, 0.0));
+        let shifts = [[0, 0], [-16, 0], [-32, 0], [-48, 0]];
+        let Some([made, previous, current]) =
+            interpolate(1, &shifts, reproject, None, [-40, 0], [2, 2])
+        else {
+            return;
+        };
+        assert!(
+            made * 4.0 < previous.min(current),
+            "{made} against {previous} and {current}"
+        );
+    }
+
+    /// Half-size fields where the depth is the display's or near it, the depth's own under
+    /// upscaling of Quality's 2/3 or more.
+    #[test]
+    fn the_fields_are_halved_without_upscaling_only() {
+        assert_eq!(field_divisor([2560, 1440], [2560, 1440]), 2);
+        assert_eq!(field_divisor([2208, 1242], [2560, 1440]), 2);
+        assert_eq!(field_divisor([1707, 960], [2560, 1440]), 1);
+        assert_eq!(field_divisor([1706, 960], [2560, 1440]), 1);
+        assert_eq!(field_divisor([1280, 720], [2560, 1440]), 1);
     }
 
     /// Something moving on its own with its own motion vectors (the camera still): the
@@ -876,7 +997,7 @@ mod tests {
         let shifts = [[0, 0], [16, 8], [32, 16], [48, 24]];
         let mv = [-16.0 / size[0], -8.0 / size[1]];
         let Some([made, previous, current]) =
-            interpolate(1, &shifts, Mat4::IDENTITY, Some(mv), [40, 20])
+            interpolate(1, &shifts, Mat4::IDENTITY, Some(mv), [40, 20], [1, 1])
         else {
             return;
         };

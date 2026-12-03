@@ -24,7 +24,7 @@
 //! WGSL (`optical_flow.wgsl`): block motion between the previous frame's colour and this
 //! one's, and scene change detection, for frame interpolation (`interpolation.rs`).
 //!
-//! As in `ffx_opticalflow.cpp`: luma at the display size and 6 halvings, ping-ponged
+//! As in `ffx_opticalflow.cpp`: luma at the input's size and 6 halvings, ping-ponged
 //! between frames; a histogram of the luma for scene change detection; then from the
 //! coarsest of 7 levels down, a block search seeded by the level above, a 3x3 filter and
 //! a scale to the next level. The ported passes differ only where WGSL needs it: the luma
@@ -33,11 +33,25 @@
 //! The luma textures aren't cleared on a reset (AMD's are): its first 6 frames report a
 //! scene change and no motion, and rewrite them.
 //!
+//! The input is the display's picture; AMD's runs on it at the upscaler's output, which
+//! under upscaling is the display's but takes a render far smaller than it. At high
+//! resolutions (`flow_divisor`: taller than 1080 pixels) Horizon's luma is half the display's
+//! size each way, each texel the average of 2x2 of the display's, so the passes cost what
+//! they cost at 1080p or under: their blocks then cover 16x16 display pixels.
+//! `HORIZON_FRAMEGEN_FLOW=full` keeps the display's size (`frame_gen.rs`).
+//!
 //! The vectors point from a block of this frame to where it was in the previous one, in
-//! display pixels: content moving right by 4 pixels gives (-4, 0).
+//! luma pixels (`luma_size`; the display's at divisor 1): content moving right by 4 luma
+//! pixels gives (-4, 0).
 
-/// The size in pixels of the square blocks the flow has one vector for.
+/// The size in luma pixels of the square blocks the flow has one vector for.
 pub const BLOCK_SIZE: u32 = 8;
+
+/// The luma's divisor of the display's size: 2 for displays taller than 1080 pixels, 1 at
+/// 1080p and under.
+pub fn flow_divisor(display: [u32; 2]) -> u32 {
+    if display[1] > 1080 { 2 } else { 1 }
+}
 /// `OpticalFlowMaxPyramidLevels`: the search's levels.
 const LEVELS: usize = 7;
 /// `HistogramBins * HistogramsPerDim²`: the scene change histograms.
@@ -53,6 +67,8 @@ struct Params {
     frame_index: u32,
     transfer_function: u32,
     min_max_luminance: [f32; 2],
+    source_scale: i32,
+    _pad: u32,
 }
 
 struct Pipelines {
@@ -68,7 +84,7 @@ struct Pipelines {
 
 /// One frame parity's bindings: which luma pyramid is this frame's.
 struct Frame {
-    /// This frame's luma at the display size, where `prepare_luma` writes.
+    /// This frame's luma at its full size, where `prepare_luma` writes.
     luma0: wgpu::TextureView,
     luma_pyramid: [wgpu::BindGroup; LEVELS - 1],
     scd_histogram: wgpu::BindGroup,
@@ -77,7 +93,9 @@ struct Frame {
 }
 
 pub struct OpticalFlow {
+    /// The luma's size: the display's over `divisor`, rounded up.
     display: [u32; 2],
+    divisor: u32,
     pipelines: Pipelines,
     /// One per level, the level's constants (the passes outside the search use level 0's).
     params: Vec<wgpu::Buffer>,
@@ -164,8 +182,11 @@ fn whole(b: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
 }
 
 impl OpticalFlow {
-    /// For frames of `display` size.
-    pub fn new(device: &wgpu::Device, display: [u32; 2]) -> Self {
+    /// For frames of `display` size, its luma `divisor` (1 or 2, `flow_divisor`) times
+    /// smaller each way.
+    pub fn new(device: &wgpu::Device, display: [u32; 2], divisor: u32) -> Self {
+        let divisor = divisor.clamp(1, 2);
+        let display = display.map(|v| v.div_ceil(divisor).max(1));
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Optical flow"),
             source: wgpu::ShaderSource::Wgsl(include_str!("optical_flow.wgsl").into()),
@@ -322,6 +343,7 @@ impl OpticalFlow {
         );
         Self {
             display,
+            divisor,
             pipelines,
             params,
             frames,
@@ -340,7 +362,7 @@ impl OpticalFlow {
         }
     }
 
-    /// The flow from the previous call's `color` to this one's. `color`: `display` size,
+    /// The flow from the previous call's `color` to this one's. `color`: the display's size,
     /// a float texture holding Horizon's frame (gamma-encoded RGB: the swapchain's values,
     /// AMD's SDR back buffer, or the float frame's light, 1 at paper white). `peak`: on the
     /// float frame, the display's peak in paper whites. `reset`: the previous frame is
@@ -375,6 +397,8 @@ impl OpticalFlow {
                 frame_index: self.frame_index,
                 transfer_function: if peak.is_some() { 3 } else { 0 },
                 min_max_luminance: [0.0, peak.unwrap_or(1.0)],
+                source_scale: self.divisor as i32,
+                _pad: 0,
             };
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
         }
@@ -457,11 +481,17 @@ impl OpticalFlow {
         self.resource_frame = (self.resource_frame + 1) % 16;
     }
 
-    /// This frame's vectors, one per `BLOCK_SIZE` block: `Rg32Sint`, the display size
-    /// over `BLOCK_SIZE` rounded up,
-    /// holding the values FSR's `R16G16_SINT` optical flow vector texture holds.
+    /// This frame's vectors, one per `BLOCK_SIZE` block of the luma: `Rg32Sint`, the luma's
+    /// size (`luma_size`) over `BLOCK_SIZE` rounded up, holding the values FSR's
+    /// `R16G16_SINT` optical flow vector texture holds. They are in luma pixels: divided by
+    /// `luma_size`, in UV.
     pub fn vectors(&self) -> &wgpu::TextureView {
         &self.vectors
+    }
+
+    /// The size of the luma the flow runs on: the display's over the divisor, rounded up.
+    pub fn luma_size(&self) -> [u32; 2] {
+        self.display
     }
 
     /// FSR's scene change detection texture (`R32_UINT`, 3 texels) as a storage
@@ -664,7 +694,7 @@ pub(super) mod tests {
         // Scene changes are told by the luma's histogram: a much darker frame.
         let dark: Vec<u8> = pattern(size, 2, [0, 0]).iter().map(|v| v / 5).collect();
         let other = upload(&device, &queue, size, &dark);
-        let mut flow = OpticalFlow::new(&device, size);
+        let mut flow = OpticalFlow::new(&device, size, 1);
         // The first 6 frames after a reset are scene changes.
         run(&device, &queue, &mut flow, &still, true);
         for _ in 0..6 {
@@ -690,6 +720,49 @@ pub(super) mod tests {
         assert!(vectors(&device, &queue, &flow).iter().all(|v| *v == [0, 0]));
     }
 
+    /// At half the display's size each way, a frame moved right by 16 and down by 8 display
+    /// pixels: the blocks inside report (-8, -4) luma pixels.
+    #[test]
+    fn finds_a_shift_at_half_the_display_size() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        let Some((device, queue)) = device() else {
+            return;
+        };
+        let size = [512, 288];
+        let still = upload(&device, &queue, size, &pattern(size, 1, [0, 0]));
+        let moved = upload(&device, &queue, size, &pattern(size, 1, [16, 8]));
+        let mut flow = OpticalFlow::new(&device, size, 2);
+        assert_eq!(flow.luma_size(), [256, 144]);
+        run(&device, &queue, &mut flow, &still, true);
+        for _ in 0..6 {
+            run(&device, &queue, &mut flow, &still, false);
+        }
+        run(&device, &queue, &mut flow, &moved, false);
+        let [w, h] = flow.flow_sizes[0];
+        assert_eq!([w, h], [32, 18]);
+        let found = vectors(&device, &queue, &flow);
+        let inside: Vec<_> = (4..h - 4)
+            .flat_map(|y| (4..w - 4).map(move |x| (x, y)))
+            .map(|(x, y)| found[(y * w + x) as usize])
+            .collect();
+        let right = inside.iter().filter(|v| **v == [-8, -4]).count();
+        assert!(
+            right * 10 >= inside.len() * 9,
+            "{right} of {} blocks: {:?}",
+            inside.len(),
+            &inside[..8]
+        );
+    }
+
+    /// Halved from 1440p up, the display's own size at 1080p and under.
+    #[test]
+    fn the_flow_is_halved_above_1080p() {
+        assert_eq!(flow_divisor([2560, 1440]), 2);
+        assert_eq!(flow_divisor([1920, 1200]), 2);
+        assert_eq!(flow_divisor([1920, 1080]), 1);
+        assert_eq!(flow_divisor([1280, 720]), 1);
+    }
+
     #[test]
     fn repeated_cuts_and_stable_frames_update_the_history() {
         let _gpu = crate::gfx::test_gpu::lock();
@@ -707,7 +780,7 @@ pub(super) mod tests {
             .flat_map(|_| [0, 0, 0, 255])
             .collect();
         let dark = upload(&device, &queue, size, &dark_pixels);
-        let mut flow = OpticalFlow::new(&device, size);
+        let mut flow = OpticalFlow::new(&device, size, 1);
         run(&device, &queue, &mut flow, &bright, true);
         for _ in 0..6 {
             run(&device, &queue, &mut flow, &bright, false);

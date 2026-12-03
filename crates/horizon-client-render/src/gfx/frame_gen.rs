@@ -4,6 +4,21 @@
 //! on it, the hand and HUD are drawn over the made frame as over the real one, and a
 //! present thread shows the made frame, then the real one half a real frame later.
 //!
+//! Its GPU work, sized to cost about what AMD's does under its upscaler (whose render size
+//! is far below the display's) even where nothing upscales:
+//! - two world images take turns, this frame's world in one and the last frame's in the
+//!   other: nothing is copied to keep the previous frame;
+//! - the optical flow runs on luma at half the display's size each way above 1080p
+//!   (`optical_flow::flow_divisor`; `HORIZON_FRAMEGEN_FLOW=full` keeps the display's);
+//! - the interpolation's vector fields are half the depth's size each way where the depth is
+//!   more than 70% of the display's width (`interpolation::field_divisor`;
+//!   `HORIZON_FRAMEGEN_FIELDS=full` keeps the depth's);
+//! - the made frame is written once, its holes inpainted in its draw onto its target.
+//!
+//! F3's pass list (`gpu-passes`) times it as `frame generation motion`, `frame generation
+//! flow`, `frame generation interpolation` and `frame generation output`, then `frame
+//! generation overlay` (the made frame's hand and HUD).
+//!
 //! The renderer draws into frames of its own while this is on; the present thread
 //! copies each to the swapchain, which it alone acquires and presents.
 //!
@@ -72,6 +87,20 @@ pub(super) fn shaders_pack_allowed() -> bool {
         .get_or_init(|| std::env::var("HORIZON_FRAMEGEN_SHADERS_PACK").map_or(true, |v| v != "0"))
 }
 
+/// `HORIZON_FRAMEGEN_FIELDS=full`: the interpolation's vector fields at the depth's size,
+/// as before they were halved (`interpolation::field_divisor`), to measure the difference.
+fn full_fields() -> bool {
+    static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FULL.get_or_init(|| std::env::var("HORIZON_FRAMEGEN_FIELDS").is_ok_and(|v| v == "full"))
+}
+
+/// `HORIZON_FRAMEGEN_FLOW=full`: the optical flow at the display's size at any resolution
+/// (`optical_flow::flow_divisor`).
+fn full_flow() -> bool {
+    static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FULL.get_or_init(|| std::env::var("HORIZON_FRAMEGEN_FLOW").is_ok_and(|v| v == "full"))
+}
+
 pub struct FrameGen {
     pub on: bool,
     /// The refusal reason last logged, so a standing one logs once, not per frame.
@@ -123,21 +152,67 @@ pub struct FrameGen {
 
 /// What runs on the GPU for one screen size.
 struct Gpu {
-    /// The frame-generation frames' own post: its pipelines write their surface
-    /// format, where the renderer's `Post` writes the frame's (a pack's float
-    /// one). The groups it binds sample the same float textures.
-    present: super::world_post::Post,
-    present_world: wgpu::BindGroup,
-    present_output: wgpu::BindGroup,
+    /// Copies of the world onto the frames, one per format they are drawn onto
+    /// (`Gpu::present`).
+    presents: Vec<Present>,
     size: [u32; 2],
     format: wgpu::TextureFormat,
     flow: optical_flow::OpticalFlow,
     interpolation: interpolation::Interpolation,
-    /// This frame's world at the screen's size, and bindings that copy it or the
-    /// interpolation's output (`Post::finish_with`).
-    world: wgpu::TextureView,
+    /// Two world images at the screen's size, taking turns: `worlds[current]` is this
+    /// frame's, the other the last frame's, which the interpolation reads as its previous.
+    worlds: [wgpu::TextureView; 2],
+    current: usize,
+    /// `generate` ran: the next frame's world is the other image (`world`).
+    flip: bool,
     /// The next interpolation has no previous frame.
     reset: bool,
+}
+
+/// Frame generation's own post for targets of one `format`: the 8-bit frames it draws into
+/// (their surface format, where the renderer's `Post` writes the frame's, a pack's float
+/// one), or with HDR output the float frame. Made where first needed.
+struct Present {
+    format: wgpu::TextureFormat,
+    post: super::world_post::Post,
+    /// Bindings that copy each of `Gpu::worlds` (`Post::finish_with`).
+    worlds: [wgpu::BindGroup; 2],
+}
+
+impl Gpu {
+    /// The copy onto targets of `format`.
+    fn present(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &Present {
+        let i = match self.presents.iter().position(|p| p.format == format) {
+            Some(i) => i,
+            None => {
+                let post = super::world_post::Post::new(device, format);
+                let worlds = [
+                    post.bind(device, &self.worlds[0]),
+                    post.bind(device, &self.worlds[1]),
+                ];
+                self.presents.push(Present {
+                    format,
+                    post,
+                    worlds,
+                });
+                self.presents.len() - 1
+            }
+        };
+        &self.presents[i]
+    }
+
+    /// Copy this frame's world onto `screen`, of `format`.
+    fn show_world(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        screen: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+    ) {
+        let current = self.current;
+        let present = self.present(device, format);
+        (present.post).finish_with(encoder, screen, &present.worlds[current], None);
+    }
 }
 
 /// What draws a frame's world (`FrameGen::picture`).
@@ -375,7 +450,9 @@ impl FrameGen {
     }
 
     /// The world's target at the screen's size this frame, where `Post::finish` draws, in
-    /// the frame's `format`.
+    /// the frame's `format`. The same image on every call of a frame: after `generate`, the
+    /// next call (the next frame's first) turns to the other one, and the image this frame
+    /// drew becomes the interpolation's previous frame.
     pub fn world(
         &mut self,
         device: &wgpu::Device,
@@ -388,73 +465,88 @@ impl FrameGen {
             .as_ref()
             .is_none_or(|g| g.size != size || g.format != format)
         {
-            let world = device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Frame generation world"),
-                    size: wgpu::Extent3d {
-                        width: size[0],
-                        height: size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    // COPY_SRC: the interpolation keeps it as the previous frame.
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default());
+            let world = |i: usize| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some(["Frame generation world 0", "Frame generation world 1"][i]),
+                        size: wgpu::Extent3d {
+                            width: size[0],
+                            height: size[1],
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            };
+            let worlds = [world(0), world(1)];
             let interpolation = interpolation::Interpolation::new(device, size);
-            let present = super::world_post::Post::new(device, config.format);
-            let present_world = present.bind(device, &world);
-            let present_output = present.bind(device, interpolation.output());
+            let flow_divisor = if full_flow() {
+                1
+            } else {
+                optical_flow::flow_divisor(size)
+            };
             self.gpu = Some(Gpu {
                 size,
                 format,
-                flow: optical_flow::OpticalFlow::new(device, size),
-                present,
-                present_world,
-                present_output,
+                flow: optical_flow::OpticalFlow::new(device, size, flow_divisor),
+                presents: Vec::new(),
                 interpolation,
-                world,
+                worlds,
+                current: 0,
+                flip: false,
                 reset: true,
             });
         }
-        self.gpu.as_ref().expect("made above").world.clone()
+        let gpu = self.gpu.as_mut().expect("made above");
+        if std::mem::take(&mut gpu.flip) {
+            gpu.current ^= 1;
+        }
+        gpu.worlds[gpu.current].clone()
     }
 
-    /// Copy this frame's world onto `screen` for the real frame, or the made frame's
-    /// (`made`, after `generate`).
+    /// Copy this frame's world onto `screen` for the real frame, or draw the made frame's
+    /// (`made`, after `generate`) onto it, `screen` being of `format`.
     pub fn show_world(
-        &self,
+        &mut self,
+        device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        screen: &wgpu::TextureView,
+        (screen, format): (&wgpu::TextureView, wgpu::TextureFormat),
         made: bool,
     ) {
-        let gpu = self.gpu.as_ref().expect("world() ran this frame");
-        let group = if made {
-            &gpu.present_output
+        let gpu = self.gpu.as_mut().expect("world() ran this frame");
+        if made {
+            gpu.interpolation.draw(device, encoder, screen, format);
         } else {
-            &gpu.present_world
-        };
-        gpu.present.finish_with(encoder, screen, group, None);
+            gpu.show_world(device, encoder, screen, format);
+        }
     }
 
-    /// Draw the made frame's world onto `generated`. `peak`: on the float frame, the
-    /// display's peak in paper whites (`OpticalFlow::dispatch`). Returns false when there is
-    /// no made frame (the first after a reset): `generated` then holds this frame's world.
+    /// Draw the made frame's world onto `generated` (a view of that format). `peak`: on the
+    /// float frame, the display's peak in paper whites (`OpticalFlow::dispatch`). Returns false
+    /// when there is no made frame (the first after a reset): `generated` then holds this
+    /// frame's world.
+    ///
+    /// `timing`: F3's pass list (`gpu-passes`) gets a span for each part, so where the made
+    /// frame's GPU time goes shows on the player's own GPU: `frame generation motion` (what
+    /// moves on its own, and a shaders/ pack's depth), `frame generation flow` (the optical
+    /// flow), `frame generation interpolation` and `frame generation output` (the made frame
+    /// onto its target).
     #[allow(clippy::too_many_arguments)]
     pub fn generate(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        generated: &wgpu::TextureView,
+        (generated, format): (&wgpu::TextureView, wgpu::TextureFormat),
         camera: &Camera,
         peak: Option<f32>,
+        mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) -> bool {
         let gpu = self.gpu.as_mut().expect("world() ran this frame");
         if self.idle {
@@ -475,6 +567,14 @@ impl FrameGen {
             camera.view_proj,
             reproject * camera.view_proj,
         );
+        let mut span = |encoder: &mut wgpu::CommandEncoder, open: Option<usize>, next: &str| {
+            let timing = timing.as_deref_mut()?;
+            timing.encoder_end(encoder, open);
+            (!next.is_empty())
+                .then(|| timing.encoder_begin(encoder, next))
+                .flatten()
+        };
+        let timed = span(encoder, None, "frame generation motion");
         // A shaders/ pack's depth, turned into the depth the passes read; the pack's hand,
         // drawn into its world, holds still on screen.
         let depth = if camera.pack_depth {
@@ -489,16 +589,26 @@ impl FrameGen {
         {
             pack.still(device, encoder, &camera.depth, &object_motion);
         }
+        let timed = span(encoder, timed, "frame generation flow");
+        let (world, previous) = (&gpu.worlds[gpu.current], &gpu.worlds[gpu.current ^ 1]);
         gpu.flow
-            .dispatch(device, queue, encoder, &gpu.world, peak, reset);
+            .dispatch(device, queue, encoder, world, peak, reset);
+        let timed = span(encoder, timed, "frame generation interpolation");
+        let field_divisor = if full_fields() {
+            1
+        } else {
+            interpolation::field_divisor(camera.render_size, gpu.size)
+        };
         gpu.interpolation.dispatch(
             device,
             queue,
             encoder,
             &interpolation::Inputs {
-                color: &gpu.world,
+                color: world,
+                previous,
                 depth: &depth,
                 render_size: camera.render_size,
+                field_divisor,
                 jitter: camera.jitter,
                 reproject,
                 object_motion: &object_motion,
@@ -507,23 +617,25 @@ impl FrameGen {
                 fov_y: camera.fov_y,
                 reset,
                 flow_vectors: gpu.flow.vectors(),
+                flow_luma: gpu.flow.luma_size(),
                 scene_change: gpu.flow.scene_change(),
             },
         );
         gpu.reset = false;
+        // This frame's world is the next one's previous.
+        gpu.flip = true;
+        let timed = span(encoder, timed, "frame generation output");
         if debug() == Some("motion") {
-            let group = gpu.present.bind(device, &object_motion);
-            gpu.present.finish_with(encoder, generated, &group, None);
-            return true;
-        }
-        if reset {
-            gpu.present
-                .finish_with(encoder, generated, &gpu.present_world, None);
+            let present = &gpu.present(device, format).post;
+            let group = present.bind(device, &object_motion);
+            present.finish_with(encoder, generated, &group, None);
+        } else if reset {
+            gpu.show_world(device, encoder, generated, format);
         } else {
-            gpu.present
-                .finish_with(encoder, generated, &gpu.present_output, None);
+            gpu.interpolation.draw(device, encoder, generated, format);
         }
-        !reset
+        span(encoder, timed, "");
+        debug() == Some("motion") || !reset
     }
 
     /// The present thread presented a frame.
@@ -718,22 +830,28 @@ impl super::Renderer {
                         resolved: resolved.as_ref(),
                     });
                 } else {
-                    self.frame_gen.show_world(encoder, view_target, false);
+                    let screen = (view_target, target.format().remove_srgb_suffix());
+                    self.frame_gen
+                        .show_world(&self.device, encoder, screen, false);
                 }
                 (&generated_view, generated)
             }
         };
-        // Timed as one span each in F3's pass list (`gpu-passes`): the made frame's motion,
-        // optical flow and interpolation, then its hand and HUD.
-        let generating =
-            (self.own_timing.as_mut()).and_then(|t| t.encoder_begin(encoder, "frame generation"));
+        // The made frame's view (`generated_view`, or with HDR output `view_target`, the float
+        // frame) has its texture's format without sRGB.
+        let made_format = made_onto.1.format().remove_srgb_suffix();
+        // Timed in F3's pass list (`gpu-passes`): the made frame's parts (`generate`), then
+        // its hand and HUD.
         let (device, queue) = (&self.device, &self.queue);
-        let made = self
-            .frame_gen
-            .generate(device, queue, encoder, made_onto.0, camera, peak);
-        if let Some(t) = self.own_timing.as_mut() {
-            t.encoder_end(encoder, generating);
-        }
+        let made = self.frame_gen.generate(
+            device,
+            queue,
+            encoder,
+            (made_onto.0, made_format),
+            camera,
+            peak,
+            self.own_timing.as_mut(),
+        );
         // With HDR output, a reset's world too under the debug view, which shows `generated`.
         if made || peak.is_some() && generated_only() {
             let overlaying = (self.own_timing.as_mut())
@@ -757,7 +875,9 @@ impl super::Renderer {
                     resolved: None,
                 });
             } else {
-                self.frame_gen.show_world(encoder, view_target, debug);
+                let screen = (view_target, target.format().remove_srgb_suffix());
+                self.frame_gen
+                    .show_world(&self.device, encoder, screen, debug);
             }
         }
         made
@@ -872,6 +992,28 @@ enum Next<T> {
     Late,
     /// The renderer stopped the thread.
     Closed,
+}
+
+/// The longest the present thread sleeps between looks for the next pair (`next_by`).
+const POLL: Duration = Duration::from_micros(500);
+
+/// The next pair from `receive`, waiting until `deadline` at the latest (`Late` after it).
+/// A timed channel wait sleeps to the system's timer tick on Windows, up to 15.6 ms: a real
+/// frame due while no pair came was presented that much late, and the renderer waited behind
+/// it. Short sleeps (high-resolution timers there) between looks keep within `POLL` of it.
+fn next_by<T>(receive: &mpsc::Receiver<Pair<T>>, deadline: Instant) -> Next<T> {
+    loop {
+        match receive.try_recv() {
+            Ok(pair) => return Next::Pair(pair),
+            Err(mpsc::TryRecvError::Disconnected) => return Next::Closed,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return Next::Late;
+        }
+        thread::sleep((deadline - now).min(POLL));
+    }
 }
 
 /// The present thread: each pair's made frame, then its real one, evenly spaced.
@@ -1075,15 +1217,7 @@ impl Presenter {
                     refresh,
                     |deadline| match deadline {
                         None => receive.recv().map_or(Next::Closed, Next::Pair),
-                        Some(deadline) => {
-                            match receive
-                                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                            {
-                                Ok(pair) => Next::Pair(pair),
-                                Err(mpsc::RecvTimeoutError::Timeout) => Next::Late,
-                                Err(mpsc::RecvTimeoutError::Disconnected) => Next::Closed,
-                            }
-                        }
+                        Some(deadline) => next_by(&receive, deadline),
                     },
                     || {
                         let _ = hand.send(());
@@ -1187,13 +1321,7 @@ mod tests {
         let presenter = thread::spawn(move || {
             let next = |deadline: Option<Instant>| match deadline {
                 None => receive.recv().map_or(Next::Closed, Next::Pair),
-                Some(at) => {
-                    match receive.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                        Ok(pair) => Next::Pair(pair),
-                        Err(mpsc::RecvTimeoutError::Timeout) => Next::Late,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => Next::Closed,
-                    }
-                }
+                Some(at) => next_by(&receive, at),
             };
             present_pairs(&mut screen, None, next, || hand.send(()).unwrap(), |_| {});
             screen.shown
@@ -1247,6 +1375,28 @@ mod tests {
                 window[1].0
             );
         }
+    }
+
+    /// The present thread's wait for a pair: one already sent comes at once, none by a deadline
+    /// already past is late at once, and a renderer gone closes it before its deadline.
+    #[test]
+    fn the_wait_for_a_pair_ends_on_a_pair_its_deadline_or_a_closed_channel() {
+        let pair = || Pair {
+            first: None,
+            second: "real",
+            spare: None,
+            interval: Duration::from_millis(16),
+            sent: Instant::now(),
+        };
+        let far = Instant::now() + Duration::from_secs(60);
+        let (send, receive) = mpsc::sync_channel::<Pair<&'static str>>(1);
+        send.send(pair()).unwrap();
+        assert!(matches!(next_by(&receive, far), Next::Pair(p) if p.second == "real"));
+        let started = Instant::now();
+        assert!(matches!(next_by(&receive, started), Next::Late));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(send);
+        assert!(matches!(next_by(&receive, far), Next::Closed));
     }
 
     /// With VSync, frame generation idles under 85% of a refresh and makes frames again over a

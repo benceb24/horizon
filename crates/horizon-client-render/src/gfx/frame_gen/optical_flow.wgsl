@@ -28,16 +28,22 @@
 //   wave's lockstep have barriers;
 // - the scene change textures are storage buffers;
 // - the search reads its prediction from one texture and writes another (rg32sint can't
-//   be read_write everywhere).
+//   be read_write everywhere);
+// - the luma may be half the display's size (`Params.source_scale` 2), each texel the
+//   average of 2x2 of the display's: at high resolutions, where AMD runs it under an
+//   upscaler's smaller render size.
 
 struct Params {
-    // Display size (cbOF.iInputLumaResolution).
+    // The luma's size (cbOF.iInputLumaResolution): the display's over `source_scale`.
     display: vec2<i32>,
     level: u32,
     level_count: u32,
     frame_index: u32,
     transfer_function: u32,
     min_max_luminance: vec2<f32>,
+    // The input colour's texels per luma texel, each way: 1 or 2.
+    source_scale: i32,
+    _pad: u32,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -170,33 +176,53 @@ fn linear_from_pq(x: vec3<f32>) -> vec3<f32> {
     return pow(clamp(p - vec3(0.835938), vec3(0.0), vec3(1.0)) / (vec3(18.8516) - 18.6875 * p), vec3(6.27739));
 }
 
+// A colour's luma, 0..1 (AMD's before its 8-bit quantization).
+fn luma_of(c: vec3<f32>) -> f32 {
+    var y_lum = 0.0;
+    if params.transfer_function == 0u {
+        y_lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    } else if params.transfer_function == 1u {
+        let linear = linear_from_pq(c) * (10000.0 / params.min_max_luminance.y);
+        y_lum = luminance_to_perceived(dot(linear, vec3(0.2627, 0.678, 0.0593)));
+    } else if params.transfer_function == 2u {
+        let mn = params.min_max_luminance.x;
+        let mx = params.min_max_luminance.y;
+        let linear = (c - vec3(mn / 80.0)) / vec3((mx - mn) / 80.0);
+        y_lum = luminance_to_perceived(dot(linear, vec3(0.2126, 0.7152, 0.0722)));
+    } else if params.transfer_function == 3u {
+        // Horizon's float frame (not AMD's): light in vanilla's gamma, 1 at paper white.
+        // As AMD's HDR inputs, linear light over the display's peak (in paper whites),
+        // perceived; light past the peak, which the tone curve eases into it, is the
+        // top, so the 8-bit luma doesn't spill into its neighbour's bits.
+        let linear = pow(max(c, vec3(0.0)), vec3(2.2)) / params.min_max_luminance.y;
+        y_lum = min(luminance_to_perceived(dot(linear, vec3(0.2126, 0.7152, 0.0722))), 1.0);
+    }
+    return y_lum;
+}
+
 @compute @workgroup_size(16, 16)
 fn prepare_luma(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let scale = params.source_scale;
+    let last = vec2<i32>(textureDimensions(input_color)) - 1;
     for (var y = 0; y < 2; y++) {
         for (var x = 0; x < 2; x++) {
             let pos = vec2<i32>(gid.xy) * 2 + vec2(x, y);
             if any(pos >= params.display) {
                 continue;
             }
-            let c = textureLoad(input_color, pos, 0).rgb;
             var y_lum = 0.0;
-            if params.transfer_function == 0u {
-                y_lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            } else if params.transfer_function == 1u {
-                let linear = linear_from_pq(c) * (10000.0 / params.min_max_luminance.y);
-                y_lum = luminance_to_perceived(dot(linear, vec3(0.2627, 0.678, 0.0593)));
-            } else if params.transfer_function == 2u {
-                let mn = params.min_max_luminance.x;
-                let mx = params.min_max_luminance.y;
-                let linear = (c - vec3(mn / 80.0)) / vec3((mx - mn) / 80.0);
-                y_lum = luminance_to_perceived(dot(linear, vec3(0.2126, 0.7152, 0.0722)));
-            } else if params.transfer_function == 3u {
-                // Horizon's float frame (not AMD's): light in vanilla's gamma, 1 at paper white.
-                // As AMD's HDR inputs, linear light over the display's peak (in paper whites),
-                // perceived; light past the peak, which the tone curve eases into it, is the
-                // top, so the 8-bit luma doesn't spill into its neighbour's bits.
-                let linear = pow(max(c, vec3(0.0)), vec3(2.2)) / params.min_max_luminance.y;
-                y_lum = min(luminance_to_perceived(dot(linear, vec3(0.2126, 0.7152, 0.0722))), 1.0);
+            if scale == 1 {
+                y_lum = luma_of(textureLoad(input_color, pos, 0).rgb);
+            } else {
+                // The average of the display's texels under this one, the last row and column
+                // repeated past the edge.
+                for (var sy = 0; sy < scale; sy++) {
+                    for (var sx = 0; sx < scale; sx++) {
+                        let q = min(pos * scale + vec2(sx, sy), last);
+                        y_lum += luma_of(textureLoad(input_color, q, 0).rgb);
+                    }
+                }
+                y_lum /= f32(scale * scale);
             }
             textureStore(luma_out, pos, vec4(f32(u32(y_lum * 255.0)), 0.0, 0.0, 0.0));
         }
