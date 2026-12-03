@@ -5,6 +5,23 @@ last changed in `94fa52d998`) on Horizon's dedicated server (26.3), built from b
 How it runs: [README.md](README.md). Raw results: `.local/create-parity/results/<scenario>.json` (both sides'
 commands, raw command output and normalized values).
 
+**Current state (re-run on `t3/create-logistics-features`): 152 of 153 compared scenarios match;
+`mixing_timing` still differs by at most one 4-tick sample.**
+
+**Arm, deployer, tunnels, filters, saws (`scenarios/arm_deployer.json`, `tunnels_filters.json`):** all 19
+match, each checked to move items or blocks on both sides. Arms carry whole stacks depot to depot, from a
+belt (holding the item they reach for), into a funnel on a chest, round robin over two inputs and
+outputs, and stop for redstone placed beside them (Create reads redstone on neighbour changes only: an
+arm set next to an existing redstone block isn't locked). Deployers place blocks, punch dirt (five
+cycles: Create's fake player digs at a fifth off the ground), apply andesite alloy to stripped logs on
+a depot and on a belt, and refuse what their filter doesn't name. Found on the way: Create reads a
+deployer with no `Mode` as punching (the enum's first value) and counts its fake player's `Inventory`;
+a sideways saw turns about its facing (`SawBlock.getRotationAxis`), not the directional rule; side
+filters given to a brass tunnel by command are dropped by Create (its sides aren't known at load), so
+that case isn't compared. Brass tunnels split 6 into 2+2+2 and round robin three stacks; brass funnels
+extract only their filter's item, 4 exactly when set; smart chutes filter and stop when powered; saws
+fell a log column and its leaves.
+
 **Current state (re-run on `t3/create-mod-fluids-logistics`): 115 of 116 compared scenarios match;
 `mixing_timing` differs by at most one 4-tick sample (the first batch can start up to 3 ticks apart; each
 batch then takes Create's 47 ticks at 64 rpm). Every finding listed below was fixed except where noted;
@@ -176,10 +193,12 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 | feature | scenarios | match | mismatch | info only | error | probes matching |
 |---|---:|---:|---:|---:|---:|---:|
 | logistics | 8 | 8 | 0 | 0 | 0 | 25/25 |
-| processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
+| arm_deployer | 10 | 10 | 0 | 0 | 0 | 35/35 |
+| processing | 41 | 39 | 1 | 1 | 0 | 186/187 |
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
 | contraptions | 9 | 9 | 0 | 0 | 0 | 119/119 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
+| tunnels_filters | 10 | 9 | 1 | 0 | 0 | 25/29 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
 
@@ -273,6 +292,124 @@ A 4x2x2 block of vaults along x: 2 wide, 4 long, not `large` (that is 3 wide).
 | 10 | length | `4` | `4` | ✓ |
 | 10 | width | `2` | `2` | ✓ |
 | 10 | large | `create:item_vault[large=false]` | `create:item_vault[large=false]` | ✓ |
+
+
+### arm_deployer
+
+#### `arm_belt_to_depot`: MATCH (8/8)
+
+Arm takes the item riding a slow belt (holding it there as it reaches) and puts it on a depot.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 18 | belt +15 | copper_ingot x4 @0.94 | copper_ingot x4 @0.9 | ✓ |
+| 18 | arm +15 | `SEARCH_INPUTS` | `SEARCH_INPUTS` | ✓ |
+| 38 | belt +35 | empty | empty | ✓ |
+| 38 | arm +35 | copper_ingot x4 | copper_ingot x4 | ✓ |
+| 123 | depot | copper_ingot x4 | copper_ingot x4 | ✓ |
+| 123 | arm | empty | empty | ✓ |
+| 123 | belt | empty | empty | ✓ |
+| 123 | loose | empty | empty | ✓ |
+
+#### `arm_depot_to_depot`: MATCH (7/7)
+
+Mechanical arm at 64 rpm takes a stack of 5 iron ingots from one depot and puts it on another.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | arm +20 | empty | empty | ✓ |
+| 20 | input +20 | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 40 | arm +40 | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 40 | output +40 | empty | empty | ✓ |
+| 80 | input +80 | empty | empty | ✓ |
+| 80 | output +80 | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 80 | arm +80 | empty | empty | ✓ |
+
+#### `arm_depot_to_funnel_chest`: MATCH (2/2)
+
+Arm puts what it takes into a funnel on a chest (the chest gets it).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | chest | redstone x7 | redstone x7 | ✓ |
+| 120 | depot | empty | empty | ✓ |
+
+#### `arm_redstone_locked`: MATCH (3/3)
+
+Redstone placed next to a working arm stops it before it takes anything; taken away, it goes on. (An arm placed by a command beside a redstone block is not locked: Create reads the signal on neighbour changes only.)
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 82 | input | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 82 | output | empty | empty | ✓ |
+| 162 | output after | iron_ingot x5 | iron_ingot x5 | ✓ |
+
+#### `arm_round_robin`: MATCH (4/4)
+
+Arm with two inputs (iron, gold) and two outputs: round robin puts one stack on each output.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | output 1 | iron_ingot x3 | iron_ingot x3 | ✓ |
+| 200 | output 2 | gold_ingot x2 | gold_ingot x2 | ✓ |
+| 200 | inputs | empty | empty | ✓ |
+| 200 | input 2 | empty | empty | ✓ |
+
+#### `deployer_applies_on_depot`: MATCH (2/2)
+
+Deployer facing down onto a depot applies andesite alloy to stripped oak logs (andesite casing), one per cycle.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | depot | andesite_casing x2 | andesite_casing x2 | ✓ |
+| 200 | deployer | andesite_alloy x2 | andesite_alloy x2 | ✓ |
+
+#### `deployer_filter_refuses`: MATCH (2/2)
+
+A deployer whose filter is gold refuses iron from a hopper above.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | deployer | gold_ingot x5 | gold_ingot x5 | ✓ |
+| 60 | hopper | iron_ingot x2 | iron_ingot x2 | ✓ |
+
+#### `deployer_on_belt`: MATCH (3/3)
+
+Deployer over a belt applies andesite alloy to the stripped logs riding under it; casings ride on to a depot.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 303 | end depot | andesite_casing x1 | andesite_casing x1 | ✓ |
+| 303 | deployer | andesite_alloy x6 | andesite_alloy x6 | ✓ |
+| 303 | belt | andesite_casing x1 @3.75 | andesite_casing x1 @3.75 | ✓ |
+
+#### `deployer_places_block`: MATCH (2/2)
+
+Deployer facing north at 64 rpm places the stone it holds two blocks ahead.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | placed | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 100 | deployer | stone x6 | stone x6 | ✓ |
+
+#### `deployer_punches_dirt`: MATCH (2/2)
+
+Punching deployer holding a stick breaks the dirt two blocks ahead.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | dirt +60 | `minecraft:dirt` | `minecraft:dirt` | ✓ |
+| 200 | dirt +200 | `minecraft:air` | `minecraft:air` | ✓ |
 
 
 ### processing
@@ -547,7 +684,7 @@ Millstone with no rotation picks items up but doesn't mill.
 | 300 | millstone | cobblestone x1 | cobblestone x1 | ✓ |
 | 300 | left on top | empty | empty | ✓ |
 
-#### `millstone_wheat_chance`: INFO (0/1)
+#### `millstone_wheat_chance`: INFO (1/1)
 
 Millstone: wheat -> flour with chance outputs (counts may differ by RNG).
 
@@ -556,7 +693,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x7, wheat x1, wheat_seeds x3 | wheat_flour x9, wheat x1, wheat_seeds x2 | **✗** |
+| 1200 | millstone | wheat_flour x9, wheat x1, wheat_seeds x2 | wheat_flour x9, wheat x1, wheat_seeds x2 | ✓ |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1243,6 +1380,118 @@ Vertical belt: driven at its bottom pulley, turns its top pulley and a shaft on 
 | 5 | shaft on top | speed 16 (theor. 16), stress 0/262144 | speed 16 (theor. 16), stress 0/262144 | ✓ |
 | 45 | belt inventory | empty | empty | ✓ |
 | 45 | item | iron_ingot x1 | iron_ingot x1 | ✓ |
+
+
+### tunnels_filters
+
+#### `brass_funnel_amount_exact`: MATCH (2/2)
+
+Extracting brass funnel with an exact amount of 4 takes iron 4 at a time (8 of 9), leaving the last one.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | source | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 120 | dropped | iron_ingot x4 | iron_ingot x4 | ✓ |
+
+#### `brass_funnel_filter_extracts`: MATCH (2/2)
+
+Extracting brass funnel on a chest, filtered to gold: takes the gold (a whole stack up to 64) and leaves the iron.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | chest | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 40 | dropped | gold_ingot x7 | gold_ingot x7 | ✓ |
+
+#### `brass_tunnel_round_robin`: MATCH (4/4)
+
+Brass tunnel in round robin: three stacks sent one after another go to the south side, the north side and on.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 283 | south depot | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 283 | north depot | gold_ingot x3 | gold_ingot x3 | ✓ |
+| 283 | end depot | copper_ingot x4 | copper_ingot x4 | ✓ |
+| 283 | tunnel | empty | empty | ✓ |
+
+#### `brass_tunnel_side_filter`: MISMATCH (0/4)
+
+Brass tunnel whose south side filters gold: the gold goes south, the iron goes north and on.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 263 | south depot | gold_ingot x1 | gold_ingot x3 | **✗** |
+| 263 | north depot | gold_ingot x1 | iron_ingot x2 | **✗** |
+| 263 | end depot | gold_ingot x1 | iron_ingot x2 | **✗** |
+| 263 | tunnel | empty | gold_ingot x1 | **✗** |
+
+#### `brass_tunnel_split`: MATCH (4/4)
+
+Brass tunnel (split) at a cross junction hands a stack of 6 out evenly: 2 to each side depot, 2 on along the belt.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 203 | south depot | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 203 | north depot | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 203 | end depot | iron_ingot x2 | iron_ingot x2 | ✓ |
+| 203 | tunnel | empty | empty | ✓ |
+
+#### `saw_fells_logs`: MATCH (4/4)
+
+Sideways saw at 64 rpm cuts the bottom log of a 4-log column: the whole column drops as logs.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | saw | speed -64 (theor. -64), stress 256/1.04858e+06 | speed -64 (theor. -64), stress 256/1.04858e+06 | ✓ |
+| 20 | cut +20 | `minecraft:oak_log` | `minecraft:oak_log` | ✓ |
+| 100 | column | `minecraft:air` | `minecraft:air` | ✓ |
+| 100 | drops | oak_log x4 | oak_log x4 | ✓ |
+
+#### `saw_fells_tree_with_leaves`: MATCH (4/4)
+
+Sideways saw fells a log column and the leaves its logs hold (distance 1 and 2), not leaves of another tree.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | top leaf | `minecraft:air` | `minecraft:air` | ✓ |
+| 120 | far leaf | `minecraft:air` | `minecraft:air` | ✓ |
+| 120 | other tree | `minecraft:oak_leaves` | `minecraft:oak_leaves` | ✓ |
+| 120 | trunk top | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `saw_ignores_stone`: MATCH (1/1)
+
+A sideways saw doesn't cut stone.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | stone | `minecraft:stone` | `minecraft:stone` | ✓ |
+
+#### `smart_chute_filter`: MATCH (2/2)
+
+Smart chute filtered to gold between two chests passes the gold only.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | top | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 60 | bottom | gold_ingot x7 | gold_ingot x7 | ✓ |
+
+#### `smart_chute_powered`: MATCH (2/2)
+
+A powered smart chute takes nothing.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | top | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 60 | bottom | empty | empty | ✓ |
 
 
 ### breaking

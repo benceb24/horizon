@@ -1,7 +1,7 @@
 # Create port: status
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
-`t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features` (this file's current state). Each slice ends built, checked and committed.
 
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block
@@ -11,6 +11,10 @@ sample), the sloped belt, belt funnel, tunnel, spout-over-belt, piston, bearing 
 scenarios included. Player actions (wrench, crank, placement, sneaking) were checked in an offscreen game through
 `horizon-ctl` (hold `shift` with `key shift down`: `interact --sneak` clicks before the server hears the
 sneak).
+
+Round `t3/create-logistics-features` added mechanical arms, deployers, filters, brass tunnels,
+brass funnel and smart chute filtering, sideways saws (tree felling) and belt casings, with 19
+more harness scenarios (each checked to move items or blocks on both sides).
 
 **Engine/API changes in this fork:** a wasm guest's `host.tags()` reaches the tags service from any hook
 (it trapped with `Missing("tags")` outside loot hooks; `crates/horizon-mod-api-gen`, host side only).
@@ -91,6 +95,11 @@ on the existing API.
 - Not yet: hose pulley, valve handles opening valves by rotation, smart pipe filters, fluid reactions
   where flows meet (water and lava), boilers, rims/drains drawn on pipe ends, fluid particles.
 
+- Sideways saws (`processing/tree_saw.rs`): turn about their facing (`SawBlock.getRotationAxis`),
+  cut sawable blocks in front (logs, leaves, roots, stalks, cactus, bamboo, cane, kelp, chorus) in
+  ten steps at `|rpm| / 100` against the hardness, and fell what the cut block held up
+  (`TreeCutter.findTree`: the logs above, roots, their leaves by distance). Not yet: the crack
+  overlay while cutting, Dynamic Trees, tree attachments.
 - Mechanical saw facing up (`processing/saw.rs`): items landing on it go in one at a time, Create's
   `create:cutting` recipes (cycling when several fit) at `|rpm| / 24` speed, results thrown out the
   way the blade turns or handed to a depot, belt or drain. The wood recipes Create generates when the
@@ -131,6 +140,37 @@ on the existing API.
   are placed against. A full hopper placed beside a brand-new vault can hand it one item a tick before
   the structure forms (the port forms structures after the level's block entities tick).
 - Inventories are reached through the item capability (`logistics/inventory.rs`).
+- Mechanical arm (`logistics/arm.rs`, `arm_item.rs`): `ArmBlockEntity`'s phases, timing
+  (`min(256, |rpm|) / 1024` of the way a tick, lazy ticks every 11), interaction points as Create
+  saves them (`InteractionPoints`: `Type`, relative `Pos`, `Mode`) for depots (ejectors, upward
+  saws), belts (holding the item it reaches for, `lockedExternally`), basins, chutes, funnels,
+  millstones, burners, crushers, composters, jukeboxes and deployers; selection modes (round robin,
+  forced round robin, prefer first); redstone stops it (read on neighbour changes, as Create);
+  a use hands its item to the player. Clicking blocks with the arm item picks them (input first,
+  then output), placing it takes those in range 5. Drawn as `ArmRenderer` (base, arms, head and
+  claw from `ArmAngleTarget`, the held item). Not yet: the jukebox dance, crafters, the goggles.
+- Deployer (`logistics/deployer.rs`): `DeployerBlockEntity`'s cycle (1000 by
+  `clamp(|rpm| * 2, 8, 512)` out and back, 500 waiting), using its item as a player would through
+  the engine's fake player (`PlayerRef::perform_action_scoped`: block use, `useOn`, placing
+  blocks, `use`, entity interaction), punching (attacks; breaks blocks over cycles at an empty
+  hand's speed off the ground), applying `create:deploying` and `create:item_application` recipes
+  to what a depot or belt holds under it (`keep_held_item`, tools wear), its item handler
+  (overflow, filter), a use on its back swapping items, the wrench there switching the mode, a
+  deployer placed by a player using (one set without a mode punches, as Create reads it). Drawn as
+  `DeployerRenderer` (pole, hand pose, held item). Not yet: sandpaper, sequenced assembly, fist
+  bumps, tool mining speeds, the crack overlay.
+- Filters (`logistics/filter.rs`): `Filter`/`FilterAmount`/`UpTo` as Create saves them; a plain
+  item, the list filter (`create:filter_items`, respect components, blacklist) and the attribute
+  filter (in_tag, added_by, placeable, consumable, enchanted, renamed, damaged, badly_damaged,
+  not_stackable, has_name; whitelist any/all, blacklist), their components registered. Used by
+  brass funnels (their amount, up to or exactly), smart chutes (also amount and power), deployers
+  and brass tunnels. Not yet: the filter screens (filters are set by command for now), setting a
+  filter by clicking a block's filter slot.
+- Brass tunnels (`logistics/brass_tunnel.rs`): take the stack riding in and hand it out after 2
+  ticks, then every 10, in their mode (split, forced split, round robin, forced round robin, prefer
+  nearest, randomize), filtered outputs first, side filters (`Filters`). Not yet: tunnels side by
+  side sharing outputs, synchronize.
+- Belt casings: andesite or brass casing used on a belt part; the wrench takes it off.
 
 ## Contraptions
 
@@ -156,10 +196,9 @@ each other) or glued to the start blocks; unmovable blocks (bedrock, obsidian...
 
 ## Not done yet (next)
 
-- Logistics: belt casings, brass tunnels, diagonal and fan-driven chutes, smart chutes, filters,
-  mechanical arm, deployer.
-- Processing: sideways saws breaking blocks (tree felling); the saw's blade and items drawn; basin
-  side outputs.
+- Logistics: diagonal and fan-driven chutes, filter screens and filter slots, connected brass
+  tunnels.
+- Processing: the saw's blade and items drawn; basin side outputs.
 - Power: steam engine.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),

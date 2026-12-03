@@ -54,7 +54,9 @@ worlds, the kinetic network with stress (shafts, cogwheels, gearboxes, clutches,
 crank, water wheels, creative motor), the depot, mechanical press (on depots, belts, basins and
 dropped items), millstone, basin with mechanical mixer and blaze burner heat, encased fan
 processing, belts (horizontal, sloped, vertical), belt funnels, andesite tunnels, spouts, fluids,
-item vaults, mechanical pistons, bearings (windmills too), rope pulleys, super glue and the wrench. Details and gaps: [STATUS.md](STATUS.md).
+item vaults, mechanical pistons, bearings (windmills too), rope pulleys, super glue, mechanical arms,
+deployers, brass tunnels, brass funnel and smart chute filters, sideways saws felling trees, belt
+casings and the wrench. Details and gaps: [STATUS.md](STATUS.md).
 
 For the Windows install, `tools/windows_bundle.py --mods <folder with create.hmod>` puts the mod
 beside the launcher, which copies `mods/*.hmod` into the selected instance's `horizon-mods/`.
