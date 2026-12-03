@@ -54,6 +54,8 @@ pub enum Generator {
 /// Which renderer draws the block's turning parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
+    /// `DrillRenderer`: the head turns about the facing.
+    Drill,
     /// The block's own model turns (shafts, cogwheels: drawn by their block entity only).
     Whole,
     /// A shaft half turns on each face with a shaft; the casing stays (gearboxes, encased shafts).
@@ -177,6 +179,9 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "belt",
     "mechanical_pump",
     "mechanical_saw",
+    "mechanical_drill",
+    "gantry_shaft",
+    "gantry_carriage",
     "copper_valve_handle",
     "white_valve_handle",
     "orange_valve_handle",
@@ -361,6 +366,32 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                     Look::None
                 },
                 ..Desc::new(a, both(a))
+            }
+        }
+        // `GantryShaftBlock`: a shaft along its facing, the whole model turning.
+        "gantry_shaft" => {
+            let a = facing()?.axis();
+            Desc {
+                look: Look::Whole,
+                ..Desc::new(a, both(a))
+            }
+        }
+        // `GantryCarriageBlock` (`DirectionalAxisKineticBlock`): a shaft across its facing.
+        "gantry_carriage" => {
+            let a = gauge_axis(facing()?, flag("axis_along_first"));
+            Desc {
+                look: Look::None,
+                ..Desc::new(a, both(a))
+            }
+        }
+        // `DrillBlock` (`DirectionalKineticBlock`): turns about its facing, a shaft at its back,
+        // 4 su per rpm.
+        "mechanical_drill" => {
+            let f = facing()?;
+            Desc {
+                impact: 4.0,
+                look: Look::Drill,
+                ..Desc::new(f.axis(), f.opposite().bit())
             }
         }
         // `PumpBlock`: a small cogwheel on its facing's axis with no shaft (`ICogWheel`),

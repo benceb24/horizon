@@ -8,7 +8,9 @@
 //! carpets and the like resting on or hanging from them) or glued to them (super glue), up to
 //! `MAX_BLOCKS`. Not ported: chassis, the movement checks of other mods' blocks.
 
+pub mod actors;
 pub mod bearing;
+pub mod gantry;
 pub mod glue;
 pub mod piston;
 pub mod pulley;
@@ -131,6 +133,13 @@ pub fn attached_towards(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir)
     {
         return facing.is_some_and(|f| f.opposite() == d);
     }
+    // `AttachedActorBlock` (harvesters, ploughs): held by the block behind it.
+    if matches!(
+        id.as_str(),
+        "create:mechanical_harvester" | "create:mechanical_plough"
+    ) {
+        return facing.is_some_and(|f| f.opposite() == d);
+    }
     // `SailBlock`: attached to every neighbour in its plane.
     if crate::contraptions::bearing::is_sail(&id) {
         return facing.is_some_and(|f| f.axis() != d.axis());
@@ -154,6 +163,49 @@ pub fn attached_towards(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir)
         return d == Dir::Down;
     }
     false
+}
+
+/// `BlockMovementChecks.isBrittle`, near enough: blocks that hang on or stand on another.
+pub fn brittle(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    let id = id_at(host, level, pos);
+    let path = id.split(':').nth(1).unwrap_or("");
+    level.block_property(host, pos, "hanging").is_some()
+        || path == "ladder"
+        || path.ends_with("torch")
+        || path.ends_with("_sign")
+        || path.ends_with("pressure_plate")
+        || path.ends_with("_button")
+        || path == "lever"
+        || path.ends_with("rail")
+        || matches!(path, "repeater" | "comparator" | "redstone_wire")
+        || path.ends_with("_carpet")
+}
+
+/// `BlockMovementChecks.isNotSupportive(state, d)`: the block at `pos` doesn't push what is
+/// beyond it towards `d` (a drill or saw facing that way works on it instead).
+pub fn not_supportive(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir) -> bool {
+    let id = id_at(host, level, pos);
+    let facing = level
+        .block_property(host, pos, "facing")
+        .and_then(|f| Dir::parse(&f));
+    match id.as_str() {
+        "create:mechanical_drill"
+        | "create:mechanical_bearing"
+        | "create:mechanical_saw"
+        | "create:portable_storage_interface"
+        | "create:portable_fluid_interface"
+        | "create:mechanical_harvester"
+        | "create:mechanical_plough"
+        | "create:contraption_controls" => facing == Some(d),
+        "create:cart_assembler" | "create:rope_pulley" => d == Dir::Down,
+        "create:piston_extension_pole" | "create:mechanical_piston_head" => {
+            facing.is_some_and(|f| f.axis() != d.axis())
+        }
+        _ if bearing::is_sail(&id) => facing.is_some_and(|f| f.axis() == d.axis()),
+        _ if id.ends_with("_carpet") => d == Dir::Up,
+        _ if id.ends_with("sliding_door") => false,
+        _ => brittle(host, level, pos),
+    }
 }
 
 /// What `searchMovedStructure` gathers from `start` (`frontier`): every block reached through

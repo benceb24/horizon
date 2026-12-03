@@ -1936,6 +1936,221 @@
      ]
     }
    ]
+  },
+  {
+   "name": "piston_never_place",
+   "what": "The same piston set to never place (movement mode): it keeps the blocks moved when it reaches the end.",
+   "setup": [
+    "setblock @(1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(0,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(-1,0,0) create:piston_extension_pole[facing=east]",
+    "setblock @(2,0,0) create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]{ScrollValue:2}",
+    "setblock @(3,0,0) minecraft:stone",
+    "setblock @(4,0,0) minecraft:oak_planks",
+    "setblock @(4,1,0) minecraft:torch",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 130
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "x=3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=4",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=5",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=6",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "x=7",
+     "block": [
+      7,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch",
+     "block": [
+      7,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:oak_planks",
+      "minecraft:torch",
+      "create:mechanical_piston_head",
+      "create:piston_extension_pole",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bearing_place_returned",
+   "what": "Bearings that lose their motor a quarter turn in: one set to place only where it started keeps its block; one set to always place puts it down.",
+   "setup": [
+    "setblock @(0,-1,0) create:creative_motor[facing=up]",
+    "setblock @(0,0,0) create:mechanical_bearing[facing=up]{ScrollValue:1}",
+    "setblock @(0,1,0) minecraft:oak_planks",
+    "setblock @(1,1,0) minecraft:oak_planks",
+    "setblock @(4,-1,0) create:creative_motor[facing=up]",
+    "setblock @(4,0,0) create:mechanical_bearing[facing=up]",
+    "setblock @(4,1,0) minecraft:oak_planks",
+    "setblock @(5,1,0) minecraft:oak_planks"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "cmd": "setblock @(0,-1,0) minecraft:stone"
+    },
+    {
+     "cmd": "setblock @(4,-1,0) minecraft:stone"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "returned running",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "returned angle",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Angle",
+     "tol": 1.0
+    },
+    {
+     "probe": "always running",
+     "nbt": [
+      4,
+      0,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "returned front",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "always front",
+     "block": [
+      4,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
   }
  ]
 }

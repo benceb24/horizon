@@ -702,7 +702,7 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
         let cursor_x = at[0].floor() - 8.0 - 1.0;
         let cursor_y = at[1].floor() - 7.0;
         stretched(draw, [0.0, 44.0, 22.0, 20.0], [cursor_x - 2.0, cursor_y - 3.0, 22.0, 20.0]);
-        let (u, v) = if open.board.options.len() == 3 { (64.0, 64.0) } else { (64.0, 48.0) };
+        let [u, v] = open.board.icons;
         let i = closest.1.clamp(0, options.len() as i32 - 1) as f32;
         draw.sprite(ICONS, [u + i * 16.0, v, 16.0, 16.0], [cursor_x + 1.0, cursor_y - 1.0, 16.0, 16.0], Some(0xFF44_2000));
         if fade_width > fattest

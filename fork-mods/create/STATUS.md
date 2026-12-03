@@ -1,7 +1,8 @@
 # Create port: status
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
-`t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
+`t3/create-contraption-actors` (this file's current state). Each slice ends built, checked and committed.
 
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block
@@ -36,7 +37,9 @@ their blade and shaft. The windmill's toggle wasn't clicked in that run.
 **Engine/API changes in this fork:** a wasm guest's `host.tags()` reaches the tags service from any hook
 (it trapped with `Missing("tags")` outside loot hooks; `crates/horizon-mod-api-gen`, host side only).
 `BlockEntityDrawContext::fluid_box` draws a mod's fluid with the still sprite and tint an item holding
-it draws (it refused everything but water and lava; `native_fluid_render.rs`). Everything else is built
+it draws (it refused everything but water and lava; `native_fluid_render.rs`).
+`ServerHost::set_structure_block_entity` edits a carried block's block entity data (contraption
+storage). Everything else is built
 on the existing API.
 
 ## Content
@@ -194,8 +197,7 @@ on the existing API.
   drawn from `value_settings.png` and `icons.png`), placed so the current value is under the
   mouse (Create moves the mouse instead); letting go sends `ValueSettingsPacket`'s row and value
   (`create:value_settings` payload). Filters are drawn in their slots on every active face
-  (`FilteringRenderer`). Not yet: the hover tip and box outline, bearings' and pistons' movement
-  modes, the clipboard.
+  (`FilteringRenderer`). Not yet: the hover tip and box outline, the clipboard.
 - Filter screens (`logistics/filter_screen.rs`): using a list or attribute filter opens its screen,
   the mod's own screen with Create's textures and layout (not a container menu): the player's items
   below, packed in inventory order (the client API reads only non-empty stacks). Click an item then
@@ -229,8 +231,35 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   reaches; rope and magnet put back at the end. Not yet: mirrored pulleys side by side.
 - Super glue: two clicks glue a box (24 blocks at most); glue travels with contraptions. Kept in
   `horizon-mod-data/create/glue.txt`, not drawn yet.
-- Not yet: gantries, cart assemblers, clockwork bearings, chassis, actors (drills, saws, harvesters,
-  ploughs on contraptions), movement modes other than the defaults, seats.
+- Actors (`contraptions/actors.rs`): drills, saws, harvesters and ploughs work while a piston,
+  pulley, bearing or gantry carries them, ticked as `AbstractContraptionEntity.tickActors` before
+  their controller, on the pose it set the tick before: each keeps Create's `MovementContext`
+  (`BreakingPos`, `Progress`, `TicksUntilNextProgress`, `WaitingTicks`, position, motion,
+  `firstMovement`, `stall`) in the controller's data. A drill or saw reaching a block it can
+  break stalls the contraption until it is broken (`clamp(|animationSpeed| / 500, 1/128, 16)`
+  against the hardness, falling blocks above taken first and a 10-tick wait after them); saws
+  fell trees; harvesters cut ripe crops (and cane, leaves, bushes) and replant; ploughs break
+  plants and till the ground under them with a fake player's diamond hoe; actors on a bearing's
+  axis work every 20 ticks. What they gather goes into the inventories the contraption carries
+  (chests, barrels, shulker boxes, dispensers, droppers, hoppers: `moveItemsToStorage`, through
+  the engine's `set_structure_block_entity`), the rest drops at the actor. Drills and saws hurt
+  what is in the block they reach. A drill, saw, harvester or plough facing the push direction
+  ends a piston's line (`isNotSupportive`). Clients draw drill heads (spinning, 700 while
+  stalled) and harvester blades on the moving structure from the controller's renderer.
+- Mechanical drill standing still (`processing/drill.rs`): `BlockBreakingKineticBlockEntity`
+  with the lazy tick, the head drawn turning. Not yet: the cobblestone generator shortcut.
+- Movement modes (`ScrollValue`, the value box on the sides of pistons and bearings and the top
+  of pulleys, Create's icons): always place, place only where it started (pistons at their
+  starting extension, bearings within 22.5 degrees of their start), never place (the
+  contraption is kept, waiting for the next change of speed).
+- Gantries (`contraptions/gantry.rs`): a carriage on a gantry shaft takes itself, the block in
+  front and what sticks to them when the shaft starts turning and can carry it (start, middle or
+  end part by direction), moves `clamp(-rpm / 512, ±0.49)` a tick along the shaft from the
+  mod's level tick (the moving gantry belongs to no block entity), stops where the shaft ends,
+  is powered or stops turning, or when it would hit a block. Not yet: powered shafts passing
+  rotation through the pinion, the carriage's cog drawn turning.
+- Not yet: cart assemblers, clockwork bearings, chassis, seats, deployers and storage
+  interfaces as actors, opening a carried chest.
 
 ## Not done yet (next)
 
@@ -240,4 +269,4 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
   belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.
-- Contraptions: gantries, cart assemblers, actors (see Contraptions).
+- Contraptions: cart assemblers, clockwork bearings, chassis, seats (see Contraptions).

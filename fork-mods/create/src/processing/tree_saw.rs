@@ -75,7 +75,7 @@ fn chorus(id: &str) -> bool {
 }
 
 /// `SawBlockEntity.isSawable`.
-fn sawable(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> bool {
+pub fn sawable(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> bool {
     if in_block_tag(host, id, "minecraft:saplings") {
         return false;
     }

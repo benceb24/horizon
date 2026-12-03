@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 38] = [
+const PARTS: [(&str, &str, Dir); 41] = [
     ("saw_h_active", "create:block/mechanical_saw/blade_horizontal_active", Dir::South),
     ("saw_h_reversed", "create:block/mechanical_saw/blade_horizontal_reversed", Dir::South),
     ("saw_h_inactive", "create:block/mechanical_saw/blade_horizontal_inactive", Dir::South),
@@ -122,6 +122,9 @@ const PARTS: [(&str, &str, Dir); 38] = [
     ),
     ("belt_pulley", "create:block/belt_pulley", Dir::Up),
     ("bearing_top", "create:block/bearing/top", Dir::Up),
+    ("drill_head", "create:block/mechanical_drill/head", Dir::Up),
+    ("harvester_blade", "create:block/mechanical_harvester/blade", Dir::North),
+    ("harvester_block", "create:block/mechanical_harvester/block", Dir::North),
     (
         "belt_diagonal_start",
         "create:block/belt/diagonal_start",
@@ -664,6 +667,17 @@ pub fn draw(
                 }
             }
         }
+        Look::Drill => {
+            // `DrillRenderer`: the head turns about the facing with the network.
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            if let Some(model) = models.get("drill_head", facing) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
         Look::Bearing => {
             // `BearingRenderer`: the shaft behind turns with the network, the top by the
             // bearing's angle about its facing.
@@ -694,6 +708,11 @@ pub fn draw(
                 draw.spin(a, pivot, degrees_per_tick(rpm), angle);
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
                 draw.still();
+                if running {
+                    let n = facing.normal();
+                    let front = [n[0] as f32 + 0.5, n[1] as f32 + 0.5, n[2] as f32 + 0.5];
+                    draw_actors(host, models, pos, nbt, draw, Some((a, rpm * 0.3, front)));
+                }
             }
         }
         Look::Piston => {
@@ -736,6 +755,7 @@ pub fn draw(
                     draw.block(state.block(), &[("facing", facing.name())]);
                     draw.pop();
                 }
+                draw_actors(host, models, pos, nbt, draw, None);
                 return;
             }
         }
@@ -772,6 +792,7 @@ pub fn draw(
                     draw.block(m.block(), &[]);
                     draw.pop();
                 }
+                draw_actors(host, models, pos, nbt, draw, None);
                 return;
             }
         }
@@ -1174,5 +1195,84 @@ fn draw_saw(
         draw.spin(axis.unit(), [0.5, 0.5, 0.5], degrees_per_tick(speed), phase);
         draw.block(shaft.block(), &[("axis", axis.name())]);
         draw.still();
+    }
+}
+
+/// The actors a running controller's structure carries, drawn where the structure is now
+/// (`DrillRenderer.renderInContraption`, `HarvesterRenderer.renderInContraption`): drill heads
+/// spin at the contraption's animation speed (700 while stalled), harvester blades turn while
+/// it moves. `back` turns the drawing back about a bearing's axis by what the structure turns
+/// in the rest of the tick, as the engine draws it between the last two poses.
+pub fn draw_actors(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    pos: [i32; 3],
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+    back: Option<([f32; 3], f32, [f32; 3])>,
+) {
+    use crate::contraptions::actors::{Kind, shown};
+    let Some(id) = crate::contraptions::structure_id(nbt) else {
+        return;
+    };
+    let Some(info) = host.client_structures().into_iter().find(|s| s.id == id) else {
+        return;
+    };
+    let shown = shown(&info.data);
+    if shown.actors.is_empty() {
+        return;
+    }
+    let q = info.pose.rotation;
+    let half = q[3].clamp(-1.0, 1.0).acos();
+    let s = half.sin();
+    let (axis, degrees) = if s.abs() < 1e-6 {
+        ([0.0, 1.0, 0.0], 0.0)
+    } else {
+        (
+            [(q[0] / s) as f32, (q[1] / s) as f32, (q[2] / s) as f32],
+            (2.0 * half).to_degrees() as f32,
+        )
+    };
+    let centre = [0.5, 0.5, 0.5];
+    for (local, kind, facing) in shown.actors {
+        let w = info.to_world(local.map(|v| v as f64 + 0.5));
+        draw.push();
+        if let Some((a, d, pivot)) = back {
+            draw.rotate_about(a, -d * (1.0 - draw.partial()), pivot);
+        }
+        draw.translate([
+            (w[0] - pos[0] as f64 - 0.5) as f32,
+            (w[1] - pos[1] as f64 - 0.5) as f32,
+            (w[2] - pos[2] as f64 - 0.5) as f32,
+        ]);
+        draw.rotate_about(axis, degrees, centre);
+        match kind {
+            Kind::Drill => {
+                if let Some(model) = models.get("drill_head", facing) {
+                    let speed = if shown.stalled { 700.0 } else { shown.anim };
+                    draw.spin(facing.normal().map(|v| v as f32), centre, speed / 20.0, 0.0);
+                    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                    draw.still();
+                }
+            }
+            Kind::Harvester => {
+                if let Some(model) = models.get("harvester_blade", facing) {
+                    let speed = if shown.stalled { 0.0 } else { shown.anim };
+                    let f = facing.normal();
+                    // `up × facing`: WEST for a harvester facing north.
+                    let a = [-(f[2] as f32), 0.0, f[0] as f32];
+                    let pivot = [
+                        0.5 - f[0] as f32 * 0.0625,
+                        0.375,
+                        0.5 - f[2] as f32 * 0.0625,
+                    ];
+                    draw.spin(a, pivot, speed / 20.0, 0.0);
+                    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                    draw.still();
+                }
+            }
+            _ => {}
+        }
+        draw.pop();
     }
 }
