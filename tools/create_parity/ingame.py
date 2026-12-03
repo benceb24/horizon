@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / '.local' / 'create-ingame'
+WORK = Path(os.environ.get('CREATE_INGAME_WORK', ROOT / '.local' / 'create-ingame'))
 TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')) / 'fast'
 DISPLAY = os.environ.get('CREATE_INGAME_DISPLAY', ':96')
 SOCKET = Path(os.environ.get('CREATE_INGAME_SOCKET', f'/tmp/create-ingame-{os.getuid()}.sock'))
@@ -673,6 +673,276 @@ def check_deployer_down():
     return [('the deployer places the cobblestone under it', 'cobblestone' in placed, placed)]
 
 
+def bearing_state(x, y, z):
+    data = nbt(x, y, z)
+    running = 'Running: 1b' in data
+    angle = data.split('Angle: ')[1].split('f')[0] if 'Angle: ' in data else '?'
+    return running, angle, data
+
+
+def clean_shot(path):
+    """A screenshot without the HUD and chat (F1)."""
+    ctl('key', 'f1', 'tap')
+    time.sleep(0.5)
+    ctl('screenshot', str(path))
+    ctl('key', 'f1', 'tap')
+
+
+def click_bearing(x, z):
+    """An empty-hand click on the bearing's north face, off its value box (the face's corner)."""
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    ctl('look-at', x + 4.12, Y + 1.12, z + 4.0)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+
+
+def check_bearing():
+    """A mechanical bearing the player places on a running motor, with a block on it: Create starts it
+    with an empty-hand click (speed alone doesn't change), stops it the same way with the block put
+    back square, restarts, follows a speed change, stops when its source goes, and comes back
+    assembled after a world reload."""
+    x, z = 320, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=up]')
+    # Up on a block beside it, as a player builds.
+    cmd(f'setblock {x + 4} {Y} {z + 2} minecraft:stone')
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    time.sleep(1)
+    motor = block(x + 4, Y, z + 4)
+    hold('create:mechanical_bearing', 4)
+    ctl('look-at-block', x + 4, Y, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    bearing = block(x + 4, Y + 1, z + 4)
+    hold('minecraft:stone', 4)
+    ctl('look-at-block', x + 4, Y + 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    out = [('a bearing the player places on a motor faces up and a block goes on top',
+            'facing=up' in bearing and block(x + 4, Y + 2, z + 4) == 'minecraft:stone',
+            f'{motor} {bearing} {block(x + 4, Y + 2, z + 4)}')]
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('placing a block on a turning bearing does not start it (Create too)', not running, running))
+    # An empty-hand click starts it.
+    to_hand_empty()
+    click_bearing(x, z)
+    wait_ticks(10)
+    running, a1, data = bearing_state(x + 4, Y + 1, z + 4)
+    wait_ticks(10)
+    _, a2, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('an empty-hand click assembles it and it turns', running and a1 != a2
+                and 'air' in block(x + 4, Y + 2, z + 4), f'{a1} -> {a2}'))
+    shot = WORK / 'bearing_running.png'
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    clean_shot(shot)
+    # The same click stops it: the stone back above it, square.
+    click_bearing(x, z)
+    wait_ticks(6)
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('a second click stops it and puts the block back', not running
+                and block(x + 4, Y + 2, z + 4) == 'minecraft:stone', block(x + 4, Y + 2, z + 4)))
+    shot2 = WORK / 'bearing_stopped.png'
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    clean_shot(shot2)
+    # Restart, then a faster motor (the value board's packet path: hold use on its box).
+    click_bearing(x, z)
+    wait_ticks(6)
+    _, b1, _ = bearing_state(x + 4, Y + 1, z + 4)
+    wait_ticks(10)
+    _, b2, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('a third click restarts it', bearing_state(x + 4, Y + 1, z + 4)[0] and b1 != b2, f'{b1} -> {b2}'))
+    # The world saved and opened again while it runs.
+    cmd('save-all flush')
+    wait_ticks(10)
+    ctl('quit', check=False)
+    time.sleep(5)
+    relaunch()
+    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    time.sleep(2)
+    wait_ticks(20)
+    running, c1, data = bearing_state(x + 4, Y + 1, z + 4)
+    wait_ticks(10)
+    _, c2, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('after a reload it still runs and turns', running and c1 != c2, f'{c1} -> {c2}'))
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    shot3 = WORK / 'bearing_reloaded.png'
+    clean_shot(shot3)
+    # Its source broken: speed 0, the block put back square.
+    cmd(f'setblock {x + 4} {Y} {z + 4} minecraft:air')
+    wait_ticks(10)
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    out.append(('without its motor it stops and puts the block back', not running
+                and block(x + 4, Y + 2, z + 4) == 'minecraft:stone', block(x + 4, Y + 2, z + 4)))
+    time.sleep(1)
+    shot4 = WORK / 'bearing_unpowered.png'
+    clean_shot(shot4)
+    # Running again (a new motor), then the player breaks the bearing: the stone is put back,
+    # not left hanging where the bearing stopped.
+    # (A new source is a speed change: it assembles by itself.)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=up]')
+    wait_ticks(10)
+    running, _, _ = bearing_state(x + 4, Y + 1, z + 4)
+    to_hand_empty()
+    ctl('look-at', x + 4.88, Y + 1.15, z + 4.0)
+    ctl('mouse', 'left', 'down')
+    time.sleep(1.5)
+    ctl('mouse', 'left', 'up')
+    wait_ticks(10)
+    out.append(('breaking it while it runs puts the stone back', running and 'air' in block(x + 4, Y + 1, z + 4)
+                and block(x + 4, Y + 2, z + 4) == 'minecraft:stone', f'{running} {block(x + 4, Y + 2, z + 4)}'))
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    shot5 = WORK / 'bearing_broken.png'
+    clean_shot(shot5)
+    out.append(('screenshots (look at them)', shot.exists(), f'{shot} {shot2} {shot3} {shot4} {shot5}'))
+    return out
+
+
+def check_bearing_crank():
+    """A sideways bearing turned by a hand crank the player holds: it assembles when the crank turns
+    and puts its block back square when the crank stops; turning the crank again restarts it."""
+    x, z = 340, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:mechanical_bearing[facing=east]')
+    cmd(f'setblock {x + 5} {Y} {z + 4} minecraft:oak_planks')
+    ctl('tp', x + 2.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:hand_crank', 2)
+    ctl('look-at-block', x + 4, Y, z + 4, 'west')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    crank_state = block(x + 3, Y, z + 4)
+    out = [('a crank placed on the bearing\'s back', 'hand_crank' in crank_state, crank_state)]
+    for round_ in (1, 2):
+        to_hand_empty()
+        ctl('look-at-block', x + 3, Y, z + 4)
+        ctl('mouse', 'right', 'down')
+        time.sleep(1.2)
+        running, angle, _ = bearing_state(x + 4, Y, z + 4)
+        shot = WORK / f'bearing_crank_{round_}.png'
+        clean_shot(shot)
+        ctl('mouse', 'right', 'up')
+        out.append((f'turning the crank runs it (round {round_})', running and angle not in ('0.0', '?'), angle))
+        wait_ticks(40)
+        running, angle, _ = bearing_state(x + 4, Y, z + 4)
+        planks = block(x + 5, Y, z + 4)
+        out.append((f'the crank let go, it stops with the planks square (round {round_})',
+                    not running and 'oak_planks' in planks, f'{planks} angle {angle}'))
+    return out
+
+
+def check_speed_controller():
+    """A rotation speed controller the player places under a large cogwheel (placed with the helper)
+    turns that cogwheel at its set speed, and the value board changes it."""
+    x, z = 360, 0
+    arena(x, z)
+    cmd(f'setblock {x + 2} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:16}}')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:shaft', 8)
+    ctl('look-at-block', x + 3, Y - 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    hold('create:rotation_speed_controller', 2)
+    ctl('look-at-block', x + 4, Y - 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    controller = block(x + 4, Y, z + 4)
+    hold('create:large_cogwheel', 2)
+    ctl('look-at-block', x + 4, Y, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    cog = block(x + 4, Y + 1, z + 4)
+    out = [('a controller on the shaft line and a large cogwheel used on it goes on top, across',
+            'axis=x' in controller and 'large_cogwheel[axis=z]' in cog, f'{controller} {cog}')]
+    speed = nbt(x + 4, Y + 1, z + 4, 'Speed')
+    out.append(('the cogwheel turns at the set speed (16)', '16.0f' in speed, speed))
+    # A shaft out of the cogwheel's side reads the same speed.
+    # Hold use on the controller's value box (south side) and pick 64 on the board.
+    to_hand_empty()
+    ctl('tp', x + 4.5, Y, z + 2.5)
+    time.sleep(0.5)
+    ctl('look-at', x + 4.5, Y + 11 / 16, z + 4 + 0.5 / 16 - 0.001)
+    time.sleep(0.5)
+    shot = WORK / 'speed_controller_hover.png'
+    ctl('screenshot', str(shot))
+    ctl('mouse', 'right', 'down')
+    ctl('wait-for', 'screen', 'create', check=False)
+    time.sleep(1)
+    shot2 = WORK / 'speed_controller_board.png'
+    ctl('screenshot', str(shot2))
+    # The board opens with 16 under the mouse (the window's centre); 64 lies 54 GUI pixels right
+    # (one pixel a value, a milestone gap every 32). Letting go there confirms it.
+    ctl('click-at', 213.3 + 54, 120, 'right', check=False)
+    ctl('mouse', 'right', 'up', check=False)
+    wait_ticks(10)
+    value = nbt(x + 4, Y, z + 4, 'ScrollValue')
+    speed2 = nbt(x + 4, Y + 1, z + 4, 'Speed')
+    out.append(('the board sets its speed and the cogwheel follows', value.strip() != '' and 'ScrollValue' not in value
+                and value.split(':')[-1].strip() in speed2, f'{value} {speed2}'))
+    out.append(('hover and board screenshots (look at them)', shot.exists(), f'{shot} {shot2}'))
+    return out
+
+
+def check_placement_helpers():
+    """Create's placement helpers: a shaft used on a shaft extends the line, a cogwheel on a
+    cogwheel goes beside it, a large cogwheel on a cogwheel diagonally."""
+    x, z = 380, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:shaft[axis=x]')
+    cmd(f'setblock {x + 5} {Y} {z + 4} create:shaft[axis=x]')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:shaft', 8)
+    # Aim at the east half of the east shaft's top.
+    ctl('look-at', x + 5.8, Y + 11 / 16, z + 4.5)
+    time.sleep(0.5)
+    shot = WORK / 'helper_shaft.png'
+    ctl('screenshot', str(shot))
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out = [('a shaft used on a shaft goes at the line\'s end', 'shaft[axis=x]' in block(x + 6, Y, z + 4)
+            and 'air' in block(x + 5, Y + 1, z + 4), f'{block(x + 6, Y, z + 4)} above: {block(x + 5, Y + 1, z + 4)}')]
+    cmd(f'setblock {x + 4} {Y} {z + 8} create:cogwheel[axis=y]')
+    ctl('tp', x + 4.5, Y, z + 6.0)
+    time.sleep(0.5)
+    hold('create:cogwheel', 8)
+    # The cogwheel's top near its west edge, off the shaft.
+    ctl('look-at', x + 4.2, Y + 0.6, z + 8.5)
+    time.sleep(0.5)
+    shot2 = WORK / 'helper_cog.png'
+    ctl('screenshot', str(shot2))
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out.append(('a cogwheel on a cogwheel goes beside it on its axis', 'cogwheel[axis=y]' in block(x + 3, Y, z + 8),
+                block(x + 3, Y, z + 8)))
+    hold('create:large_cogwheel', 8)
+    ctl('look-at', x + 4.25, Y + 0.6, z + 8.75)
+    time.sleep(0.5)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    placed = [p for p in ((x + 5, z + 9), (x + 5, z + 7), (x + 3, z + 9), (x + 3, z + 7))
+              if 'large_cogwheel' in block(p[0], Y, p[1])]
+    out.append(('a large cogwheel on a cogwheel goes diagonally beside it', len(placed) == 1, placed))
+    out.append(('preview screenshots (look at them)', shot.exists(), f'{shot} {shot2}'))
+    return out
+
+
+def relaunch():
+    """Open the same world again in a new game (after `quit`)."""
+    game = WORK / 'game'
+    env = dict(os.environ, DISPLAY=DISPLAY, HORIZON_NO_AUDIO='1', HORIZON_LAUNCHER_NO_SELF_UPDATE='1')
+    for key in ('HORIZON_HOME', 'HORIZON_LAUNCHER_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
+        env[key] = str(WORK / 'home' / key)
+    subprocess.run([str(TARGET / 'horizon-ctl'), '--socket', str(SOCKET), 'launch', '--world', 'ingame',
+                    '--offscreen', '--wait', '--game', str(TARGET / 'horizon-client'), '--resources', str(RESOURCES[0]),
+                    '--game-dir', str(game)], env=env, cwd=game, check=True, stdout=subprocess.DEVNULL, timeout=600)
+
+
 # --- the survival walk: raw materials to precision mechanisms by crafting tables and machines -----------
 
 DATA = ROOT / 'fork-mods' / 'create' / 'data'
@@ -1162,7 +1432,9 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'turntable': check_turntable, 'gauge': check_gauge, 'burner_flint': check_burner_flint,
           'sandpaper_copper': check_sandpaper_copper, 'lava_honey': check_lava_honey, 'viewer': check_viewer,
           'carts': check_carts, 'deployer_down': check_deployer_down, 'survival': check_survival,
-          'items': check_items, 'striated': check_striated}
+          'items': check_items, 'striated': check_striated, 'bearing': check_bearing,
+          'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
+          'placement_helpers': check_placement_helpers}
 
 
 def main():
