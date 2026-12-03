@@ -2,6 +2,12 @@
 pub fn read(host: &dyn mod_api::Host) {
     use mod_api::{DatapackReadError as E, DatapackValue, DimensionKey, LevelRef, WorldEpoch};
     let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+    // The tags service is reached through the lent host, not a frame resource of its own.
+    assert_eq!(
+        host.tags()
+            .key(&mod_api::Identifier::parse("wasm_fixture:hot").unwrap()),
+        None
+    );
     assert_eq!(
         level.datapack_entries(host, "wasm_fixture:spell"),
         Some(vec!["addon:ice".into(), "wasm_fixture:fire".into()])

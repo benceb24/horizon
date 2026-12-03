@@ -149,6 +149,15 @@ fn frame(surface: &mut super::Surface<'_>) -> Result<String, String> {
                     choices.push(format!("self.{source}{filter}.map(|(p,_)| unsafe {{ (&{s}*p).{}() as &{m}dyn {path} }})", method.name));
                 }
             }
+            // A resource some calls lend on its own and every other call reaches through its
+            // host (`HOST_FALLBACK`): the lent one first, else the host's.
+            if !mutable
+                && let Some((_, accessor)) = super::HOST_FALLBACK.iter().find(|(o, _)| o == owner)
+            {
+                choices.push(format!(
+                    "unsafe {{ self.host() }}.ok().map(|h| h.{accessor}() as &dyn {path})"
+                ));
+            }
             let expr = choices.join(".or_else(|| ");
             let expr = format!("{expr}{}", ")".repeat(choices.len().saturating_sub(1)));
             writeln!(methods, "pub unsafe fn {name}{suffix}(&self) -> Result<&'static {m}dyn {path}, ServeError> {{ {expr}.ok_or(ServeError::Missing(\"{name}\")) }}", suffix=if mutable {"_mut"} else {""}, m=if mutable {"mut "} else {""}).unwrap();
