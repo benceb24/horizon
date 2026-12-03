@@ -266,7 +266,8 @@ PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "a
                       "bottom": "true", "top": "true"}
 
 # Defaults Create gives particular blocks.
-DEFAULT_OVERRIDES = {"basin": {"facing": "down"}}
+DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "shape": "normal"},
+                     "smart_chute": {"facing": "down"}}
 
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {

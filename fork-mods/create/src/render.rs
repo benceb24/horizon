@@ -616,6 +616,27 @@ pub fn draw_burner(
     }
 }
 
+/// The stack falling through a chute (`ChuteRenderer.renderItem`): at its position, half size,
+/// turning half a turn about x and y as it falls. Drawn every frame: it moves.
+pub fn draw_chute(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let stacks = crate::processing::items::read_display(host, nbt);
+    let Some(Some(stack)) = stacks.first() else {
+        return;
+    };
+    let position = get_f32(nbt, crate::logistics::chute::POSITION);
+    draw.push();
+    draw.translate([0.5, position, 0.5]);
+    draw.scale([0.5, 0.5, 0.5]);
+    draw.rotate_about([1.0, 0.0, 0.0], position * 180.0, [0.0, 0.0, 0.0]);
+    draw.rotate_about([0.0, 1.0, 0.0], position * 180.0, [0.0, 0.0, 0.0]);
+    draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, 0);
+    draw.pop();
+}
+
 /// The basin's items lying inside it (`BasinRenderer`).
 pub fn draw_basin(
     host: &dyn mod_api::ClientHost,

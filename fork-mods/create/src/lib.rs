@@ -66,6 +66,62 @@ struct DepotBlock {
     slots: usize,
 }
 
+/// The chute's block entity: the falling stack, what clients receive and the item drawn.
+struct ChuteEntity {
+    kinetics: Arc<Kinetics>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for ChuteEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ChuteEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let before = (event.entity.items.clone(), event.entity.nbt.clone());
+        let entity = &mut *event.entity;
+        let changed =
+            logistics::chute::tick(host, level, event.pos, &mut entity.items, &mut entity.nbt);
+        let had = before.0.first().cloned().flatten().is_some();
+        let has = entity.items.first().cloned().flatten().is_some();
+        if had != has {
+            let display = processing::items::display(&*host, &entity.items);
+            entity
+                .nbt
+                .insert(processing::items::DISPLAY.into(), display);
+        }
+        if changed {
+            self.kinetics.sync(level.dimension_id(), event.pos);
+        }
+        if !changed || (before.0 == event.entity.items && before.1 == event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [processing::items::DISPLAY, logistics::chute::POSITION] {
+            if let Some(v) = event.entity.nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
+        Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::draw_chute(host, &event.entity.nbt, &mut *event.draw);
+    }
+}
+
 /// The basin's and the blaze burner's block entity.
 struct BasinEntity {
     kinetics: Arc<Kinetics>,
@@ -609,6 +665,22 @@ impl Hooks for Mod {
         );
         let wrench = registrar.item_key("create:wrench");
         registrar.item_part(wrench, wrench::WrenchItem);
+        let chutes = registrar
+            .block_entity_type("chute")
+            .blocks(&["chute"])
+            .build();
+        let attached = registrar.block_entity_part(
+            &chutes,
+            ChuteEntity {
+                kinetics: Arc::clone(&self.kinetics),
+            },
+        );
+        debug_assert!(
+            attached.is_ok(),
+            "the chute part attaches once: {attached:?}"
+        );
+        let chute = registrar.block_key("create:chute");
+        registrar.block_container(&chute, logistics::chute::container());
         let millstone = registrar.block_key("create:millstone");
         registrar.block_container(&millstone, processing::millstone::container());
 
@@ -617,6 +689,7 @@ impl Hooks for Mod {
         paths.push("basin");
         paths.push("blaze_burner");
         paths.push("water_wheel_structure");
+        paths.push("chute");
         for (path, _) in placement::DECLARED {
             if !paths.contains(path) {
                 paths.push(path);
