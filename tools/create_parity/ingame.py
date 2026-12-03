@@ -1156,13 +1156,323 @@ def check_striated():
     return [('striated stones generate in new chunks', len(found) >= 1, json.dumps(found)[:300])]
 
 
+def flip_lever(x, y, z):
+    """Right-click a lever as a player does (its outline is small: aim at its middle)."""
+    ctl('look-at', x + 0.5, y + 0.5, z + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+
+
+def shoot(name, at, look):
+    ctl('tp', *at)
+    ctl('look-at', *look)
+    time.sleep(0.5)
+    shot = WORK / f'{name}.png'
+    ctl('screenshot', str(shot))
+    return str(shot)
+
+
+def bearing_scene(x, z, rpm, extra=()):
+    """Motor, clutch (held by a lever), bearing facing up and a slime block carrying a chest, a
+    shaft, a cogwheel and a drill: blocks drawn by block-entity renderers."""
+    c = (x + 4, z + 4)
+    cmd(f'setblock {c[0]} {Y} {c[1]} create:creative_motor[facing=up]{{ScrollValue:{rpm}}}')
+    cmd(f'setblock {c[0]} {Y + 1} {c[1]} create:clutch[axis=y,powered=true]')
+    cmd(f'setblock {c[0] + 1} {Y + 1} {c[1]} minecraft:lever[face=wall,facing=east,powered=true]')
+    cmd(f'setblock {c[0]} {Y + 2} {c[1]} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {c[0]} {Y + 3} {c[1]} minecraft:slime_block')
+    cmd(f'setblock {c[0]} {Y + 4} {c[1]} minecraft:chest[facing=south]'
+        '{Items:[{Slot:0b,id:"minecraft:diamond",count:5}]}')
+    cmd(f'setblock {c[0] + 1} {Y + 3} {c[1]} create:shaft[axis=x]')
+    cmd(f'setblock {c[0]} {Y + 3} {c[1] + 1} create:cogwheel[axis=z]')
+    cmd(f'setblock {c[0] - 1} {Y + 3} {c[1]} create:mechanical_drill[facing=west]')
+    for line in extra:
+        cmd(line)
+    return c
+
+
+def check_contraption_parts():
+    """Blocks drawn by block-entity renderers ride a turning bearing: a chest, a shaft, a
+    cogwheel and a drill's head (they used to be invisible on every moving structure)."""
+    x, z = 320, 0
+    arena(x, z)
+    c = bearing_scene(x, z, 8)
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(1)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(30)
+    running = nbt(c[0], Y + 2, c[1], 'Running')
+    taken = block(c[0], Y + 4, c[1])
+    # From the floor, 5 blocks off, looking up at the carried blocks.
+    shots = [shoot(f'parts_{i}', (c[0] + 0.5, Y, c[1] - 4.5), (c[0] + 0.5, Y + 3.5, c[1] + 0.5))
+             for i in range(2)]
+    wait_ticks(40)
+    shots.append(shoot('parts_side', (c[0] + 4.5, Y, c[1] + 3.5), (c[0] + 0.5, Y + 3.5, c[1] + 0.5)))
+    return [('the bearing turns after the lever is flipped', '1b' in running, running),
+            ('the chest went onto the structure', 'air' in taken, taken),
+            ('screenshots of the chest, shaft, cog and drill head turning (look at them)',
+             all(Path(p).exists() for p in shots), ' '.join(shots))]
+
+
+def check_contraption_chest():
+    """A player opens a chest a turning bearing carries, shift-clicks its diamonds out, and the
+    chest put back down when the bearing stops is empty."""
+    x, z = 340, 0
+    arena(x, z)
+    c = bearing_scene(x, z, 1)
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(1)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(20)
+    cmd('clear @s')
+    ctl('select', 2)
+    # From the floor south of it, looking up at the chest (nothing in the level is in the way).
+    ctl('tp', c[0] + 0.5, Y, c[1] + 3.0)
+    time.sleep(1)
+    ctl('look-at', c[0] + 0.5, Y + 4.5, c[1] + 0.5)
+    time.sleep(0.5)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    screen = json.dumps(ctl('ui', check=False))
+    shot = WORK / 'chest_menu.png'
+    ctl('screenshot', str(shot))
+    ctl('click-slot', 300, 'shift')  # the container's first slot (client slot ids)
+    wait_ticks(10)
+    got = count_of('minecraft:diamond')
+    ctl('close', check=False)
+    wait_ticks(5)
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(0.5)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(40)
+    left = nbt(c[0], Y + 4, c[1], 'Items')
+    return [('the carried chest opens on use', 'diamond' in screen or got == 5, screen[:200]),
+            ('a shift-click takes its 5 diamonds', got == 5, f'{got} diamonds; {shot}'),
+            ('the chest put back down is empty', 'diamond' not in left and 'chest' in block(c[0], Y + 4, c[1]), left)]
+
+
+def check_gantry_parts():
+    """A gantry carriage a player sets off with a lever carries a chest, a shaft and a drill
+    along its shaft; the carriage's own shaft and cogs are drawn while it moves."""
+    x, z = 360, 0
+    arena(x, z)
+    r = z + 4
+    cmd(f'setblock {x + 1} {Y} {r} create:creative_motor[facing=east]{{ScrollValue:16}}')
+    cmd(f'setblock {x + 2} {Y} {r} create:clutch[axis=x,powered=true]')
+    cmd(f'setblock {x + 2} {Y} {r - 1} minecraft:lever[face=wall,facing=north,powered=true]')
+    cmd(f'fill {x + 3} {Y} {r} {x + 12} {Y} {r} create:gantry_shaft[facing=east,part=middle,powered=false]')
+    cmd(f'setblock {x + 3} {Y} {r} create:gantry_shaft[facing=east,part=start,powered=false]')
+    cmd(f'setblock {x + 12} {Y} {r} create:gantry_shaft[facing=east,part=end,powered=false]')
+    cmd(f'setblock {x + 5} {Y + 1} {r} create:gantry_carriage[facing=up,axis_along_first=false]')
+    cmd(f'setblock {x + 5} {Y + 2} {r} minecraft:slime_block')
+    cmd(f'setblock {x + 5} {Y + 3} {r} minecraft:chest')
+    cmd(f'setblock {x + 5} {Y + 2} {r + 1} create:shaft[axis=z]')
+    cmd(f'setblock {x + 5} {Y + 2} {r - 1} create:mechanical_drill[facing=north]')
+    ctl('tp', x + 2.5, Y, r - 2.5)
+    time.sleep(1)
+    flip_lever(x + 2, Y, r - 1)
+    wait_ticks(20)
+    taken = block(x + 5, Y + 1, r)
+    shots = [shoot(f'gantry_{i}', (x + 5.5, Y, r - 3), (x + 5, Y + 1.5, r + 0.5)) for i in range(2)]
+    wait_ticks(120)
+    landed = [block(x + i, Y + 1, r) for i in range(3, 13)]
+    return [('the carriage left its place', 'air' in taken, taken),
+            ('it was put down further along the shaft', any('gantry_carriage' in b for b in landed), ' '.join(landed)),
+            ('screenshots of the moving carriage, chest, shaft and drill (look at them)',
+             all(Path(p).exists() for p in shots), ' '.join(shots))]
+
+
+def check_radial_chassis():
+    """A radial chassis a player makes sticky with a slime ball carries the blocks round it on a
+    bearing."""
+    x, z = 380, 0
+    arena(x, z)
+    c = (x + 4, z + 4)
+    cmd(f'setblock {c[0]} {Y} {c[1]} create:creative_motor[facing=up]{{ScrollValue:8}}')
+    cmd(f'setblock {c[0]} {Y + 1} {c[1]} create:clutch[axis=y,powered=true]')
+    cmd(f'setblock {c[0] + 1} {Y + 1} {c[1]} minecraft:lever[face=wall,facing=east,powered=true]')
+    cmd(f'setblock {c[0]} {Y + 2} {c[1]} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {c[0]} {Y + 3} {c[1]} create:radial_chassis[axis=y]')
+    cmd(f'setblock {c[0] - 1} {Y + 3} {c[1]} minecraft:oak_planks')
+    cmd(f'setblock {c[0] - 2} {Y + 3} {c[1]} minecraft:oak_planks')
+    cmd(f'setblock {c[0] - 1} {Y + 3} {c[1] - 1} minecraft:oak_planks')
+    cmd(f'setblock {c[0] + 1} {Y + 3} {c[1]} minecraft:stone')
+    ctl('tp', c[0] + 0.5, Y, c[1] + 2.5)
+    time.sleep(1)
+    hold('minecraft:slime_ball', 4)
+    # A first slime ball on the free south face makes that side sticky.
+    ctl('interact', c[0], Y + 3, c[1], 'south')
+    wait_ticks(4)
+    # A second click on a sticky side makes every side sticky (`ChassisBlock.useItemOn`).
+    ctl('interact', c[0], Y + 3, c[1], 'south')
+    wait_ticks(4)
+    sticky = block(c[0], Y + 3, c[1])
+    ctl('tp', c[0] + 2.5, Y, c[1] + 0.5)
+    time.sleep(0.5)
+    flip_lever(c[0] + 1, Y + 1, c[1])
+    wait_ticks(20)
+    after = [block(c[0] - 1, Y + 3, c[1]), block(c[0] - 2, Y + 3, c[1]), block(c[0] + 1, Y + 3, c[1])]
+    shot = shoot('radial', (c[0] + 0.5, Y + 6, c[1] + 4.5), (c[0] + 0.5, Y + 3, c[1] + 0.5))
+    return [('two slime balls make every side sticky', 'sticky_west=true' in sticky and 'sticky_east=true' in sticky, sticky),
+            ('the blocks within the radius went with it', all('air' in a for a in after), after),
+            ('screenshot (look at it)', Path(shot).exists(), shot)]
+
+
+def check_cart_activator():
+    """A cart contraption passing a powered activator rail is put off its cart there, as the rail
+    ejects a cart's passengers; the cart rolls on empty."""
+    x, z = 400, 0
+    arena(x, z)
+    r = z + 4
+
+    def click_rail(bx):
+        ctl('look-at', bx + 0.5, Y + 0.06, r + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 3} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 9} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 9} {Y} {r} minecraft:activator_rail[shape=east_west,powered=true]')
+    ctl('tp', x + 3.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 3)
+    hold('minecraft:redstone_block', 4)
+    ctl('tp', x + 3.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('place', x + 3, Y, r - 1)
+    hold('minecraft:oak_planks', 4)
+    ctl('place', x + 3, Y + 1, r)
+    wait_ticks(4)
+    ctl('tp', x + 2.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('minecraft:minecart', 1)
+    click_rail(x + 2)
+    wait_ticks(100)
+    around = {i: block(x + i, Y + 1, r) for i in range(7, 12)}
+    put = [i for i, b in around.items() if 'oak_planks' in b]
+    carts = cmd(f'execute if entity @e[type=minecart,x={x + 10},y={Y},z={r},dx=5,dy=2,dz=1]')
+    return [('the contraption was put down at the activator rail', bool(put), around),
+            ('the cart rolled on past it', 'passed' in carts.lower() or 'test passed' in carts.lower(), carts)]
+
+
+def check_furnace_cart():
+    """A furnace cart picks up a chest of coal on an assembler and burns a coal from it to run on."""
+    x, z = 420, 0
+    arena(x, z)
+    r = z + 4
+
+    def click_rail(bx):
+        ctl('look-at', bx + 0.5, Y + 0.06, r + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 3} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    ctl('tp', x + 3.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 3)
+    hold('minecraft:redstone_block', 4)
+    ctl('tp', x + 3.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('place', x + 3, Y, r - 1)
+    hold('minecraft:chest', 1)
+    ctl('place', x + 3, Y + 1, r)
+    wait_ticks(4)
+    cmd(f'item replace block {x + 3} {Y + 1} {r} container.0 with minecraft:coal 2')
+    ctl('tp', x + 2.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('minecraft:furnace_minecart', 1)
+    click_rail(x + 2)
+    wait_ticks(30)
+    fuel = cmd('data get entity @e[type=furnace_minecart,limit=1,sort=nearest] Fuel')
+    taken = block(x + 3, Y + 1, r)
+    digits = [int(w) for w in fuel.replace('s', ' ').split() if w.isdigit()]
+    return [('the furnace cart took the chest', 'air' in taken, taken),
+            ('it burns a coal from the chest', bool(digits) and digits[-1] > 3000, fuel)]
+
+
+def check_cart_pickup():
+    """A wrench used on a cart carrying a contraption picks both up into a minecart contraption
+    item; the item used on a rail puts the cart and its contraption back."""
+    x, z = 440, 0
+    arena(x, z)
+    r = z + 4
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 4} {Y} {r} create:cart_assembler[shape=east_west,rail_type=regular]')
+    cmd(f'setblock {x + 4} {Y} {r - 1} minecraft:redstone_block')
+    cmd(f'setblock {x + 4} {Y + 1} {r} minecraft:chest')
+    cmd(f'item replace block {x + 4} {Y + 1} {r} container.0 with minecraft:diamond 3')
+    cmd(f'summon minecraft:minecart {x + 3.5} {Y} {r + 0.5} {{Motion:[0.3d,0.0d,0.0d]}}')
+    wait_ticks(80)
+    taken = block(x + 4, Y + 1, r)
+    # The cart stopped against the stone at the east end: find it there.
+    ctl('tp', x + 13.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:wrench', 1)
+    ctl('look-at', x + 14.5, Y + 0.35, r + 0.1)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    item = count_of('create:minecart_contraption')
+    carts = cmd(f'execute if entity @e[type=minecart,x={x},y={Y - 2},z={r - 3},dx=16,dy=6,dz=6]')
+    shot = WORK / 'cart_pickup.png'
+    ctl('screenshot', str(shot))
+    # Put back on a rail further along, facing east.
+    # It went into the first free slot: the hotbar's second (the wrench is in the first).
+    ctl('select', 2)
+    time.sleep(0.5)
+    ctl('tp', x + 8.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('look-at', x + 8.5, Y + 0.06, r + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    back = cmd(f'execute if entity @e[type=minecart,x={x + 7},y={Y - 1},z={r - 1},dx=3,dy=3,dz=3]')
+    shot2 = WORK / 'cart_placed.png'
+    ctl('screenshot', str(shot2))
+    # The chest it carries kept its diamonds: open it on the cart and shift-click them out.
+    cmd('clear @s minecraft:diamond')
+    ctl('select', 5)
+    ctl('look-at', x + 8.5, Y + 1.5, r + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    ctl('click-slot', 300, 'shift')
+    wait_ticks(10)
+    kept = count_of('minecraft:diamond')
+    ctl('close', check=False)
+    return [('the cart took the chest', 'air' in taken, taken),
+            ('a wrench click picks the cart contraption up as an item', item >= 1, f'{item} items'),
+            ('the cart is gone with it', 'Test failed' in carts or 'failed' in carts.lower(), carts),
+            ('the item used on a rail puts a cart back there', 'passed' in back.lower(), f'{back}; {shot}; {shot2}'),
+            ('the chest it carries kept its 3 diamonds', kept == 3, f'{kept} diamonds')]
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
           'turntable': check_turntable, 'gauge': check_gauge, 'burner_flint': check_burner_flint,
           'sandpaper_copper': check_sandpaper_copper, 'lava_honey': check_lava_honey, 'viewer': check_viewer,
           'carts': check_carts, 'deployer_down': check_deployer_down, 'survival': check_survival,
-          'items': check_items, 'striated': check_striated}
+          'items': check_items, 'striated': check_striated,
+          'contraption_parts': check_contraption_parts, 'contraption_chest': check_contraption_chest,
+          'gantry_parts': check_gantry_parts, 'radial_chassis': check_radial_chassis,
+          'cart_activator': check_cart_activator, 'furnace_cart': check_furnace_cart,
+          'cart_pickup': check_cart_pickup}
 
 
 def main():

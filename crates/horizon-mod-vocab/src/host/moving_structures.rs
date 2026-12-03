@@ -40,6 +40,30 @@ pub trait MovingStructuresServerHost {
         id: MovingStructureId,
     ) -> Result<DisassemblyReport, MovingStructureError>;
     /// Side: server.
+    /// Takes structure `id` away without putting its blocks back, and gives them (as
+    /// [`Self::structure_blocks`] lists them): Create's minecart contraption item keeps a
+    /// picked-up contraption this way (`MinecartContraptionItem.create`). Clients forget it; its
+    /// seat goes with it. Refused as `disassemble_structure`.
+    #[access(WorldOnly)]
+    fn remove_structure(
+        &mut self,
+        id: MovingStructureId,
+    ) -> Result<Vec<CarriedBlock>, MovingStructureError>;
+    /// Side: server.
+    /// Makes a moving structure in `level` from `blocks` (positions relative to
+    /// `assembly.anchor`) without taking anything out of the level: a contraption put back from
+    /// an item (`MinecartContraptionItem.addContraptionToMinecart`). `assembly`'s kind, data and
+    /// pivot are used, its `blocks` are not. It starts as `assemble_structure`'s do, with its
+    /// pivot at `anchor + pivot`, unturned, still. Refused as `assemble_structure` (no block is
+    /// `Empty`, a block past the reach is `TooFar`).
+    #[access(WorldOnly)]
+    fn restore_structure(
+        &mut self,
+        level: LevelRef,
+        assembly: &StructureAssembly,
+        blocks: &[CarriedBlock],
+    ) -> Result<MovingStructureId, MovingStructureError>;
+    /// Side: server.
     /// Moves structure `id` to `pose` now. Clients draw it moving there smoothly over the tick,
     /// and what stands on it is carried. A mod that drives a structure (a bearing's angle, a
     /// piston's extension) calls this once per tick. `Unknown`, `NotFinite` (a rotation whose

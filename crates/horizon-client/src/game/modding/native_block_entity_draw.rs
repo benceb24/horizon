@@ -331,8 +331,54 @@ fn is_terrain_model(v: &Vertex) -> bool {
     };
     matches!(
         v.layer & 0xffff,
-        TERRAIN_MODEL_SOLID_OVERLAY | TERRAIN_MODEL_CUTOUT_OVERLAY | TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY
+        TERRAIN_MODEL_SOLID_OVERLAY
+            | TERRAIN_MODEL_CUTOUT_OVERLAY
+            | TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY
     )
+}
+
+/// What `structure_block_entity_vertices` drew.
+pub(super) struct StructureEntityDraw {
+    pub(super) vertices: Vec<Vertex>,
+    pub(super) spins: Vec<(usize, Option<Spin>)>,
+    pub(super) kept: bool,
+}
+
+impl StructureEntityDraw {
+    /// The vertices with their turning parts placed at animation time `time`.
+    pub(super) fn placed(&self, time: f64, out: &mut Vec<Vertex>) {
+        if self.spins.is_empty() {
+            out.extend_from_slice(&self.vertices);
+        } else {
+            place_turning(&self.vertices, &self.spins, time, Vec3::ZERO, out);
+        }
+    }
+}
+
+/// `v` moved by `m`, its normal turned with it (a terrain model's float normal or a packed one).
+pub(super) fn transform_vertex(v: &mut Vertex, m: Mat4) {
+    v.pos = m.transform_point3(Vec3::from_array(v.pos)).to_array();
+    if is_terrain_model(v) {
+        // `terrain_model::draw_model` keeps its normal as floats: z in the normal's
+        // bytes, x and y in `glint_uv`.
+        let z = f32::from_ne_bytes(v.normal.map(|b| b as u8));
+        let n = m.transform_vector3(Vec3::new(v.glint_uv[0], v.glint_uv[1], z));
+        v.normal = n.z.to_ne_bytes().map(|b| b as i8);
+        v.glint_uv = [n.x, n.y];
+    } else if v.normal[3] != 0 {
+        let n = Vec3::new(
+            f32::from(v.normal[0]),
+            f32::from(v.normal[1]),
+            f32::from(v.normal[2]),
+        );
+        let n = m.transform_vector3(n);
+        v.normal = [
+            n.x.round().clamp(-127.0, 127.0) as i8,
+            n.y.round().clamp(-127.0, 127.0) as i8,
+            n.z.round().clamp(-127.0, 127.0) as i8,
+            v.normal[3],
+        ];
+    }
 }
 
 /// `vertices`, drawn relative to the block, moved to the camera by `origin`
@@ -354,28 +400,7 @@ pub(super) fn place_turning(
         }
         let mut v = *v;
         if let Some(m) = turn {
-            v.pos = m.transform_point3(Vec3::from_array(v.pos)).to_array();
-            if is_terrain_model(&v) {
-                // `terrain_model::draw_model` keeps its normal as floats: z in the normal's
-                // bytes, x and y in `glint_uv`.
-                let z = f32::from_ne_bytes(v.normal.map(|b| b as u8));
-                let n = m.transform_vector3(Vec3::new(v.glint_uv[0], v.glint_uv[1], z));
-                v.normal = n.z.to_ne_bytes().map(|b| b as i8);
-                v.glint_uv = [n.x, n.y];
-            } else if v.normal[3] != 0 {
-                let n = Vec3::new(
-                    f32::from(v.normal[0]),
-                    f32::from(v.normal[1]),
-                    f32::from(v.normal[2]),
-                );
-                let n = m.transform_vector3(n);
-                v.normal = [
-                    n.x.round().clamp(-127.0, 127.0) as i8,
-                    n.y.round().clamp(-127.0, 127.0) as i8,
-                    n.z.round().clamp(-127.0, 127.0) as i8,
-                    v.normal[3],
-                ];
-            }
+            transform_vertex(&mut v, m);
         }
         v.pos = (Vec3::from_array(v.pos) + origin).to_array();
         out.push(v);
@@ -934,6 +959,46 @@ impl Game<'_> {
         *out = draw.vertices;
     }
 
+    /// A mod block entity a moving structure carries, drawn by its mod
+    /// (`native_block_entity_submit`) in its block's own frame (the block's corner at the origin)
+    /// with `light`: Create's contraption renderer drawing `renderedBlockEntities`. `pos` is the
+    /// block's place in the level when the structure was put together. The vertices, its turning
+    /// parts (`place_turning` places them for a time) and whether the mod kept them (they can be
+    /// drawn again without asking it).
+    pub(super) fn structure_block_entity_vertices(
+        &self,
+        pos: [i32; 3],
+        state: BlockStateId,
+        entity: &crate::containers::ModBlockEntity,
+        light: u32,
+        partial: f32,
+    ) -> StructureEntityDraw {
+        let mut draw = BlockEntityDraw {
+            partial,
+            game_time: self.world.game_time,
+            animation: self.animation_time(),
+            light,
+            block: pos,
+            poses: vec![Mat4::IDENTITY],
+            lights: diffuse_lights(self.nether_lighting()),
+            vertices: Vec::new(),
+            kept: false,
+            spins: Vec::new(),
+            // Drawn into the structure's vertices, never as prepared copies.
+            prepared: false,
+            records: Vec::new(),
+            glint: false,
+        };
+        let block = &*self.res.facts().get(state).name;
+        self.api_block_entity_submit(pos, block, state, entity, &mut draw);
+        draw.bake_recorded(&self.standalone_geometry.slots);
+        StructureEntityDraw {
+            vertices: draw.vertices,
+            spins: draw.spins,
+            kept: draw.kept,
+        }
+    }
+
     pub(super) fn prepared_copy_room(&self, already: u64, incoming: usize) -> Option<usize> {
         let room = self
             .renderer
@@ -1482,7 +1547,10 @@ mod tests {
         });
         let mut spins = vec![(0, spin), (4, None), (4, spin)];
         make_room(&mut spins, 4, 2, 6);
-        assert_eq!(spins.iter().map(|s| s.0).collect::<Vec<_>>(), vec![0, 4, 10]);
+        assert_eq!(
+            spins.iter().map(|s| s.0).collect::<Vec<_>>(),
+            vec![0, 4, 10]
+        );
     }
 
     /// A quad standing still has its light baked into its colour, as before; one drawn under
