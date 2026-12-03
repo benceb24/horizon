@@ -35,6 +35,8 @@ pub struct Node {
     /// (`CreativeMotorBlockEntity.initialize` skips `updateGeneratedRotation` when it has a
     /// source and `generated <= theoretical`): it adds its capacity, not its speed.
     pub driven: bool,
+    /// A rotation speed controller's set speed (`targetSpeed`, `ScrollValue`); 0 for other blocks.
+    pub target: f32,
 }
 
 /// One network's totals.
@@ -214,10 +216,39 @@ fn large_to_small(large: Axis, small: Axis, diff: Pos) -> bool {
         .all(|a| a.choose(diff).abs() == 1)
 }
 
+/// `RotationPropagator.isLargeCogToSpeedController`: a large cogwheel on a horizontal axis right
+/// above a rotation speed controller lying across it (`diff` from the cog to the controller).
+pub fn cog_to_controller(cog: &Desc, controller: &Desc, diff: Pos) -> bool {
+    cog.is_large_cog()
+        && controller.controller
+        && diff == [0, -1, 0]
+        && cog.axis != Axis::Y
+        && controller.axis != cog.axis
+}
+
+/// What a speed controller edge conveys (`SpeedControllerBlockEntity.getConveyedSpeed`), from a
+/// block turning at `speed` to its neighbour at `diff` that nothing turns yet: the controller's
+/// set speed either way, nothing when it is set to 0 or the cog stands still. None when the two
+/// aren't a cog and its controller.
+fn controller_conveyed(from: &Node, speed: f32, to: &Node, diff: Pos) -> Option<f32> {
+    if cog_to_controller(&from.desc, &to.desc, diff) {
+        // `targetingController`: the controller takes its set speed from a turning cog.
+        return Some(if speed == 0.0 { 0.0 } else { to.target });
+    }
+    if cog_to_controller(&to.desc, &from.desc, [-diff[0], -diff[1], -diff[2]]) {
+        // The controller has a source (it turns): the cog turns at the set speed.
+        return Some(from.target);
+    }
+    None
+}
+
 /// Whether two blocks touch through a connection, whichever way round and however split.
 pub fn connected(a: &Desc, b: &Desc, diff: Pos) -> bool {
+    let back = [-diff[0], -diff[1], -diff[2]];
     modifier(a, None, b, None, diff) != 0.0
-        || modifier(b, None, a, None, [-diff[0], -diff[1], -diff[2]]) != 0.0
+        || modifier(b, None, a, None, back) != 0.0
+        || cog_to_controller(a, b, diff)
+        || cog_to_controller(b, a, back)
 }
 
 /// Solve the network(s) of `nodes`, which hold every block connected to them. `prefer` names the
@@ -274,8 +305,10 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                     continue;
                 };
                 let next_entry_if_new = Dir::from_offset(off).map(Dir::opposite);
+                let conveyed = controller_conveyed(&nodes[&cur], speed, there, off);
                 if let Some(&(their_speed, their_entry, their_net)) = assigned.get(&next) {
-                    if their_net != net {
+                    // A controller sets its cog's speed whatever turns the cog: no loop to check.
+                    if their_net != net || conveyed.is_some() {
                         continue;
                     }
                     let m = modifier(here, entry, &there.desc, their_entry, off);
@@ -294,11 +327,13 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                 } else {
                     None
                 };
-                let m = modifier(here, entry, &there.desc, next_entry, off);
-                if m == 0.0 {
+                let new_speed = match conveyed {
+                    Some(v) => v,
+                    None => speed * modifier(here, entry, &there.desc, next_entry, off),
+                };
+                if new_speed == 0.0 {
                     continue;
                 }
-                let new_speed = speed * m;
                 if new_speed.abs() > MAX_SPEED {
                     sol.breaks.insert(pick_break(cur, next, prefer));
                     continue;
@@ -412,6 +447,7 @@ mod tests {
             desc: describe(block, &prop).unwrap(),
             generated,
             driven: false,
+            target: 0.0,
         }
     }
 
@@ -616,6 +652,47 @@ mod tests {
         ]);
         let sol = solve(&nodes, &BTreeSet::from([[1, 1, 0]]));
         assert_eq!(sol.breaks, BTreeSet::from([[1, 1, 0]]));
+    }
+
+    #[test]
+    fn a_speed_controller_turns_the_large_cogwheel_above_at_its_set_speed() {
+        let mut controller = node("rotation_speed_controller", &[("axis", "x")], 0.0);
+        controller.target = 64.0;
+        let nodes = line(vec![
+            (
+                [0, 0, 0],
+                node("creative_motor", &[("facing", "east")], 16.0),
+            ),
+            ([1, 0, 0], controller),
+            ([2, 0, 0], node("shaft", &[("axis", "x")], 0.0)),
+            ([1, 1, 0], node("large_cogwheel", &[("axis", "z")], 0.0)),
+            ([1, 1, 1], node("shaft", &[("axis", "z")], 0.0)),
+            (
+                [1, 1, 2],
+                node("mechanical_press", &[("facing", "south")], 0.0),
+            ),
+        ]);
+        let all: BTreeSet<Pos> = nodes.keys().copied().collect();
+        let found = gather([[0, 0, 0]], |p| nodes.get(&p).copied(), 100);
+        assert_eq!(
+            found.len(),
+            nodes.len(),
+            "the cogwheel joins through the controller"
+        );
+        let sol = solve(&nodes, &all);
+        assert!(sol.breaks.is_empty(), "{sol:?}");
+        assert_eq!(sol.outcomes[&[2, 0, 0]].speed, 16.0);
+        assert_eq!(sol.outcomes[&[1, 1, 0]].speed, 64.0);
+        assert_eq!(sol.outcomes[&[1, 1, 2]].speed, 64.0);
+        // One network: the press loads the input at the output's speed (8 su/rpm * 64).
+        assert_eq!(sol.networks[0].stress, 512.0);
+        // Set to 0, or without an input, nothing turns above it.
+        let mut off = nodes.clone();
+        off.get_mut(&[1, 0, 0]).unwrap().target = 0.0;
+        assert_eq!(solve(&off, &all).outcomes[&[1, 1, 0]].network, None);
+        let mut alone = nodes.clone();
+        alone.remove(&[0, 0, 0]);
+        assert_eq!(solve(&alone, &all).outcomes[&[1, 1, 0]].network, None);
     }
 
     #[test]

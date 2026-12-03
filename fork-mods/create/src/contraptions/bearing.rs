@@ -29,6 +29,8 @@ pub const ANGLE: &str = "Angle";
 /// Port keys: the speed last seen, a pending assembly, the sail count of a windmill.
 const PREV_SPEED: &str = "HorizonPrevSpeed";
 const ASSEMBLE: &str = "HorizonAssemble";
+/// Port key: a player used a mechanical bearing with an empty hand (handled on its next tick).
+const TOGGLE: &str = "HorizonToggle";
 pub const SAILS: &str = "HorizonSails";
 /// Port key: the angle the actors last saw (the contraption entity's `prevAngle`).
 const ACTOR_ANGLE: &str = "HorizonActorAngle";
@@ -151,6 +153,40 @@ fn disassemble(
     nbt.insert(SAILS.into(), Tag::Int(0));
 }
 
+/// `MechanicalBearingBlockEntity.remove`: a bearing that is gone puts its blocks back (turned to
+/// the nearest quarter, as when it stops), or they would hang frozen where it left them. The
+/// bearing's data is gone with it (a `/setblock` removal keeps none), so its structure is the
+/// bearing kind's next to where it stood, unless a bearing standing there now owns it.
+pub fn removed(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
+    if level.block(&*host, pos).is_some_and(|b| {
+        matches!(
+            b.id(&*host).as_str(),
+            "create:mechanical_bearing" | "create:windmill_bearing"
+        )
+    }) {
+        let owned = host
+            .block_entity(level, pos)
+            .and_then(|e| e.data(&*host))
+            .and_then(|n| super::structure_id(&n));
+        if owned.is_some() {
+            return;
+        }
+    }
+    for id in host.level_structures(level) {
+        let Some(info) = host.structure_info(id) else {
+            continue;
+        };
+        if info.kind != "create:bearing" {
+            continue;
+        }
+        let d = [0, 1, 2].map(|i| info.origin[i] - pos[i]);
+        if d.iter().map(|v| v.abs()).sum::<i32>() != 1 {
+            continue;
+        }
+        let _ = host.disassemble_structure(id);
+    }
+}
+
 pub struct Out {
     pub changed: bool,
     /// Clients need the angle again (an actor stalled it or let it go).
@@ -162,6 +198,13 @@ pub struct Out {
 /// A player used a windmill bearing with an empty hand: it toggles the next tick.
 pub fn use_windmill(nbt: &mut Compound) {
     nbt.insert(ASSEMBLE.into(), bool_tag(true));
+}
+
+/// `MechanicalBearingBlock.useItemOn` with an empty hand: a running bearing disassembles, a
+/// stopped one assembles (`assembleNextTick`). Done on the bearing's next tick, where its data
+/// is its own.
+pub fn use_mechanical(nbt: &mut Compound) {
+    nbt.insert(TOGGLE.into(), bool_tag(true));
 }
 
 /// One server tick of the bearing at `pos`.
@@ -191,6 +234,16 @@ pub fn tick(
     }
     let speed = get_f32(nbt, SPEED);
     let prev = get_f32(nbt, PREV_SPEED);
+    if get_bool(nbt, TOGGLE) {
+        nbt.remove(&TOGGLE.into());
+        out.changed = true;
+        if get_bool(nbt, RUNNING) {
+            disassemble(host, level, nbt, facing, windmill);
+            out.toggled = true;
+            return out;
+        }
+        nbt.insert(ASSEMBLE.into(), bool_tag(true));
+    }
     let running = get_bool(nbt, RUNNING);
     let mut angle = get_f32(nbt, ANGLE);
     // The contraption's actors tick before the bearing, with the angle it turned last tick

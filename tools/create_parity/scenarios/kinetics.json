@@ -1477,6 +1477,237 @@
      ]
     }
    ]
+  },
+  {
+   "name": "speed_controller_default",
+   "what": "A rotation speed controller on a 16 rpm line turns the large cogwheel on top at its default 16 rpm; the press behind it loads the same network.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:rotation_speed_controller[axis=x]",
+    "setblock @(2,1,0) create:large_cogwheel[axis=z]",
+    "setblock @(2,1,1) create:shaft[axis=z]",
+    "setblock @(2,1,2) create:mechanical_press[facing=south]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "controller",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft through the controller",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "large cogwheel on top",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "shaft off the cogwheel",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "press on that shaft",
+     "kinetic": [
+      2,
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "name": "speed_controller_64",
+   "what": "Set to 64 rpm, the controller turns its cogwheel at 64 rpm from a 16 rpm input; the line through it keeps 16.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:rotation_speed_controller[axis=x]{ScrollValue:64}",
+    "setblock @(2,1,0) create:large_cogwheel[axis=z]",
+    "setblock @(2,1,1) create:shaft[axis=z]",
+    "setblock @(2,1,2) create:mechanical_press[facing=south]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "controller",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft through the controller",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "large cogwheel on top",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "shaft off the cogwheel",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "press on that shaft",
+     "kinetic": [
+      2,
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "name": "speed_controller_negative",
+   "what": "Set to -32 rpm, the cogwheel turns the other way at 32 rpm.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:rotation_speed_controller[axis=x]{ScrollValue:-32}",
+    "setblock @(2,1,0) create:large_cogwheel[axis=z]",
+    "setblock @(2,1,1) create:shaft[axis=z]",
+    "setblock @(2,1,2) create:mechanical_press[facing=south]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "controller",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft through the controller",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "large cogwheel on top",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "shaft off the cogwheel",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "press on that shaft",
+     "kinetic": [
+      2,
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "name": "speed_controller_unpowered",
+   "what": "Without an input the controller turns nothing, whatever its setting.",
+   "setup": [
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:rotation_speed_controller[axis=x]{ScrollValue:64}",
+    "setblock @(2,1,0) create:large_cogwheel[axis=z]",
+    "setblock @(2,1,1) create:shaft[axis=z]",
+    "setblock @(2,1,2) create:mechanical_press[facing=south]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "controller",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft through the controller",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "large cogwheel on top",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "shaft off the cogwheel",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "press on that shaft",
+     "kinetic": [
+      2,
+      1,
+      2
+     ]
+    }
+   ]
   }
  ]
 }

@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 56] = [
+const PARTS: [(&str, &str, Dir); 57] = [
     ("boiler_gauge", "create:block/steam_engine/gauge", Dir::East),
     ("boiler_dial", "create:block/steam_engine/gauge_dial", Dir::East),
     ("steam_piston", "create:block/steam_engine/piston", Dir::Up),
@@ -93,6 +93,13 @@ const PARTS: [(&str, &str, Dir); 56] = [
     ),
     ("blaze_flame", "create:block/blaze_burner/flame", Dir::Up),
     ("shaft_half", "create:block/shaft_half", Dir::South),
+    // `SpeedControllerRenderer`: the bracket under the large cogwheel above, in its own file
+    // as for a controller along z.
+    (
+        "speed_bracket",
+        "create:block/rotation_speed_controller/bracket",
+        Dir::South,
+    ),
     ("crank_handle", "create:block/hand_crank/handle", Dir::South),
     (
         "press_head",
@@ -265,6 +272,42 @@ impl Models {
     }
 }
 
+/// `SpeedControllerRenderer`: a large cogwheel across the controller right above it
+/// (`hasBracket`) sits in a bracket, turned half a turn for a controller along x and a quarter
+/// along z, lit by the light above.
+fn speed_controller_bracket(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    pos: [i32; 3],
+    axis: Axis,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let above = [pos[0], pos[1] + 1, pos[2]];
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let cog = level
+        .block_state(host, above)
+        .and_then(|s| describe_state(host, s))
+        .filter(|d| d.is_large_cog() && d.axis != Axis::Y && d.axis != axis);
+    if cog.is_none() {
+        return;
+    }
+    let towards = if axis == Axis::X {
+        Dir::North
+    } else {
+        Dir::East
+    };
+    let Some(model) = models.get("speed_bracket", towards) else {
+        return;
+    };
+    crate::render_logistics::front_light(host, pos, Dir::Up, draw);
+    draw.push();
+    draw.translate([0.0, 1.0, 0.0]);
+    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+    draw.pop();
+}
+
 /// `KineticBlockEntityVisual.rotationOffset`.
 pub fn rotation_offset(desc: &Desc, axis: Axis, pos: [i32; 3]) -> f32 {
     let sum: i32 = Axis::ALL
@@ -326,6 +369,9 @@ pub fn draw(
     let spin_kinetic = |draw: &mut dyn BlockEntityDrawContext| {
         draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
     };
+    if desc.controller {
+        speed_controller_bracket(host, models, pos, axis, draw);
+    }
     match desc.look {
         Look::Wheel => {
             // `WaterWheelRenderer`: the wheel model (the small one's block model is its static
