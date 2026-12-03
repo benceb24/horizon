@@ -232,6 +232,19 @@ pub fn tick(
     }
     let tags_seed = level.game_time(&*host).unwrap_or(0) as u64;
     let mut rng = Rng::new(tags_seed ^ ((pos[0] as u64) << 24) ^ pos[2] as u64);
+    // Items lying on belts in the current (`TransportedItemStackHandlerBehaviour`s it reaches),
+    // with the same timer an item entity has, kept on the item.
+    for along in 1..=far {
+        let Some(kind) = kinds[(along - 1) as usize] else {
+            continue;
+        };
+        let p = [
+            pos[0] + n[0] * along,
+            pos[1] + n[1] * along,
+            pos[2] + n[2] * along,
+        ];
+        process_belt(host, book, level, p, kind, &mut rng);
+    }
     for entity in entities {
         let Some(item) = host.item_entity(entity) else {
             continue;
@@ -282,6 +295,64 @@ pub fn tick(
             let _ = level.spawn_item(host, at[0], at[1], at[2], r, 10);
         }
     }
+}
+
+/// Fan processing of the items on the belt part at `segment`; true when any changed.
+fn process_belt(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    segment: [i32; 3],
+    kind: Kind,
+    rng: &mut Rng,
+) -> bool {
+    use crate::logistics::belt;
+    let Some((start, _, index)) = belt::controller_of(&*host, level, segment) else {
+        return false;
+    };
+    let Some(entity) = host.block_entity(level, start) else {
+        return false;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        return false;
+    };
+    let list = belt::read_items(&*host, &data);
+    let by = format!("{kind:?}");
+    let mut out = Vec::with_capacity(list.len());
+    let mut changed = false;
+    for mut t in list {
+        if t.pos as i32 != index {
+            out.push(t);
+            continue;
+        }
+        let Some(results) = convert(&*host, book, kind, &t.stack, rng) else {
+            out.push(t);
+            continue;
+        };
+        changed = true;
+        if t.processed_by != by {
+            t.processed_by = by.clone();
+            t.processing = 150 * ((t.stack.count() as i32 - 1) / 16 + 1) + 1;
+        }
+        t.processing -= STEP;
+        if t.processing > 0 {
+            out.push(t);
+            continue;
+        }
+        for r in results {
+            out.push(belt::Transported {
+                stack: r,
+                processing: 0,
+                processed_by: String::new(),
+                ..t.clone()
+            });
+        }
+    }
+    if !changed {
+        return false;
+    }
+    data.insert(belt::INVENTORY.into(), belt::items_tag(&*host, &out));
+    entity.merge_data(host, data).is_ok()
 }
 
 /// Items that don't burn (`DataComponents.FIRE_RESISTANT`, `damage_resistant` against fire in

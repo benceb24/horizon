@@ -3,8 +3,9 @@
 //! The basin has nine input and nine output slots. A mixer or a press two blocks above runs a
 //! recipe of its type (`create:mixing`, `create:compacting`) when the inputs hold every ingredient,
 //! the burner below gives the heat it needs (`HeatCondition`) and the results fit the outputs
-//! (`BasinRecipe.apply`). Fluid ingredients and results are not carried yet: such recipes don't
-//! match.
+//! (`BasinRecipe.apply`), fluids included: two input tanks pipes fill and two output tanks they
+//! drain, a bucket each, no two holding the same fluid (`SmartFluidTankBehaviour`, enforcing
+//! variety).
 //!
 //! A blaze burner is kindled while it burns fuel given by hand (`tryUpdateFuel`: up to 10000
 //! ticks, topped up below 500) and seething while it burns a blaze cake.
@@ -19,6 +20,56 @@ use super::items::{self, HostTags};
 use super::recipes::{Book, Heat, Recipe};
 
 pub const SLOTS: usize = 18;
+/// The basin's tanks in its handler's order (`CombinedTankWrapper(output, input)`).
+pub const TANKS: usize = 4;
+pub const FLUID_OUTPUTS: std::ops::Range<usize> = 0..2;
+pub const FLUID_INPUTS: std::ops::Range<usize> = 2..4;
+pub const FLUIDS: &str = "Fluids";
+
+/// The basin's `FLUIDS` handler.
+pub fn fluid_handler(level: LevelRef, pos: [i32; 3]) -> crate::fluids::tanks::NbtTanks {
+    use crate::fluids::tanks::{Access, NbtTanks};
+    let out = Access {
+        fill: false,
+        drain: true,
+    };
+    NbtTanks {
+        level,
+        at: pos,
+        key: FLUIDS,
+        capacities: vec![1000; TANKS],
+        access: vec![
+            out,
+            out,
+            crate::fluids::tanks::BOTH,
+            crate::fluids::tanks::BOTH,
+        ],
+        creative: false,
+    }
+}
+
+/// Puts `stack` in one of `tanks[range]`: the one holding it, else an empty one if no other
+/// holds it (`enforceVariety`). What didn't fit.
+pub fn fill_tanks(
+    tanks: &mut [Option<mod_api::FluidStack>],
+    range: std::ops::Range<usize>,
+    stack: mod_api::FluidStack,
+) -> u32 {
+    use crate::fluids::same;
+    let target = range
+        .clone()
+        .find(|&i| tanks[i].as_ref().is_some_and(|t| same(t, &stack)))
+        .or_else(|| range.clone().find(|&i| tanks[i].is_none()));
+    let Some(i) = target else {
+        return stack.amount;
+    };
+    let have = tanks[i].as_ref().map_or(0, |t| t.amount);
+    let went = stack.amount.min(1000 - have);
+    if went > 0 {
+        tanks[i] = Some(stack.with_amount(have + went));
+    }
+    stack.amount - went
+}
 pub const INPUTS: std::ops::Range<usize> = 0..9;
 pub const OUTPUTS: std::ops::Range<usize> = 9..18;
 
@@ -57,13 +108,11 @@ fn run(
     host: &dyn mod_api::Host,
     recipe: &Recipe,
     slots: &mut [Option<ItemStack>],
+    fluids: &mut [Option<mod_api::FluidStack>],
     heat: Heat,
     rng: &mut items::Rng,
 ) -> bool {
-    if !recipe.fluids.is_empty()
-        || !recipe.fluid_results.is_empty()
-        || recipe.ingredients.is_empty()
-    {
+    if recipe.ingredients.is_empty() && recipe.fluids.is_empty() {
         return false;
     }
     if heat < recipe.heat {
@@ -85,6 +134,18 @@ fn run(
             let _ = s.set_count(s.count() - 1);
         }
     }
+    let mut tanks: Vec<Option<mod_api::FluidStack>> = fluids.to_vec();
+    for need in &recipe.fluids {
+        let found = FLUID_INPUTS.into_iter().find(|&i| {
+            tanks[i].as_ref().is_some_and(|t| {
+                t.amount >= need.amount && crate::fluids::spout::fluid_matches(host, need, t)
+            })
+        });
+        let Some(i) = found else { return false };
+        let t = tanks[i].as_ref().unwrap();
+        let left = t.amount - need.amount;
+        tanks[i] = (left > 0).then(|| t.with_amount(left));
+    }
     let results: Vec<ItemStack> = items::roll(&recipe.results, rng)
         .into_iter()
         .filter_map(|(id, n)| items::stack_of(host, &id, n))
@@ -94,7 +155,16 @@ fn run(
             return false;
         }
     }
+    for out in &recipe.fluid_results {
+        let Some(stack) = crate::fluids::stack_of(host, &out.fluid, out.amount) else {
+            return false;
+        };
+        if fill_tanks(&mut tanks, FLUID_OUTPUTS, stack) > 0 {
+            return false;
+        }
+    }
     slots.clone_from_slice(&work);
+    fluids.clone_from_slice(&tanks);
     true
 }
 
@@ -123,21 +193,52 @@ pub fn matching(
     apply: bool,
     seed: u64,
 ) -> Option<u32> {
-    let mut slots = depot::read_slots(&*host, level, pos, SLOTS)?;
+    let slots = depot::read_slots(&*host, level, pos, SLOTS)?;
+    let fluids = crate::fluids::tanks::read(&*host, level, pos, FLUIDS, TANKS);
     let h = heat(&*host, level, pos);
-    let recipes = book.of(&*host, kind);
+    let recipes = candidates(&*host, book, kind);
     let mut rng = items::Rng::new(seed);
     for recipe in recipes.iter() {
         let mut trial = slots.clone();
-        if run(&*host, recipe, &mut trial, h, &mut rng) {
+        let mut trial_fluids = fluids.clone();
+        if run(&*host, recipe, &mut trial, &mut trial_fluids, h, &mut rng) {
             if apply {
-                slots = trial;
-                depot::write_slots(host, level, pos, &slots);
+                depot::write_slots(host, level, pos, &trial);
+                if trial_fluids != fluids {
+                    crate::fluids::tanks::write(host, level, pos, FLUIDS, &trial_fluids);
+                }
             }
             return Some(recipe.processing_time);
         }
     }
     None
+}
+
+/// The recipes a mixer (`create:mixing`) or a press (`create:compacting`) runs in a basin
+/// (`matchStaticFilters`): its own type's, and crafting recipes: shapeless ones of more than one
+/// ingredient that don't compress for the mixer, the ones of 4 or 9 of one ingredient for the
+/// press. Most item ingredients first (`getMatchingRecipes`).
+pub fn candidates(host: &dyn mod_api::Host, book: &Book, kind: &str) -> Vec<Recipe> {
+    let mut out: Vec<Recipe> = book.of(host, kind).iter().cloned().collect();
+    for r in book.of(host, "minecraft:crafting").iter() {
+        if r.manual_only() {
+            continue;
+        }
+        let take = match kind {
+            "create:mixing" => {
+                r.kind == "minecraft:crafting_shapeless"
+                    && r.ingredients.len() > 1
+                    && !r.can_compress()
+            }
+            "create:compacting" => r.can_compress(),
+            _ => false,
+        };
+        if take {
+            out.push(r.clone());
+        }
+    }
+    out.sort_by_key(|r| std::cmp::Reverse(r.ingredients.len()));
+    out
 }
 
 /// Items thrown into the basin go in (`BasinBlock.updateEntityAfterFallOn`); true when any did.

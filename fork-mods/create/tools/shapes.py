@@ -135,6 +135,8 @@ SHAPES = {
     "basin": fixed(BASIN),
     "millstone": fixed([[0, 0, 0, 16, 6, 16], [2, 6, 2, 14, 16, 14]]),
     "depot": fixed([[0, 0, 0, 16, 13, 16]]),
+    # `ItemDrainBlock`: `CASING_13PX`.
+    "item_drain": fixed([[0, 0, 0, 16, 13, 16]]),
     "turntable": fixed([[1, 4, 1, 15, 8, 15], [5, 0, 5, 11, 4, 11]]),
     "blaze_burner": fixed([[1, 0, 1, 15, 14, 15]]),
     "lit_blaze_burner": fixed([[1, 0, 1, 15, 14, 15]]),

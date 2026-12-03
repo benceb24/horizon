@@ -25,6 +25,7 @@ read for the vanilla templates' state properties.
 import argparse
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -464,7 +465,6 @@ ITEM_TEMPLATES = {
     "copper_diving_helmet": "minecraft:iron_helmet", "copper_diving_boots": "minecraft:iron_boots",
     "netherite_diving_helmet": "minecraft:netherite_helmet", "netherite_diving_boots": "minecraft:netherite_boots",
     "copper_backtank": "minecraft:iron_chestplate", "netherite_backtank": "minecraft:netherite_chestplate",
-    "chocolate_bucket": "minecraft:milk_bucket", "honey_bucket": "minecraft:milk_bucket",
     "tree_fertilizer": "minecraft:bone_meal",
 }
 ONE_STACK = {"wrench", "goggles", "extendo_grip", "potato_cannon", "handheld_worldshaper", "wand_of_symmetry",
@@ -472,7 +472,133 @@ ONE_STACK = {"wrench", "goggles", "extendo_grip", "potato_cannon", "handheld_wor
              "crafting_blueprint", "minecart_contraption", "furnace_minecart_contraption",
              "chest_minecart_contraption", "super_glue", "sand_paper", "red_sand_paper", "shopping_list",
              "clipboard", "schematic", "schematic_and_quill", "package", "rare_package"}
-NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "vertical_gearbox"}
+# The buckets come with the world fluids (`FLUIDS` below): the game makes `<fluid>_bucket`.
+NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "vertical_gearbox", "chocolate_bucket",
+             "honey_bucket"}
+
+# Create's fluids (`AllFluids`). Chocolate and honey exist in the world: `levelDecreasePerBlock(2)`,
+# `tickRate(25)`, `slopeFindDistance(3)`, a bucket each. Tea and potions are `VirtualFluid`s, only tanks
+# hold them. Milk is NeoForge's (`NeoForgeMod.enableMilkFluid`), which Horizon has no fluid for: the port
+# declares `create:milk` for tanks and puts it in `c:milk`, the tag Create's recipes ask for. Their
+# textures are pre-coloured: no tint (`SolidRenderedPlaceableFluidType` colours only the fog).
+WORLD_FLUID = {"tick_delay": 25, "drop_off": 2, "slope_find_distance": 3, "source_conversion": False,
+               "bucket": True}
+FLUIDS = {
+    "chocolate": {"sprite": "create:fluid/chocolate_still", "world": WORLD_FLUID},
+    "honey": {"sprite": "create:fluid/honey_still", "world": WORLD_FLUID},
+    "tea": {"sprite": "create:fluid/tea_still"},
+    "potion": {"sprite": "create:fluid/potion_still"},
+    "milk": {"sprite": "create:fluid/milk_still"},
+}
+
+
+def write_fluids(data, assets):
+    """The fluids' declarations, `c:milk`, and Create's fluid textures in the block atlas (Create
+    stitches them through NeoForge's fluid models; a sprite here must be on the atlas)."""
+    out = data / "create" / "horizon" / "fluid"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, decl in FLUIDS.items():
+        (out / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
+    milk = data / "c" / "tags" / "fluid" / "milk.json"
+    milk.parent.mkdir(parents=True, exist_ok=True)
+    milk.write_text(json.dumps({"replace": False, "values": ["create:milk"]}, indent=1) + "\n")
+    atlas = assets / "minecraft" / "atlases" / "blocks.json"
+    blocks = json.loads(atlas.read_text())
+    source = {"type": "directory", "source": "fluid", "prefix": "fluid/"}
+    if source not in blocks["sources"]:
+        blocks["sources"].append(source)
+    atlas.write_text(json.dumps(blocks, indent=1) + "\n")
+
+
+# ---------------------------------------------------------------------------------------------
+# Create's `RuntimeDataGenerator`: the cutting recipes of every wood (log -> stripped log, logs ->
+# planks, planks -> stairs, slabs...) and the washing of concrete powder, which Create makes when
+# the game starts from the item registry. Ported to run over the game's items here.
+
+STRIPPED_PREFIX = re.compile(r"(\w*)??stripped_(\w*)(_log|_wood|_stem|_hyphae|_block|(?<!_)wood)()$")
+STRIPPED_SUFFIX = re.compile(r"(\w*)(_log|_wood|_stem|_hyphae|_block|(?<!_)wood)(\w*)_stripped(\w*)")
+NON_STRIPPED = re.compile(r"^(?!stripped_)([a-z_]+)(_log|_wood|_stem|_hyphae|(?<!bioshroom)_block)(([a-z_]+)(?<!_stripped))?$")
+COLOURS_CONCRETE = None
+
+
+def runtime_recipes(data, items):
+    """`RuntimeDataGenerator.insertIntoPack` over `items` (`namespace:path` ids, registry order)."""
+    known = set(items)
+    out = {}
+    tags = {}
+
+    def recipe(kind, rid, ingredient, result, count=1, duration=None):
+        body = {"type": f"create:{kind}", "ingredients": [ingredient],
+                "results": [{"id": result, "count": count} if count != 1 else {"id": result}]}
+        if duration:
+            body["processing_time"] = duration
+        out[f"{kind}/runtime_generated/compat/{rid}"] = body
+
+    def wood(inp, outp, amount=1):
+        if outp in known:
+            ns, path = inp.split(":")
+            recipe("cutting", f"{ns}/{path}_to_{outp.split(':')[1]}", {"item": inp}, outp, amount, 50)
+
+    for item in items:
+        ns, path = item.split(":")
+        m = STRIPPED_PREFIX.search(path)
+        found = m is not None
+        stripped_in_prefix = found
+        if not found:
+            m = STRIPPED_SUFFIX.search(path)
+            found = m is not None
+        no_stripped = False
+        if not found and f"{ns}:stripped_{path}" not in known and f"{ns}:{path}_stripped" not in known:
+            m = NON_STRIPPED.search(path)
+            found = m is not None
+            no_stripped = True
+        if found:
+            prefix = m.group(1) or "" if stripped_in_prefix else ""
+            suffix = (m.group(3) or "") + (m.group(4) or "") if not stripped_in_prefix and not no_stripped else ""
+            kind = m.group(3 if stripped_in_prefix else 2)
+            name = m.group(2 if stripped_in_prefix else 1)
+            base = f"{ns}:{name}" + ("wood" if kind == "wood" else "")
+            non_stripped = f"{ns}:{prefix}{name}{kind}{suffix}"
+            planks = base + "_planks"
+            count = 3 if "block" in kind else 6
+            if not no_stripped:
+                if non_stripped in known:
+                    wood(non_stripped, item)
+                wood(item, planks, count)
+            elif planks in known:
+                tag = f"create:runtime_generated/compat/{ns}/{base.split(':')[1]}"
+                tags.setdefault(tag, []).append(item)
+                if planks in known:
+                    recipe("cutting", f"{ns}/tag_runtime_generated/compat/{ns}/{base.split(':')[1]}_to_{planks.split(':')[1]}",
+                           {"tag": tag}, planks, count, 50)
+            if "_wood" not in path and "_hyphae" not in path and planks in known:
+                for suffix_, amount in (("_stairs", 1), ("_slab", 2), ("_fence", 1), ("_fence_gate", 1), ("_door", 1),
+                                        ("_trapdoor", 1), ("_pressure_plate", 1), ("_button", 1), ("_sign", 1)):
+                    wood(planks, base + suffix_, amount)
+        # `washingRecipes`: concrete powder washes into concrete.
+        if path.endswith("_concrete_powder") and f"{ns}:{path[:-len('_powder')]}" in known:
+            concrete = f"{ns}:{path[:-len('_powder')]}"
+            recipe("splashing", f"{ns}/{path}_to_{concrete.split(':')[1]}", {"item": item}, concrete)
+    for rel, body in out.items():
+        f = data / "create" / "recipe" / (rel + ".json")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(body, indent=1) + "\n")
+    for tag, values in tags.items():
+        ns, path = tag.split(":")
+        f = data / ns / "tags" / "item" / (path + ".json")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"replace": False, "values": values}, indent=1) + "\n")
+    print(f"generated {len(out)} runtime recipes")
+
+
+def known_fluids():
+    """Every fluid registry name the declarations make: a world fluid's flowing form too."""
+    names = set()
+    for name, decl in FLUIDS.items():
+        names.add(f"create:{name}")
+        if "world" in decl:
+            names.add(f"create:flowing_{name}")
+    return names
 # Items that are also blocks' items are declared by the block (item: true).
 
 
@@ -585,7 +711,8 @@ def prune_tags(data, known_blocks, known_items):
                     pruned += 1
                     continue
             elif ident.startswith("create:"):
-                ok = (kind == "block" and ident in known_blocks) or (kind == "item" and ident in known_items)
+                ok = ((kind == "block" and ident in known_blocks) or (kind == "item" and ident in known_items)
+                      or (kind == "fluid" and ident in known_fluids()))
                 if not ok:
                     pruned += 1
                     continue
@@ -720,6 +847,9 @@ def main():
         bs_props = blockstate_properties(bs)
         for k, values in CODE_PROPERTIES.get(name, {}).items():
             bs_props.setdefault(k, values)
+        if name == "item_vault":
+            # `HORIZONTAL_AXIS`: x or z only.
+            bs_props["axis"] = ["x", "z"]
         decl = block_declaration(name, bs_props, tprops, info)
         (out_blocks / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
         declared_blocks.append(name)
@@ -747,7 +877,8 @@ def main():
             (assets / "create" / "items" / f"{name}.json").unlink(missing_ok=True)
 
     # Recipes whose result or ingredients the port doesn't have stay out (the game would refuse them).
-    known = {f"create:{n}" for n in declared_items} | {f"create:{n}" for n in declared_blocks if n not in NO_ITEM}
+    known = ({f"create:{n}" for n in declared_items} | {f"create:{n}" for n in declared_blocks if n not in NO_ITEM}
+             | {f"create:{n}_bucket" for n, d in FLUIDS.items() if "world" in d})
     dropped = 0
     for recipe in (data / "create" / "recipe").rglob("*.json"):
         text = recipe.read_text()
@@ -794,6 +925,9 @@ def main():
         placed.write_text(json.dumps(feature, indent=1) + "\n")
 
     write_convention_tags(data)
+    vanilla_items = sorted(f"minecraft:{p.stem}" for p in (args.resources / "assets/minecraft/items").glob("*.json"))
+    runtime_recipes(data, vanilla_items + sorted(known))
+    write_fluids(data, assets)
     write_placement_table(data)
     prune_tags(data, known_blocks={f"create:{n}" for n in declared_blocks}, known_items=known)
 

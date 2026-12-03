@@ -5,11 +5,28 @@ last changed in `94fa52d998`) on Horizon's dedicated server (26.3), built from b
 How it runs: [README.md](README.md). Raw results: `.local/create-parity/results/<scenario>.json` (both sides'
 commands, raw command output and normalized values).
 
-**Current state (re-run on `t3/continue-create-mod-port` after the fixes below): 96 of 97 compared
-scenarios match; `mixing_timing` differs by at most one 4-tick sample (the first batch can start up to 3
-ticks apart; each batch then takes Create's 47 ticks at 64 rpm). Every finding listed below was fixed
-except where noted; the visual pass now matches for water wheels, gearboxes, burners, the gallery, mixer,
-press and belts, with connected casing textures, items lying on belts and particles still missing.**
+**Current state (re-run on `t3/create-mod-fluids-logistics`): 115 of 116 compared scenarios match;
+`mixing_timing` differs by at most one 4-tick sample (the first batch can start up to 3 ticks apart; each
+batch then takes Create's 47 ticks at 64 rpm). Every finding listed below was fixed except where noted;
+the visual pass matches for water wheels, gearboxes, burners, the gallery, mixer, press and belts, with
+connected casing textures, items lying on belts and particles still missing.**
+
+**Saw**: one log stripped, a stack of stripped logs cut one at a time (12 planks and one log left
+after 150 ticks on both), match. Create makes its wood cutting recipes at start
+(`RuntimeDataGenerator`); the port generates the same ones at prepare time.
+
+**Belts** now keep their items in their own inventory, as Create: the harness reads both sides'
+`Inventory.Items[].Pos`. Every belt scenario matches, the roll-off distance at the end (finding 16)
+included, and pressing on a belt hands each sheet on as Create does.
+
+**Fluids (`scenarios/fluids.json`, the `fluids` probe sums the fluid stacks in a block entity's data):**
+all 9 match. A pump pulling from an endless pool through an open pipe end fills a tank at Create's
+8 mB a tick (16 rpm) and starts within a tick of Create's; one source block is taken whole; a reversed
+pump empties a tank out of the open end into a water source; stacked and 2x2 tanks form Create's
+structures (height, width, `top`/`bottom`, corner windows); a spout fills a glass bottle (250 mB) and
+honeys two apples (`create:filling`); an item drain empties a water bucket and sends the bucket on; a
+mixer makes dough from flour and a basin's bucket of water. Found on the way: the port's item drain was
+a full cube (an item landing rested above it): Create's is 13 px (`CASING_13PX`).
 
 First pass (port at `94fa52d998`): **99 scenarios, 75 match, 22 mismatch, 2 informational.** Two full runs gave the same
 verdicts. The kinetic core is right: speeds, directions, gear ratios, gearboxes, encased parts, stress,
@@ -158,10 +175,12 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 
 | feature | scenarios | match | mismatch | info only | error | probes matching |
 |---|---:|---:|---:|---:|---:|---:|
-| processing | 36 | 34 | 1 | 1 | 0 | 177/179 |
+| processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
+| fluids | 10 | 10 | 0 | 0 | 0 | 29/29 |
 | belts | 7 | 7 | 0 | 0 | 0 | 22/22 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
+| logistics | 4 | 4 | 0 | 0 | 0 | 10/10 |
 
 ### processing
 
@@ -193,6 +212,15 @@ Blaze burner block states Create uses (blaze=none/smouldering/kindled/seething/f
 |---:|---|---|---|---|
 | 20 | heat state | `create:blaze_burner[blaze=kindled]` | `create:blaze_burner[blaze=kindled]` | ✓ |
 | 20 | burn time left | `9980` | `9980` | ✓ |
+
+#### `compacting_crafting_nuggets`: MATCH (1/1)
+
+A press over a basin compacts nine iron nuggets with the crafting recipe (`canCompress`: 9 of one ingredient).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | basin | iron_ingot x1 | iron_ingot x1 | ✓ |
 
 #### `compacting_not_enough`: MATCH (1/1)
 
@@ -435,7 +463,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x10, wheat x1, wheat_seeds x2 | wheat_flour x9, wheat x1, wheat_seeds x1 | **✗** |
+| 1200 | millstone | wheat_flour x10, wheat x1 | wheat_flour x9, wheat x1, wheat_seeds x3 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -485,6 +513,15 @@ Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor a
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 300 | basin | zinc_ingot x1, copper_ingot x1 | zinc_ingot x1, copper_ingot x1 | ✓ |
+
+#### `mixing_shapeless_crafting`: MATCH (1/1)
+
+Create's mixer runs shapeless crafting recipes of more than one ingredient: gunpowder, blaze powder and coal make three fire charges (64 rpm).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | basin | fire_charge x3 | fire_charge x3 | ✓ |
 
 #### `mixing_timing`: MISMATCH (24/25)
 
@@ -636,6 +673,148 @@ An ingot on a block right under the press (one block below): out of reach in Cre
 | 100 | items on stone @100 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 200 | items on stone @200 | iron_sheet x1 | iron_sheet x1 | ✓ |
 
+#### `saw_cuts_log`: MATCH (3/3)
+
+A saw facing up (16 rpm) strips an oak log dropped on it (`create:cutting`) and throws the result out the way its blade turns.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | saw @20 | oak_log x1 | oak_log x1 | ✓ |
+| 120 | items around @120 | stripped_oak_log x1 | stripped_oak_log x1 | ✓ |
+| 120 | saw @120 | empty | empty | ✓ |
+
+#### `saw_cuts_planks_stack`: MATCH (1/1)
+
+Four stripped oak logs on the saw: each becomes six planks, all thrown out together.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 150 | items around @150 | oak_planks x12, stripped_oak_log x1 | oak_planks x12, stripped_oak_log x1 | ✓ |
+
+#### `saw_onto_depot`: MATCH (2/2)
+
+The saw hands its result to a depot on the side its blade turns to.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | depot north | empty | empty | ✓ |
+| 120 | items around | oak_log x1 | oak_log x1 | ✓ |
+
+
+### fluids
+
+#### `basin_dough_by_mixing`: MATCH (2/2)
+
+Mixer (64 rpm) over a basin with a bucket of water and wheat flour: dough, the water used.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | basin items | dough x1 | dough x1 | ✓ |
+| 200 | basin fluids | empty | empty | ✓ |
+
+#### `drain_empties_bucket`: MATCH (2/2)
+
+A water bucket dropped onto an item drain: its water goes into the drain, the empty bucket goes on and out.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | drain @60 | water x1000 | water x1000 | ✓ |
+| 60 | buckets around | bucket x1 | bucket x1 | ✓ |
+
+#### `pump_pool_into_tank`: MATCH (6/6)
+
+A pump (16 rpm through a meshing cogwheel) pulls from an endless water pool through an open pipe end and pushes into a fluid tank: how much has arrived over time (pressure 16, transfer 8 mB a tick once the flows are complete).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | tank @40 | empty | empty | ✓ |
+| 80 | tank @80 | water x296 | water x280 | ✓ |
+| 160 | tank @160 | water x936 | water x920 | ✓ |
+| 320 | tank @320 | water x2216 | water x2200 | ✓ |
+| 320 | pump | speed -16 (theor. -16), stress 64/262144 | speed -16 (theor. -16), stress 64/262144 | ✓ |
+| 320 | pool source | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+
+#### `pump_reversed_pushes_into_world`: MATCH (2/2)
+
+The pump turned the other way (facing west) pushes from the tank out of the open pipe end: a water source appears there once a bucket went through.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | tank @300 | water x3000 | water x3000 | ✓ |
+| 300 | water placed | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+
+#### `pump_single_source_into_tank`: MATCH (2/2)
+
+The same pump line with one water source (not endless): the source is taken, one bucket arrives.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | tank @200 | water x1000 | water x1000 | ✓ |
+| 200 | source gone | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `spout_fills_bottle`: MATCH (3/3)
+
+A spout two blocks over a depot holding a glass bottle, a bucket of water in the spout: the water bottle and what the spout has left.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | depot @10 | glass_bottle x1 | glass_bottle x1 | ✓ |
+| 40 | depot @40 | potion x1 | potion x1 | ✓ |
+| 40 | spout @40 | water x750 | water x750 | ✓ |
+
+#### `spout_honeyed_apple`: MATCH (2/2)
+
+Create's filling recipe: an apple under a spout of honey becomes a honeyed apple (250 mB).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | depot @60 | honeyed_apple x2 | honeyed_apple x2 | ✓ |
+| 60 | spout @60 | honey x500 | honey x500 | ✓ |
+
+#### `tank_break_top`: MATCH (3/3)
+
+A 1x2 tank with 12 buckets of water loses its top block: the bottom one keeps its own 8 buckets, the rest is lost.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 15 | before | water x12000 | water x12000 | ✓ |
+| 25 | after | water x8000 | water x8000 | ✓ |
+| 25 | height after | `1` | `1` | ✓ |
+
+#### `tanks_square_two_by_two`: MATCH (3/3)
+
+Four tanks in a square form one 2x2 structure with corner windows.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | width | `2` | `2` | ✓ |
+| 10 | nw window | `create:fluid_tank[shape=window_nw]` | `create:fluid_tank[shape=window_nw]` | ✓ |
+| 10 | se window | `create:fluid_tank[shape=window_se]` | `create:fluid_tank[shape=window_se]` | ✓ |
+
+#### `tanks_stack_into_one`: MATCH (4/4)
+
+Two fluid tanks placed one on the other form one structure 1 wide and 2 high (the bottom one leads it).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | height | `2` | `2` | ✓ |
+| 10 | width | `1` | `1` | ✓ |
+| 10 | bottom state | `create:fluid_tank[bottom=true,top=false]` | `create:fluid_tank[bottom=true,top=false]` | ✓ |
+| 10 | top state | `create:fluid_tank[bottom=false,top=true]` | `create:fluid_tank[bottom=false,top=true]` | ✓ |
+
 
 ### belts
 
@@ -693,10 +872,10 @@ Press over the middle of a belt presses each ingot passing under it; results rid
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 103 | belt +100 | iron_ingot x2 @2.5 | iron_ingot x2 @2.47 | ✓ |
+| 103 | belt +100 | iron_ingot x2 @2.5 | iron_ingot x2 @2.5 | ✓ |
 | 303 | depot +300 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 603 | depot +600 | iron_sheet x1 | iron_sheet x1 | ✓ |
-| 603 | belt +600 | iron_sheet x1 @4.75 | iron_sheet x1 @4.83 | ✓ |
+| 603 | belt +600 | iron_sheet x1 @4.75 | iron_sheet x1 @4.75 | ✓ |
 
 #### `belt_reversed`: MATCH (2/2)
 
@@ -1289,5 +1468,50 @@ A water source block beside the wheel (no flow) turns nothing.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 80 | wheel | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+
+### logistics
+
+#### `vault_hopper_fills_controller`: MATCH (3/3)
+
+A hopper over the far end of a 3-long vault puts its items into the structure's first slots, the controller's (one inventory). The hopper is filled once the structure stands (the port forms structures after the level's block entities tick, Create in the vault's own tick: a hopper placed full beside a new vault can hand one item to the part before).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 65 | controller | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 65 | far end | empty | empty | ✓ |
+| 65 | hopper | empty | empty | ✓ |
+
+#### `vault_split_on_break`: MATCH (2/2)
+
+Breaking the middle of a 3-long vault leaves two single vaults.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | west length | `1` | `1` | ✓ |
+| 20 | east length | `1` | `1` | ✓ |
+
+#### `vaults_join_along_x`: MATCH (2/2)
+
+Three item vaults in a row along x form one structure 1 wide and 3 long, led by the west one.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | length | `3` | `3` | ✓ |
+| 10 | width | `1` | `1` | ✓ |
+
+#### `vaults_two_wide`: MATCH (3/3)
+
+A 4x2x2 block of vaults along x: 2 wide, 4 long, not `large` (that is 3 wide).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | length | `4` | `4` | ✓ |
+| 10 | width | `2` | `2` | ✓ |
+| 10 | large | `create:item_vault[large=false]` | `create:item_vault[large=false]` | ✓ |
 
 <!-- /generated -->

@@ -75,6 +75,8 @@ pub enum Look {
     /// `EncasedCogRenderer`: the cog (no shaft) turns inside the casing, with shaft halves on
     /// the faces that have a shaft.
     EncasedCog,
+    /// `PumpRenderer`: the pump's cog turns about its facing.
+    Pump,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -160,6 +162,25 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "speedometer",
     "stressometer",
     "belt",
+    "mechanical_pump",
+    "mechanical_saw",
+    "copper_valve_handle",
+    "white_valve_handle",
+    "orange_valve_handle",
+    "magenta_valve_handle",
+    "light_blue_valve_handle",
+    "yellow_valve_handle",
+    "lime_valve_handle",
+    "pink_valve_handle",
+    "gray_valve_handle",
+    "light_gray_valve_handle",
+    "cyan_valve_handle",
+    "purple_valve_handle",
+    "blue_valve_handle",
+    "brown_valve_handle",
+    "green_valve_handle",
+    "red_valve_handle",
+    "black_valve_handle",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -249,6 +270,20 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 ..Desc::new(f.axis(), f.opposite().bit())
             }
         }
+        // `ValveHandleBlock`: a hand crank (32 rpm, 8 su per rpm) turned a set angle per use,
+        // whose whole block turns (`getRenderedHandle`).
+        p if p.ends_with("valve_handle") => {
+            let f = facing()?;
+            Desc {
+                generator: Generator::Crank {
+                    facing: f,
+                    rpm: 32.0,
+                },
+                capacity: 8.0,
+                look: Look::Whole,
+                ..Desc::new(f.axis(), f.opposite().bit())
+            }
+        }
         "water_wheel" | "large_water_wheel" => {
             let a = axis().or_else(|| facing().map(Dir::axis))?;
             let large = block == "large_water_wheel";
@@ -259,6 +294,51 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 capacity: if large { 128.0 } else { 32.0 },
                 look: Look::Wheel,
                 ..Desc::new(a, both(a))
+            }
+        }
+        // `SawBlock` (`DirectionalAxisKineticBlock`): the axis off its facing that
+        // `axis_along_first` picks, a shaft both ways, 4 su per rpm.
+        "mechanical_saw" => {
+            let f = facing()?;
+            let first = flag("axis_along_first");
+            let a = match f.axis() {
+                Axis::X => {
+                    if first {
+                        Axis::Y
+                    } else {
+                        Axis::Z
+                    }
+                }
+                Axis::Y => {
+                    if first {
+                        Axis::X
+                    } else {
+                        Axis::Z
+                    }
+                }
+                Axis::Z => {
+                    if first {
+                        Axis::X
+                    } else {
+                        Axis::Y
+                    }
+                }
+            };
+            Desc {
+                impact: 4.0,
+                look: Look::None,
+                ..Desc::new(a, both(a))
+            }
+        }
+        // `PumpBlock`: a small cogwheel on its facing's axis with no shaft (`ICogWheel`),
+        // 4 su per rpm.
+        "mechanical_pump" => {
+            let f = facing()?;
+            Desc {
+                cog: Cog::Small,
+                impact: 4.0,
+                look: Look::Pump,
+                ..Desc::new(f.axis(), 0)
             }
         }
         "creative_motor" => {

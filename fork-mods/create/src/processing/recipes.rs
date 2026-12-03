@@ -43,6 +43,8 @@ pub enum Heat {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recipe {
     pub id: String,
+    /// The file's `type`: `create:mixing`, `minecraft:crafting_shapeless`...
+    pub kind: String,
     pub ingredients: Vec<Ingredient>,
     pub fluids: Vec<FluidIngredient>,
     pub results: Vec<Output>,
@@ -93,10 +95,46 @@ fn fluid(o: &serde_json::Map<String, Value>) -> Option<FluidIngredient> {
 
 use mod_api::serde_json;
 
+/// A crafting recipe's `result`.
+fn crafting_result(json: &Value) -> Option<Output> {
+    let result = json.get("result")?;
+    Some(Output {
+        item: result.get("id").and_then(Value::as_str)?.to_owned(),
+        count: result.get("count").and_then(Value::as_u64).unwrap_or(1) as u32,
+        chance: 1.0,
+    })
+}
+
 /// Parse one recipe file.
 pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
     let mut ingredients = Vec::new();
     let mut fluids = Vec::new();
+    let kind = json
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    if kind == "minecraft:crafting_shaped" {
+        // The pattern's keys, row by row: what `ShapedRecipe.getIngredients` lists.
+        let key = json.get("key")?.as_object()?;
+        for row in json.get("pattern")?.as_array()? {
+            for c in row.as_str()?.chars() {
+                if c != ' ' {
+                    ingredients.push(ingredient(key.get(&c.to_string())?)?);
+                }
+            }
+        }
+        return Some(Recipe {
+            id: id.to_owned(),
+            kind,
+            ingredients,
+            fluids,
+            results: vec![crafting_result(json)?],
+            fluid_results: Vec::new(),
+            processing_time: 0,
+            heat: Heat::None,
+        });
+    }
     if json.get("ingredients").is_none() {
         // A vanilla cooking or stonecutting file: one `ingredient`, one `result`.
         let ingredient = ingredient(json.get("ingredient")?)?;
@@ -105,6 +143,7 @@ pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
         let count = result.get("count").and_then(Value::as_u64).unwrap_or(1) as u32;
         return Some(Recipe {
             id: id.to_owned(),
+            kind: kind.clone(),
             ingredients: vec![ingredient],
             fluids: Vec::new(),
             results: vec![Output {
@@ -131,6 +170,11 @@ pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
     }
     let mut results = Vec::new();
     let mut fluid_results = Vec::new();
+    if json.get("results").is_none()
+        && let Some(r) = crafting_result(json)
+    {
+        results.push(r);
+    }
     for v in json
         .get("results")
         .and_then(Value::as_array)
@@ -166,6 +210,7 @@ pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
     };
     Some(Recipe {
         id: id.to_owned(),
+        kind,
         ingredients,
         fluids,
         results,
@@ -191,6 +236,18 @@ impl Ingredient {
 }
 
 impl Recipe {
+    /// `MechanicalPressBlockEntity.canCompress`: a crafting recipe of 4 or 9 of one ingredient.
+    pub fn can_compress(&self) -> bool {
+        self.kind.starts_with("minecraft:crafting_")
+            && matches!(self.ingredients.len(), 4 | 9)
+            && self.ingredients.iter().all(|i| *i == self.ingredients[0])
+    }
+
+    /// `AllRecipeTypes.shouldIgnoreInAutomation`, as Create's own data marks it.
+    pub fn manual_only(&self) -> bool {
+        self.id.ends_with("_manual_only")
+    }
+
     /// A one-ingredient recipe (pressing, milling, crushing, splashing...) for `item`.
     pub fn takes_one(&self, item: &str, tags: &dyn TagCheck) -> bool {
         self.ingredients.len() == 1

@@ -2531,6 +2531,155 @@
      "r": 6
     }
    ]
+  },
+  {
+   "name": "mixing_shapeless_crafting",
+   "what": "Create's mixer runs shapeless crafting recipes of more than one ingredient: gunpowder, blaze powder and coal make three fire charges (64 rpm).",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:gunpowder\",count:1}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:blaze_powder\",count:1}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:coal\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compacting_crafting_nuggets",
+   "what": "A press over a basin compacts nine iron nuggets with the crafting recipe (`canCompress`: 9 of one ingredient).",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:iron_nugget\",count:9}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "saw_cuts_log",
+   "what": "A saw facing up (16 rpm) strips an oak log dropped on it (`create:cutting`) and throws the result out the way its blade turns.",
+   "setup": [
+    "setblock @(2,0,0) create:mechanical_saw[facing=up,axis_along_first=false]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:oak_log\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "saw @20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items around @120",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 4
+    },
+    {
+     "probe": "saw @120",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "saw_cuts_planks_stack",
+   "what": "Four stripped oak logs on the saw: each becomes six planks, all thrown out together.",
+   "setup": [
+    "setblock @(2,0,0) create:mechanical_saw[facing=up,axis_along_first=false]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:stripped_oak_log\",count:4}}"
+   ],
+   "steps": [
+    {
+     "tick": 150
+    },
+    {
+     "probe": "items around @150",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 4
+    }
+   ]
+  },
+  {
+   "name": "saw_onto_depot",
+   "what": "The saw hands its result to a depot on the side its blade turns to.",
+   "setup": [
+    "setblock @(2,0,0) create:mechanical_saw[facing=up,axis_along_first=false]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(2,0,-1) create:depot",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:oak_log\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 120
+    },
+    {
+     "probe": "depot north",
+     "contents": [
+      2,
+      0,
+      -1
+     ]
+    },
+    {
+     "probe": "items around",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 4
+    }
+   ]
   }
  ]
 }

@@ -1,0 +1,481 @@
+{
+ "feature": "fluids",
+ "scenarios": [
+  {
+   "name": "pump_pool_into_tank",
+   "what": "A pump (16 rpm through a meshing cogwheel) pulls from an endless water pool through an open pipe end and pushes into a fluid tank: how much has arrived over time (pressure 16, transfer 8 mB a tick once the flows are complete).",
+   "setup": [
+    "fill @(-1,-1,-1) @(5,-1,1) minecraft:stone",
+    "fill @(0,0,-1) @(0,0,1) minecraft:water",
+    "setblock @(1,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+    "setblock @(2,0,0) create:mechanical_pump[facing=east]",
+    "setblock @(3,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+    "setblock @(4,0,0) create:fluid_tank",
+    "setblock @(1,1,0) create:creative_motor[facing=east]",
+    "setblock @(2,1,0) create:cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "tank @40",
+     "fluids": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "tank @80",
+     "fluids": [
+      4,
+      0,
+      0
+     ],
+     "tol": 40
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "tank @160",
+     "fluids": [
+      4,
+      0,
+      0
+     ],
+     "tol": 40
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "tank @320",
+     "fluids": [
+      4,
+      0,
+      0
+     ],
+     "tol": 40
+    },
+    {
+     "probe": "pump",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "pool source",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:water[level=0]",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pump_single_source_into_tank",
+   "what": "The same pump line with one water source (not endless): the source is taken, one bucket arrives.",
+   "setup": [
+    "fill @(-1,-1,-1) @(5,-1,1) minecraft:stone",
+    "fill @(-1,0,-1) @(-1,0,1) minecraft:stone",
+    "fill @(0,0,-1) @(0,0,-1) minecraft:stone",
+    "fill @(0,0,1) @(0,0,1) minecraft:stone",
+    "setblock @(0,0,0) minecraft:water",
+    "setblock @(1,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+    "setblock @(2,0,0) create:mechanical_pump[facing=east]",
+    "setblock @(3,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+    "setblock @(4,0,0) create:fluid_tank",
+    "setblock @(1,1,0) create:creative_motor[facing=east]",
+    "setblock @(2,1,0) create:cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "tank @200",
+     "fluids": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "source gone",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:water[level=0]",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pump_reversed_pushes_into_world",
+   "what": "The pump turned the other way (facing west) pushes from the tank out of the open pipe end: a water source appears there once a bucket went through.",
+   "setup": [
+    "fill @(-1,-1,-1) @(5,-1,1) minecraft:stone",
+    "setblock @(1,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+    "setblock @(2,0,0) create:mechanical_pump[facing=west]",
+    "setblock @(3,0,0) create:fluid_pipe[east=true,west=true,north=false,south=false,up=false,down=false]",
+    "setblock @(4,0,0) create:fluid_tank",
+    "setblock @(1,1,0) create:creative_motor[facing=east]",
+    "setblock @(2,1,0) create:cogwheel[axis=x]"
+   ],
+   "oracle": [
+    "data merge block @(4,0,0) {TankContent:{Fluid:{id:\"minecraft:water\",amount:4000}}}"
+   ],
+   "horizon": [
+    "data merge block @(4,0,0) {Fluids:[{id:\"minecraft:water\",amount:4000}]}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "tank @300",
+     "fluids": [
+      4,
+      0,
+      0
+     ],
+     "tol": 40
+    },
+    {
+     "probe": "water placed",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:water[level=0]",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tanks_stack_into_one",
+   "what": "Two fluid tanks placed one on the other form one structure 1 wide and 2 high (the bottom one leads it).",
+   "setup": [
+    "setblock @(0,0,0) create:fluid_tank",
+    "setblock @(0,1,0) create:fluid_tank"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "height",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Height"
+    },
+    {
+     "probe": "width",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Size"
+    },
+    {
+     "probe": "bottom state",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "create:fluid_tank[bottom=true,top=false]",
+      "create:fluid_tank[bottom=true,top=true]"
+     ]
+    },
+    {
+     "probe": "top state",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:fluid_tank[bottom=false,top=true]",
+      "create:fluid_tank[bottom=true,top=true]"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tanks_square_two_by_two",
+   "what": "Four tanks in a square form one 2x2 structure with corner windows.",
+   "setup": [
+    "fill @(0,0,0) @(1,0,1) create:fluid_tank"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "width",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Size"
+    },
+    {
+     "probe": "nw window",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "create:fluid_tank[shape=window_nw]",
+      "create:fluid_tank[shape=window]",
+      "create:fluid_tank[shape=plain]"
+     ]
+    },
+    {
+     "probe": "se window",
+     "block": [
+      1,
+      0,
+      1
+     ],
+     "is": [
+      "create:fluid_tank[shape=window_se]",
+      "create:fluid_tank[shape=window]",
+      "create:fluid_tank[shape=plain]"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "spout_fills_bottle",
+   "what": "A spout two blocks over a depot holding a glass bottle, a bucket of water in the spout: the water bottle and what the spout has left.",
+   "setup": [
+    "setblock @(0,0,0) create:depot",
+    "setblock @(0,2,0) create:spout",
+    "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:glass_bottle\",count:1}}"
+   ],
+   "oracle": [
+    "data merge block @(0,2,0) {Tanks:[{TankContent:{Fluid:{id:\"minecraft:water\",amount:1000}}}]}"
+   ],
+   "horizon": [
+    "data merge block @(0,2,0) {Fluids:[{id:\"minecraft:water\",amount:1000}]}"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "depot @10",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "depot @40",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "spout @40",
+     "fluids": [
+      0,
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "spout_honeyed_apple",
+   "what": "Create's filling recipe: an apple under a spout of honey becomes a honeyed apple (250 mB).",
+   "setup": [
+    "setblock @(0,0,0) create:depot",
+    "setblock @(0,2,0) create:spout",
+    "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:apple\",count:2}}"
+   ],
+   "oracle": [
+    "data merge block @(0,2,0) {Tanks:[{TankContent:{Fluid:{id:\"create:honey\",amount:1000}}}]}"
+   ],
+   "horizon": [
+    "data merge block @(0,2,0) {Fluids:[{id:\"create:honey\",amount:1000}]}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "depot @60",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "spout @60",
+     "fluids": [
+      0,
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "drain_empties_bucket",
+   "what": "A water bucket dropped onto an item drain: its water goes into the drain, the empty bucket goes on and out.",
+   "setup": [
+    "setblock @(0,0,0) create:item_drain",
+    "summon item @(0.5,1.2,0.5) {Item:{id:\"minecraft:water_bucket\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "drain @60",
+     "fluids": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "buckets around",
+     "items": [
+      0,
+      0,
+      0
+     ],
+     "r": 3
+    }
+   ]
+  },
+  {
+   "name": "basin_dough_by_mixing",
+   "what": "Mixer (64 rpm) over a basin with a bucket of water and wheat flour: dough, the water used.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"create:wheat_flour\",count:1}}"
+   ],
+   "oracle": [
+    "data merge block @(2,0,0) {InputTanks:[{TankContent:{Fluid:{id:\"minecraft:water\",amount:1000}}}]}"
+   ],
+   "horizon": [
+    "data merge block @(2,0,0) {Fluids:[{},{},{id:\"minecraft:water\",amount:1000},{}]}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "basin items",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "basin fluids",
+     "fluids": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tank_break_top",
+   "what": "A 1x2 tank with 12 buckets of water loses its top block: the bottom one keeps its own 8 buckets, the rest is lost.",
+   "setup": [
+    "setblock @(0,0,0) create:fluid_tank",
+    "setblock @(0,1,0) create:fluid_tank"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd_oracle": "data merge block @(0,0,0) {TankContent:{Fluid:{id:\"minecraft:water\",amount:12000}}}"
+    },
+    {
+     "cmd_horizon": "data merge block @(0,0,0) {Fluids:[{id:\"minecraft:water\",amount:12000}]}"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "before",
+     "fluids": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(0,1,0) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "after",
+     "fluids": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "height after",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Height"
+    }
+   ]
+  }
+ ]
+}

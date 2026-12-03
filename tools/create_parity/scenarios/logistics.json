@@ -1,0 +1,162 @@
+{
+ "feature": "logistics",
+ "scenarios": [
+  {
+   "name": "vaults_join_along_x",
+   "what": "Three item vaults in a row along x form one structure 1 wide and 3 long, led by the west one.",
+   "setup": [
+    "setblock @(0,0,0) create:item_vault[axis=x]",
+    "setblock @(1,0,0) create:item_vault[axis=x]",
+    "setblock @(2,0,0) create:item_vault[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "length",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Length"
+    },
+    {
+     "probe": "width",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Size"
+    }
+   ]
+  },
+  {
+   "name": "vaults_two_wide",
+   "what": "A 4x2x2 block of vaults along x: 2 wide, 4 long, not `large` (that is 3 wide).",
+   "setup": [
+    "fill @(0,0,0) @(3,1,1) create:item_vault[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "length",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Length"
+    },
+    {
+     "probe": "width",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Size"
+    },
+    {
+     "probe": "large",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "create:item_vault[large=true]",
+      "create:item_vault[large=false]"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "vault_hopper_fills_controller",
+   "what": "A hopper over the far end of a 3-long vault puts its items into the structure's first slots, the controller's (one inventory). The hopper is filled once the structure stands (the port forms structures after the level's block entities tick, Create in the vault's own tick: a hopper placed full beside a new vault can hand one item to the part before).",
+   "setup": [
+    "setblock @(0,0,0) create:item_vault[axis=x]",
+    "setblock @(1,0,0) create:item_vault[axis=x]",
+    "setblock @(2,0,0) create:item_vault[axis=x]",
+    "setblock @(2,1,0) minecraft:hopper[facing=down]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "item replace block @(2,1,0) container.0 with minecraft:iron_ingot 5"
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "controller",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "far end",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "hopper",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "vault_split_on_break",
+   "what": "Breaking the middle of a 3-long vault leaves two single vaults.",
+   "setup": [
+    "setblock @(0,0,0) create:item_vault[axis=x]",
+    "setblock @(1,0,0) create:item_vault[axis=x]",
+    "setblock @(2,0,0) create:item_vault[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "setblock @(1,0,0) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "west length",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "Length"
+    },
+    {
+     "probe": "east length",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": "Length"
+    }
+   ]
+  }
+ ]
+}

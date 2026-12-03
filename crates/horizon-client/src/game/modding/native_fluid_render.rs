@@ -3,10 +3,12 @@
 use super::{Game, native_block_entity_draw::BlockEntityDraw};
 use glam::Vec3;
 use horizon_client::{
+    fluid_models,
     fluid_render::{NativeFluidRenderOptions, fluid_box, fluid_light},
     gfx::FLUID_OVERLAY,
     mesher::Vertex,
 };
+use horizon_assets::item_model::FluidAppearance;
 use mod_api::{FluidBoxError, FluidBoxOptions, FluidStack};
 
 impl Game<'_> {
@@ -35,16 +37,25 @@ impl Game<'_> {
     }
 }
 
-/// The still sprite, `0xAARRGGBB` stack tint and luminosity of a fluid the engine draws.
-/// Components and other fluids are refused rather than guessed.
-fn fluid_visual(stack: &FluidStack) -> Option<(&'static str, u32, u8)> {
+/// The still sprite, `0xAARRGGBB` stack tint and luminosity of a fluid the engine draws: water,
+/// lava, and a mod's fluid by the still sprite and tint its look and model give it (what an item
+/// holding it draws, [`fluid_models::item_appearance`]). Components and fluids nothing draws are
+/// refused rather than guessed.
+fn fluid_visual(
+    stack: &FluidStack,
+    mod_look: impl FnOnce(&str) -> Option<FluidAppearance>,
+) -> Option<(String, u32, u8)> {
     if stack.has_components() {
         return None;
     }
     match mod_api::__private::fluid_id(stack.key()?)? {
-        "minecraft:water" => Some(("minecraft:block/water_still", 0xFF3F_76E4, 0)),
-        "minecraft:lava" => Some(("minecraft:block/lava_still", 0xFFFF_FFFF, 15)),
-        _ => None,
+        "minecraft:water" => Some(("minecraft:block/water_still".into(), 0xFF3F_76E4, 0)),
+        "minecraft:lava" => Some(("minecraft:block/lava_still".into(), 0xFFFF_FFFF, 15)),
+        id if id.starts_with("minecraft:") => None,
+        id => {
+            let look = mod_look(id)?;
+            Some((look.still, look.tint as u32, 0))
+        }
     }
 }
 
@@ -55,11 +66,12 @@ fn draw_fluid_box(
     bounds: [f32; 6],
     options: FluidBoxOptions,
 ) -> Result<(), FluidBoxError> {
-    let (sprite, tint, luminosity) = fluid_visual(stack).ok_or(FluidBoxError::UnsupportedFluid)?;
+    let (sprite, tint, luminosity) =
+        fluid_visual(stack, fluid_models::item_appearance).ok_or(FluidBoxError::UnsupportedFluid)?;
     if stack.amount == 0 {
         return Ok(());
     }
-    let layer = sprite_layer(sprite).ok_or(FluidBoxError::MissingSprite)?;
+    let layer = sprite_layer(&sprite).ok_or(FluidBoxError::MissingSprite)?;
     let pose = draw.pose();
     let light = fluid_light(draw.light(), luminosity);
     let argb = options.argb.unwrap_or(tint);
@@ -155,6 +167,24 @@ mod tests {
                 .iter()
                 .all(|v| v.light == 0xF0C0 && v.color == 0x8033_2211)
         );
+    }
+
+    /// A mod's fluid is drawn with the still sprite and tint an item holding it draws; one with
+    /// no look is refused.
+    #[test]
+    fn a_mod_fluid_draws_its_items_still_sprite_and_tint() {
+        let chocolate = stack("test:potion", 1000);
+        let look = |id: &str| {
+            (id == "test:potion").then(|| FluidAppearance {
+                still: "test:fluid/chocolate_still".into(),
+                tint: 0xFF62_2020_u32 as i32,
+            })
+        };
+        assert_eq!(
+            fluid_visual(&chocolate, look),
+            Some(("test:fluid/chocolate_still".into(), 0xFF62_2020, 0))
+        );
+        assert_eq!(fluid_visual(&chocolate, |_| None), None);
     }
 
     #[test]
