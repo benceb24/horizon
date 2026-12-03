@@ -239,6 +239,8 @@ pub(super) struct Draw {
     /// A beam's translucent glow (`RenderTypes.beaconBeam(true)`): drawn after the cores, with
     /// the beam program's pipeline that writes no depth.
     pub beam_glow: bool,
+    /// A block entity's baked block model (`terrain_model`): drawn with the block atlas bound.
+    pub terrain: bool,
 }
 
 /// Which entity runs a pack's shadow pass draws (2.4, 3.2).
@@ -288,6 +290,10 @@ pub(super) struct PackEntities {
     scratch: Vec<Vertex>,
     uniforms: Vec<u8>,
     pub draws: Vec<Draw>,
+    /// The pack's block atlas: each sprite layer's place (`PackAtlas::rects_table`) and the
+    /// atlas's size. With it, block entities' baked block models (`terrain_model`, drawn from the
+    /// sprite arrays) go to the pack too, as `Draw::terrain` draws; without it Horizon draws them.
+    pub block_sprites: Option<(Vec<u32>, [u32; 2])>,
 }
 
 impl PackEntities {
@@ -331,6 +337,7 @@ impl PackEntities {
             scratch: Vec::new(),
             uniforms: Vec::new(),
             draws: Vec::new(),
+            block_sprites: None,
         }
     }
 
@@ -476,21 +483,37 @@ impl PackEntities {
         let (mut beam_faces, mut beam_glow) = (Vec::new(), Vec::new());
         let mut water_patches = Vec::new();
         let mut without_fluids = Vec::new();
+        let (mut terrain_faces, mut terrain_native) = (Vec::new(), Vec::new());
         for (span, range, material) in material_runs(entities, spans, drawn) {
             let run_start = range.start as u32;
-            let whole = &entities[range];
+            let original = &entities[range];
+            let whole = original;
             // A native fluid carries sprite-array UVs, not shared-atlas UVs.
             // Keep it in its own material even when a shader pack draws the
             // model in the same block-entity run. Do not corrupt either UV space.
-            let whole: &[Vertex] = if whole
+            // A baked block model (`terrain_model`) moves to the pack's block atlas instead,
+            // so the pack's gbuffers write its normal and material as they do for the
+            // block entity's other parts (drawn by Horizon, they would keep whatever the
+            // pack's buffers held there: sky or water, which the pack then lights).
+            terrain_faces.clear();
+            terrain_native.clear();
+            let filtered = whole
                 .chunks(4)
-                .any(|q| super::is_native_terrain(q[0].layer))
-            {
+                .any(|q| super::is_native_terrain(q[0].layer));
+            let whole: &[Vertex] = if filtered {
                 without_fluids.clear();
                 for quad in whole.chunks(4) {
                     if super::is_native_terrain(quad[0].layer) {
-                        if !span.hidden {
-                            rest.extend_from_slice(quad);
+                        let moved = (self.block_sprites.as_ref())
+                            .filter(|_| quad[0].layer & 0xffff != super::FLUID_OVERLAY)
+                            .and_then(|(rects, size)| in_block_atlas(quad, rects, *size));
+                        match moved {
+                            Some(moved) => {
+                                terrain_faces.extend_from_slice(&moved);
+                                terrain_native.extend_from_slice(quad);
+                            }
+                            None if !span.hidden => rest.extend_from_slice(quad),
+                            None => {}
                         }
                     } else {
                         without_fluids.extend_from_slice(quad);
@@ -513,7 +536,7 @@ impl PackEntities {
                 || whole
                     .chunks(4)
                     .any(|q| q[0].layer & 0xffff == super::entity_batch::WATER_MASK_OVERLAY);
-            let parts: [(&[Vertex], Part); 5] = if split {
+            let parts: [(&[Vertex], Part); 6] = if split {
                 other.clear();
                 portal_faces.clear();
                 beam_faces.clear();
@@ -539,10 +562,12 @@ impl PackEntities {
                     (&beam_faces, Part::Beam),
                     (&beam_glow, Part::BeamGlow),
                     (&water_patches, Part::WaterMask),
+                    (&terrain_faces, Part::Terrain),
                 ]
             } else {
                 [
                     (whole, Part::Plain),
+                    (&terrain_faces, Part::Terrain),
                     (&[], Part::Plain),
                     (&[], Part::Plain),
                     (&[], Part::Plain),
@@ -562,6 +587,7 @@ impl PackEntities {
                         plain(run)
                             || (p == DESTROY && run.iter().all(|v| matches!(v.layer, 11 | 12)))
                     }),
+                    Part::Terrain => material.filter(|&p| matches!(p, BLOCK | BLOCK_TRANSLUCENT)),
                 };
                 let pack = program.is_some_and(|p| drawn[p]) && !span.hidden;
                 // Portal faces cast too (a pack's shadow pass sees block entities whole, as Iris
@@ -569,7 +595,12 @@ impl PackEntities {
                 let casts = !matches!(part, Part::Beam | Part::BeamGlow | Part::WaterMask)
                     && program.is_some_and(|p| shadow.cast(&span, p));
                 if !pack && !span.hidden {
-                    extend_without_portals(rest, run);
+                    if part == Part::Terrain {
+                        // Horizon draws the model as it came, from the sprite arrays.
+                        rest.extend_from_slice(&terrain_native);
+                    } else {
+                        extend_without_portals(rest, run);
+                    }
                 }
                 let Some(program) = program.filter(|_| pack || casts) else {
                     continue;
@@ -581,10 +612,17 @@ impl PackEntities {
                 }
                 // A run copied whole keeps its vertices' order, for `at_velocity`; so does the
                 // start of a split one copied as it is (a boat's hull before its water patch).
-                let in_order = !split
-                    || (part == Part::Plain
-                        && bytemuck::cast_slice::<_, u8>(&whole[..run.len().min(whole.len())])
-                            == bytemuck::cast_slice::<_, u8>(run));
+                // A run moved to the block atlas keeps it when it is the whole run.
+                let in_order = match part {
+                    Part::Terrain => terrain_native.len() == original.len(),
+                    _ if !split && !filtered => true,
+                    _ => {
+                        part == Part::Plain
+                            && bytemuck::cast_slice::<_, u8>(
+                                &original[..run.len().min(original.len())],
+                            ) == bytemuck::cast_slice::<_, u8>(run)
+                    }
+                };
                 if in_order {
                     copied.push((run_start, posed + start, run.len() as u32));
                 }
@@ -702,6 +740,7 @@ impl PackEntities {
             portal: part == Part::Portal,
             water_mask: part == Part::WaterMask,
             beam_glow: part == Part::BeamGlow,
+            terrain: part == Part::Terrain,
         });
     }
 }
@@ -741,6 +780,8 @@ enum Part {
     BeamGlow,
     /// A boat's water patch: depth only (`Draw::water_mask`).
     WaterMask,
+    /// Baked block models moved into the block atlas (`Draw::terrain`).
+    Terrain,
 }
 
 /// Beam faces (`block_entity_render::beam`: layer 6, v counting the sprite's repeats up the
@@ -802,6 +843,39 @@ fn beam_segments(run: &[Vertex], out: &mut Vec<Vertex>) {
 /// entity shader would put its screen-projected starfield into the pack's buffers as if they
 /// were its own frame (misplaced where the pack renders at another size), so a portal the pack
 /// does not draw (its programs not there, or not yet) is better left out.
+/// A quad of a baked block model drawn by a block entity (`terrain_model::draw_model`: the
+/// sprite layer in the layer's high 16 bits, UVs within that sprite, the normal as floats) as a
+/// shader pack's block entities read it: block atlas UVs (`rects`: each layer's top left corner
+/// `x | y << 16` and side, in pixels of an atlas `size` big), the normal as signed bytes, no
+/// overlay. UVs past their sprite are clamped, as terrain's are in the atlas. `None` for a layer
+/// the atlas doesn't hold.
+fn in_block_atlas(quad: &[Vertex], rects: &[u32], size: [u32; 2]) -> Option<[Vertex; 4]> {
+    let layer = (quad.first()?.layer >> 16) as usize;
+    let (&corner, &side) = (rects.get(2 * layer)?, rects.get(2 * layer + 1)?);
+    if size[0] == 0 || size[1] == 0 {
+        return None;
+    }
+    let origin = [corner & 0xffff, corner >> 16].map(|v| v as f32);
+    let scale = [side as f32 / size[0] as f32, side as f32 / size[1] as f32];
+    let mut out: [Vertex; 4] = std::array::from_fn(|i| quad[i]);
+    for v in &mut out {
+        v.uv = std::array::from_fn(|i| {
+            origin[i] / size[i] as f32 + v.uv[i].clamp(0.0, 1.0) * scale[i]
+        });
+        let z = f32::from_ne_bytes(v.normal.map(|b| b as u8));
+        let n = [v.glint_uv[0], v.glint_uv[1], z];
+        v.normal = if n.iter().all(|c| c.is_finite()) {
+            let [x, y, z] = n.map(|c| (c.clamp(-1.0, 1.0) * 127.0).round() as i8);
+            [x, y, z, 0]
+        } else {
+            [0; 4]
+        };
+        v.glint_uv = [0.0; 2];
+        v.layer = 0;
+    }
+    Some(out)
+}
+
 fn extend_without_portals(rest: &mut Vec<Vertex>, run: &[Vertex]) {
     for quad in run.chunks(4) {
         if !quad.iter().all(|v| matches!(v.layer & 0xffff, 6 | 9 | 10)) {
@@ -1025,6 +1099,36 @@ pub fn runs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn baked_block_models_read_the_block_atlas_with_byte_normals() {
+        // Layer 4 at (32, 16), 16 wide, in a 64x32 atlas; a face whose normal points west.
+        let rects = [0, 16, 16, 16, 32, 16, 16 << 16, 16, 32 | 16 << 16, 16];
+        let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.5, -0.5]];
+        let quad: Vec<Vertex> = corners
+            .iter()
+            .map(|&uv| Vertex {
+                uv,
+                layer: super::super::TERRAIN_MODEL_SOLID_OVERLAY | 4 << 16,
+                normal: 0.0f32.to_ne_bytes().map(|b| b as i8),
+                glint_uv: [-1.0, 0.0],
+                light: 0x00f0_0050,
+                ..bytemuck::Zeroable::zeroed()
+            })
+            .collect();
+        let out = in_block_atlas(&quad, &rects, [64, 32]).expect("layer 4 is in the atlas");
+        let uvs: Vec<[f32; 2]> = out.iter().map(|v| v.uv).collect();
+        assert_eq!(
+            uvs,
+            [[0.5, 0.5], [0.5, 1.0], [0.75, 1.0], [0.75, 0.5]],
+            "the sprite's cell, UVs past it clamped"
+        );
+        for v in &out {
+            assert_eq!(v.normal, [-127, 0, 0, 0]);
+            assert_eq!((v.layer, v.glint_uv, v.light), (0, [0.0; 2], 0x00f0_0050));
+        }
+        assert!(in_block_atlas(&quad[..4], &rects[..6], [64, 32]).is_none());
+    }
 
     #[test]
     fn destroy_stage_uses_the_pack_only_when_a_program_is_available() {
