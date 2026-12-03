@@ -70,6 +70,8 @@ pub enum Look {
     Mixer,
     /// The fan: its propeller turns.
     Fan,
+    /// A belt part, with a pulley at its ends.
+    Belt,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -87,6 +89,8 @@ pub struct Desc {
     /// Stress units per rpm this generator gives (`BlockStressValues.getCapacity`).
     pub capacity: f32,
     pub look: Look,
+    /// A belt part's facing: its parts turn together.
+    pub belt: Option<Dir>,
 }
 
 impl Desc {
@@ -100,6 +104,7 @@ impl Desc {
             impact: 0.0,
             capacity: 0.0,
             look: Look::ShaftHalves,
+            belt: None,
         }
     }
 
@@ -151,6 +156,7 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "crushing_wheel",
     "speedometer",
     "stressometer",
+    "belt",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -302,6 +308,21 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 impact: 8.0,
                 look: Look::Whole,
                 ..Desc::new(a, both(a))
+            }
+        }
+        "belt" => {
+            // `BeltBlock`: the pulleys at its ends turn across its facing.
+            let f = facing()?;
+            let a = if f.axis() == Axis::X {
+                Axis::Z
+            } else {
+                Axis::X
+            };
+            let pulley = prop("part").is_some_and(|p| p != "middle");
+            Desc {
+                look: Look::Belt,
+                belt: Some(f),
+                ..Desc::new(a, if pulley { both(a) } else { 0 })
             }
         }
         "speedometer" | "stressometer" => {

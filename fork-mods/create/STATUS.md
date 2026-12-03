@@ -102,3 +102,18 @@ aren't pushed out of a basin's side (only taken by hand or hopper).
   `create:config_filter` placement replaced by `minecraft:biome`). Checked: 253 zinc ore and 441
   deepslate zinc ore in a 48x130x48 sample of a new world. The striated stone layers (asurine,
   crimsite, ochrum, veridium...) use Create's own `create:layered_ore` feature and don't generate.
+
+## Slice 4: logistics (in progress)
+
+- Mechanical belts, horizontal (`src/logistics/belt.rs`): a belt connector used on two shafts at
+  one height, lined up across their axis and at most 20 apart, lays `start`/`middle`/`end` belt
+  parts between them; the ends are pulleys in the kinetic network and every part turns together.
+  Dropped items on the belt move `|rpm|/480` blocks a tick along `getMovementFacing`, kept on the
+  middle line; at the end they go onto an empty depot, or roll off. Belt parts and pulley shafts
+  drawn (the belt texture doesn't scroll).
+- Checked in the game: two shafts 5 apart become a 6-block belt turning at 16 rpm; an iron ingot
+  rides it onto the depot at its end.
+
+Gaps of slice 4: sloped and vertical belts, belts carrying entities other than items, belt
+casings, items placed on belts by hand, funnels, chutes, tunnels, the mechanical arm and the
+deployer.

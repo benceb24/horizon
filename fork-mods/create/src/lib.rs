@@ -16,6 +16,7 @@ use mod_api::{
 };
 
 pub mod kinetics;
+pub mod logistics;
 pub mod placement;
 pub mod processing;
 pub mod recipes;
@@ -23,6 +24,10 @@ pub mod render;
 
 use kinetics::kinds::{Generator, KINETIC_BLOCKS};
 use kinetics::world::{self as kw, Kinetics};
+
+/// Players' first belt connector clicks.
+static BELT_CLICKS: std::sync::LazyLock<logistics::belt::Pending> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The mod's session state.
 #[derive(Default)]
@@ -94,6 +99,7 @@ impl BlockPart for CreateBlock {
             "depot" => processing::depot::on_use(host, event.click),
             "basin" => processing::basin::on_use(host, event.click),
             "blaze_burner" => processing::basin::feed_burner(host, event.click),
+            "shaft" => logistics::belt::connector_click(host, &BELT_CLICKS, event.click),
             _ => None,
         }
     }
@@ -145,6 +151,7 @@ impl BlockEntityPart for KineticEntity {
                 | "millstone"
                 | "mechanical_mixer"
                 | "encased_fan"
+                | "belt"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -172,6 +179,20 @@ impl BlockEntityPart for KineticEntity {
                 if !out.changed {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                 }
+                return;
+            }
+            kinetics::kinds::Look::Belt => {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                let start = level.block_property(&*host, pos, "part").as_deref() == Some("start");
+                if !start {
+                    return;
+                }
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                let facing = level
+                    .block_property(&*host, pos, "facing")
+                    .and_then(|f| kinetics::geometry::Dir::parse(&f))
+                    .unwrap_or(kinetics::geometry::Dir::North);
+                logistics::belt::tick(host, level, pos, facing, speed);
                 return;
             }
             kinetics::kinds::Look::Fan => {

@@ -26,7 +26,7 @@ pub struct Models {
 }
 
 /// The parts, each with the direction it points to in its own file.
-const PARTS: [(&str, &str, Dir); 8] = [
+const PARTS: [(&str, &str, Dir); 11] = [
     ("shaft_half", "create:block/shaft_half", Dir::South),
     ("crank_handle", "create:block/hand_crank/handle", Dir::North),
     (
@@ -59,6 +59,9 @@ const PARTS: [(&str, &str, Dir); 8] = [
         "create:block/encased_fan/propeller",
         Dir::Up,
     ),
+    ("belt_start", "create:block/belt/start", Dir::South),
+    ("belt_middle", "create:block/belt/middle", Dir::South),
+    ("belt_end", "create:block/belt/end", Dir::South),
 ];
 
 /// The blockstate quarter turns (x, y) that point a model drawn towards `from` towards `to`.
@@ -345,6 +348,28 @@ pub fn draw(
             if let Some(model) = models.get("shaft_half", facing.opposite()) {
                 draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
                 let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+        }
+        Look::Belt => {
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::North);
+            let part = prop("part").unwrap_or_default();
+            let model = match part.as_str() {
+                "start" => "belt_start",
+                "end" => "belt_end",
+                _ => "belt_middle",
+            };
+            if let Some(m) = models.get(model, facing) {
+                let _ = draw.terrain_model(m, TerrainModelOptions::default());
+            }
+            if part != "middle"
+                && let Some(shaft) =
+                    host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
                 draw.still();
             }
         }

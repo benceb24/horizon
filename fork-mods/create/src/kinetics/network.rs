@@ -118,6 +118,13 @@ pub fn modifier(
     diff: Pos,
 ) -> f32 {
     let unit = Dir::from_offset(diff);
+    // Belt parts in a row turn together.
+    if let (Some(a), Some(b), Some(d)) = (from.belt, to.belt, unit)
+        && a == b
+        && d.axis() == a.axis()
+    {
+        return 1.0;
+    }
     if let Some(d) = unit
         && from.has_shaft(d)
         && to.has_shaft(d.opposite())
