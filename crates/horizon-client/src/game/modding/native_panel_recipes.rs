@@ -36,7 +36,7 @@ const CHANCE_STEP: f32 = 26.0;
 
 /// Recipes a page may show, slots in one, stacks a slot cycles, and tabs.
 const RECIPES: usize = 256;
-const RECIPE_SLOTS: usize = 27;
+const RECIPE_SLOTS: usize = 81;
 const RESULTS: usize = 4;
 const FLUIDS: usize = 8;
 const SLOT_STACKS: usize = 64;
@@ -68,8 +68,8 @@ impl RecipePage {
             .into_iter()
             .take(RECIPES)
             .map(|r| BrowserRecipe {
-                width: r.width.clamp(1, 3),
-                height: r.height.clamp(1, 3),
+                width: r.width.clamp(1, 9),
+                height: r.height.clamp(1, 9),
                 slots: r.slots.into_iter().take(RECIPE_SLOTS).map(cycle).collect(),
                 results: r
                     .results
