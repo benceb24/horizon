@@ -67,6 +67,7 @@ pub enum FeatureDefinition {
     ReplaceBlock(ReplaceBlockFeature),
     ScatteredOre(ScatteredOreFeature),
     Ore(super::ore_feature::OreFeature),
+    LayeredOre(super::layered_ore::LayeredOreFeature),
     Tree(Box<super::tree::TreeFeature>),
     VegetationPatch(Box<super::vegetation::VegetationPatchFeature>),
     Coral(Box<super::vegetation::CoralFeature>),
@@ -568,6 +569,15 @@ impl FeatureDefinition {
                 remaining,
             )
             .map(Self::Ore),
+            "horizon:layered_ore" => super::layered_ore::LayeredOreFeature::decode(
+                json,
+                blocks.ok_or_else(|| {
+                    DecodeError::Registry("feature block bindings unavailable".into())
+                })?,
+                depth,
+                remaining,
+            )
+            .map(Self::LayeredOre),
             "minecraft:scattered_ore" => ScatteredOreFeature::decode(
                 json,
                 blocks.ok_or_else(|| {
@@ -1024,6 +1034,7 @@ impl FeatureDefinition {
                 .place(world, random, origin)
                 .map_err(FeatureExecutionError::Basic),
             Self::Ore(feature) => feature.place(world, random, origin),
+            Self::LayeredOre(feature) => feature.place(world, random, origin),
             Self::VegetationPatch(feature) => {
                 feature.place(world, random, origin, &mut |f, w, r, p| {
                     f.place_in(&mut placer, w, r, p, run)

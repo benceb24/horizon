@@ -47,6 +47,7 @@ mod generator_structures;
 pub(crate) use generator_structures::tag_json;
 pub mod height_provider;
 pub mod iceberg;
+pub mod layered_ore;
 pub mod live;
 mod long_set;
 pub mod material_condition;
