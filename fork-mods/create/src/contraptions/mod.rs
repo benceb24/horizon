@@ -131,6 +131,10 @@ pub fn attached_towards(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir)
     {
         return facing.is_some_and(|f| f.opposite() == d);
     }
+    // `SailBlock`: attached to every neighbour in its plane.
+    if crate::contraptions::bearing::is_sail(&id) {
+        return facing.is_some_and(|f| f.axis() != d.axis());
+    }
     if prop("hanging").as_deref() == Some("true") {
         return d == Dir::Up;
     }
