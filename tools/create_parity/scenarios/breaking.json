@@ -1,0 +1,522 @@
+{
+ "feature": "breaking",
+ "scenarios": [
+  {
+   "name": "break_shaft",
+   "what": "`setblock ... destroy` of create:shaft[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_cogwheel",
+   "what": "`setblock ... destroy` of create:cogwheel[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_large_cogwheel",
+   "what": "`setblock ... destroy` of create:large_cogwheel[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:large_cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_gearbox",
+   "what": "`setblock ... destroy` of create:gearbox[axis=y]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:gearbox[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_clutch",
+   "what": "`setblock ... destroy` of create:clutch[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:clutch[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_gearshift",
+   "what": "`setblock ... destroy` of create:gearshift[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:gearshift[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_hand_crank",
+   "what": "`setblock ... destroy` of create:hand_crank[facing=up]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:hand_crank[facing=up]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_creative_motor",
+   "what": "`setblock ... destroy` of create:creative_motor[facing=up]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:creative_motor[facing=up]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_water_wheel",
+   "what": "`setblock ... destroy` of create:water_wheel[facing=up]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:water_wheel[facing=up]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_mechanical_press",
+   "what": "`setblock ... destroy` of create:mechanical_press[facing=east]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:mechanical_press[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_mechanical_mixer",
+   "what": "`setblock ... destroy` of create:mechanical_mixer: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:mechanical_mixer"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_millstone",
+   "what": "`setblock ... destroy` of create:millstone: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:millstone"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_basin",
+   "what": "`setblock ... destroy` of create:basin: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:basin"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_depot",
+   "what": "`setblock ... destroy` of create:depot: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:depot"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_encased_fan",
+   "what": "`setblock ... destroy` of create:encased_fan[facing=up]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:encased_fan[facing=up]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_andesite_encased_shaft",
+   "what": "`setblock ... destroy` of create:andesite_encased_shaft[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:andesite_encased_shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_andesite_encased_cogwheel",
+   "what": "`setblock ... destroy` of create:andesite_encased_cogwheel[axis=x]: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:andesite_encased_cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_blaze_burner",
+   "what": "`setblock ... destroy` of create:blaze_burner: what it drops.",
+   "setup": [
+    "setblock @(2,1,0) create:blaze_burner"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "break_blaze_burner_lit",
+   "what": "Breaking a kindled blaze burner.",
+   "setup": [],
+   "oracle": [
+    "setblock @(2,1,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
+   ],
+   "horizon": [
+    "setblock @(2,1,0) create:blaze_burner{BurnTime:10000}"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air destroy"
+    },
+    {
+     "tick": 3
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  }
+ ]
+}
