@@ -31,6 +31,8 @@ pub const BLOCK: &str = "create:cart_assembler";
 const COOLDOWN: i64 = 8;
 /// `IBaseRailBlockExtension.getRailMaxSpeed`.
 const RAIL_MAX_SPEED: f64 = 0.4;
+/// The cart's motion a stall holds, in the structure's data (`CachedMotion`).
+const CACHED_MOTION: &str = "CachedMotion";
 
 /// Carts handed to assemblers this tick (`assembleNextTick`: the first one stays), by level.
 static PENDING: Mutex<Vec<(String, [i32; 3], EntityRef)>> = Mutex::new(Vec::new());
@@ -486,6 +488,19 @@ fn tick_one(
     }
     // Seated again each tick: the seat isn't saved with the world.
     let _ = host.set_structure_vehicle(id, Some(cart));
+    // The actors' contexts live in this map, not in the world: after a reload, or a cart put
+    // back from its item, the contraption takes its actors up again (Create saves its
+    // `MovementContext`s with the contraption entity), and a cart that was stalled goes on
+    // with the motion it had (`CachedMotion`).
+    if !state.contains_key(&super::actors::ACTORS.into()) {
+        super::actors::start(host, id, state);
+        if let Some(Tag::List(l)) = info.data.get(&CACHED_MOTION.into())
+            && !state.contains_key(&"HorizonMotion".into())
+        {
+            state.insert("HorizonMotion".into(), Tag::List(l.clone()));
+            state.insert("HorizonStalled".into(), crate::kinetics::world::bool_tag(true));
+        }
+    }
     let velocity = cart.velocity(&*host).unwrap_or([0.0; 3]);
     let prev = match state.get(&"HorizonPrev".into()) {
         Some(Tag::List(l)) if l.len() == 3 => {
@@ -572,7 +587,7 @@ fn tick_one(
     }
     state.insert("Yaw".into(), f32_tag(yaw));
     let stalled = if !rotating || !pause {
-        super::actors::tick(host, level, state, super::actors::Drive { bearing: None })
+        super::actors::tick(host, level, state, super::actors::Drive { bearing: None, mounted: true })
     } else {
         was_stalled
     };
@@ -617,10 +632,25 @@ fn tick_one(
     }
     let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
     let _ = host.set_structure_pose(id, StructurePose { position, rotation });
-    // The yaw goes with the structure (it is saved with the world).
-    if (data_f32(info, "Yaw") - yaw).abs() > 0.01 {
-        let mut data = info.data.clone();
+    // The yaw and the motion a stall holds go with the structure (saved with the world). The
+    // actors may have changed its data this tick (`Stalled`, `Anim`): build on what it has now.
+    let cached = state.get(&"HorizonMotion".into()).cloned();
+    let mut data = host
+        .structure_info(id)
+        .map_or_else(|| info.data.clone(), |i| i.data);
+    let mut changed = false;
+    if (get_f32(&data, "Yaw") - yaw).abs() > 0.01 {
         data.insert("Yaw".into(), f32_tag(yaw));
+        changed = true;
+    }
+    if data.get(&CACHED_MOTION.into()) != cached.as_ref() {
+        match cached {
+            Some(m) => data.insert(CACHED_MOTION.into(), m),
+            None => data.remove(&CACHED_MOTION.into()),
+        };
+        changed = true;
+    }
+    if changed {
         let _ = host.set_structure_data(id, data);
     }
     true
@@ -1005,10 +1035,10 @@ pub fn pick_up(
         })
         .collect();
     let mut data = info.data.clone();
-    for key in ["Cart", "HorizonVehicle"] {
+    for key in ["Cart", "HorizonVehicle", CACHED_MOTION] {
         data.remove(&key.into());
     }
-    for key in [STRUCTURE, "HorizonPrev", "HorizonStalled"] {
+    for key in [STRUCTURE, "HorizonPrev", "HorizonStalled", "HorizonMotion", "HorizonTime"] {
         state.remove(&key.into());
     }
     let mut tag = Compound::new();

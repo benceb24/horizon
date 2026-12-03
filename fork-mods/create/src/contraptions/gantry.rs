@@ -251,7 +251,7 @@ fn tick_one(
         put_down(host, level, id, state);
         return false;
     }
-    let stalled = super::actors::tick(host, level, state, super::actors::Drive { bearing: None });
+    let stalled = super::actors::tick(host, level, state, super::actors::Drive { bearing: None, mounted: false });
     // `collideBlocks`, then the move (not in its first ticks, nor while stalled).
     let moving = if pinion < 0.0 { shaft_facing.opposite() } else { shaft_facing };
     let mut anchor = [0; 3];

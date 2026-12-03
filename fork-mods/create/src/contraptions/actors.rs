@@ -358,6 +358,9 @@ fn breaker_id(sid: MovingStructureId, index: usize) -> i32 {
 pub struct Drive {
     /// A bearing's facing and the degrees it turned since the actors last ticked.
     pub bearing: Option<(Dir, f32)>,
+    /// A cart contraption (`MountedContraption`): its breakers never work slower than speed 1
+    /// (`getBlockBreakingSpeed`'s lower limit).
+    pub mounted: bool,
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -396,6 +399,8 @@ struct Ctx<'a> {
     sid: MovingStructureId,
     info: &'a MovingStructureInfo,
     storage: Vec<[i32; 3]>,
+    /// `getBlockBreakingSpeed`'s lower limit.
+    min_break_speed: f32,
 }
 
 /// Runs every actor once (`tickActors`); true when one stalls the contraption.
@@ -432,6 +437,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
         sid,
         info: &info,
         storage,
+        min_break_speed: if drive.mounted { 1.0 } else { 1.0 / 128.0 },
     };
     let inverse = quaternion_inverse(info.pose.rotation);
     let mut stalled = false;
@@ -880,7 +886,7 @@ fn tick_breaker(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, index: 
                 } else {
                     let hardness = hardness.unwrap_or(0.0);
                     // `getBlockBreakingSpeed`.
-                    let speed = (animation_speed(a.motion).abs() / 500.0).clamp(1.0 / 128.0, 16.0);
+                    let speed = (animation_speed(a.motion).abs() / 500.0).clamp(ctx.min_break_speed, 16.0);
                     let step = if hardness == 0.0 {
                         10 - progress
                     } else {
