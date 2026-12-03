@@ -751,7 +751,7 @@ pub struct PackPost {
     clouds: Option<Pass>,
     /// What draws the block outline (`gbuffers_line`, else `gbuffers_basic`), and this frame's.
     lines: Option<Pass>,
-    line_draw: Option<Lines>,
+    line_draw: Vec<Lines>,
     cloud_draw: Option<Clouds>,
     /// The pack draws the clouds (`gbuffers_clouds` or its fallback), even with a program that
     /// writes nothing (a pack drawing its own clouds discards vanilla's), or `clouds=off`: the
@@ -3584,7 +3584,7 @@ impl PackPost {
             clouds,
             cloud_draw: None,
             lines,
-            line_draw: None,
+            line_draw: Vec::new(),
             hides_clouds,
             hides_sky,
             hides_celestial,
@@ -4971,9 +4971,10 @@ impl PackPost {
         size: [u32; 2],
     ) {
         // The pass stays for later frames when this one has no outline.
-        let Some(lines) = self.line_draw.take() else {
+        if self.line_draw.is_empty() {
             return;
-        };
+        }
+        let draws = std::mem::take(&mut self.line_draw);
         let Some(mut pass) = self.lines.take() else {
             return;
         };
@@ -4990,8 +4991,10 @@ impl PackPost {
             if pass.draw {
                 self.draws.bind(&mut rp, "OUTLINE");
             }
-            rp.set_vertex_buffer(0, lines.edges.slice(..));
-            rp.draw(0..6, 0..lines.count);
+            for lines in &draws {
+                rp.set_vertex_buffer(0, lines.edges.slice(..));
+                rp.draw(0..6, 0..lines.count);
+            }
         }
         self.mips_valid &= !pass.written;
         self.lines = Some(pass);
@@ -5004,7 +5007,13 @@ impl PackPost {
 
     /// The block outline to draw this frame (`None`: none).
     pub fn set_lines(&mut self, lines: Option<Lines>) {
-        self.line_draw = lines.filter(|l| l.count > 0);
+        self.line_draw.clear();
+        self.add_lines(lines);
+    }
+
+    /// More lines in the outline's layout drawn after it this frame (mods' world lines).
+    pub fn add_lines(&mut self, lines: Option<Lines>) {
+        self.line_draw.extend(lines.filter(|l| l.count > 0));
     }
 
     /// Whether the pack draws the clouds itself (or hides them).

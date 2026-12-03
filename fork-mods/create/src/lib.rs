@@ -2025,8 +2025,6 @@ impl Hooks for Mod {
         registrar.item_part(arm, logistics::arm_item::ArmItem);
         let deployer_item = registrar.item_key("create:deployer");
         registrar.item_part(deployer_item, logistics::deployer::DeployerItem);
-        let glue = registrar.item_key("create:super_glue");
-        registrar.item_part(glue, contraptions::glue::GlueItem);
         let empty_burner = registrar.item_key("create:empty_blaze_burner");
         let _ = placement::EMPTY_BURNER.set(empty_burner);
         let _ = DROP_KEYS.set([registrar.item_key("create:shaft"), registrar.item_key("create:clipboard")]);
@@ -2469,6 +2467,35 @@ impl Hooks for Mod {
             host.mod_screen_close("create");
         }
         viewer::client_tick(host);
+        contraptions::glue_view::client_tick(host);
+    }
+
+    /// Super glue's clicks (`SuperGlueSelectionHandler.onMouseInput` from
+    /// `InputEvent.InteractionKeyMappingTriggered`).
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        if contraptions::glue_view::mouse_input(host, event.key, event.hand) {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
+    }
+
+    /// Super glue in the off hand glues a placed block to what it was placed against
+    /// (`SuperGlueHandler.glueListensForBlockPlacement`).
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+        // The placing player is the acting one (`BlockItem.place`); mobs place with none.
+        let Some(player) = event.placer.and(host.players().acting_player()) else {
+            return mod_api::Flow::Continue;
+        };
+        if GLUE.placed(host, player, [event.pos.x, event.pos.y, event.pos.z]) {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
     }
 
     /// The turntable turning the local player's view (`TurntableHandler`).

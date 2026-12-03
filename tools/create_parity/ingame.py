@@ -2323,6 +2323,201 @@ def check_harvester_upgrade():
     shot = WORK / 'harvester_upgrade.png'
     clean_shot(shot)
     out.append(('upgraded: screenshot of both blades (look at it)', shot.exists(), str(shot)))
+
+
+# --- super glue: Create's player flow (`SuperGlueSelectionHandler`) ---------------------------------------
+
+def glue_areas():
+    """The glued areas the server saved (`horizon-mod-data/create/glue.txt`), as sets of corner tuples."""
+    out = set()
+    for f in (WORK / 'game').rglob('horizon-mod-data/create/glue.txt'):
+        for line in f.read_text().splitlines():
+            parts = line.split()
+            if len(parts) == 7:
+                out.add(tuple(int(v) for v in parts[1:]))
+    return out
+
+
+def action_bar():
+    return json.dumps(ctl('messages', 1).get('actionbar'))
+
+
+def glue_click(x, y, z, face='up', settle=4):
+    """A right-click on a face of the block at x y z, after the hover had a few ticks (the handler
+    works out the box on the tick the crosshair moves)."""
+    ctl('look-at-block', x, y, z, face)
+    wait_ticks(settle)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(2)
+
+
+def glue_held(survival):
+    if survival:
+        cmd('gamemode survival')
+    hold('create:super_glue', 1)
+
+
+def check_glue():
+    """Super glue as a Create player uses it: glue in the main hand, a click on one corner, a click on
+    the other (the second confirms when the blocks between are joined), sneak-clicking discards, punching
+    a glued box removes it, glue in the off hand glues a placed block to the one it went against; the
+    glued blocks go with a piston and a bearing, and the glue stays after a reload. Survival wears the
+    glue (two uses an area, Create's own count); creative doesn't."""
+    x, z = 480, 0
+    arena(x, z)
+    out = []
+    before = glue_areas()
+
+    # 1. Survival, glue in the main hand: the stone in front of a piston and gold to its side.
+    for i in (1, 2, 3):
+        cmd(f'setblock {x + i} {Y} {z + 6} create:piston_extension_pole[facing=east]')
+    cmd(f'setblock {x + 4} {Y} {z + 6} create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
+    cmd(f'setblock {x + 5} {Y} {z + 6} minecraft:stone')
+    cmd(f'setblock {x + 5} {Y} {z + 5} minecraft:gold_block')
+    cmd(f'tp @s {x + 5.5} {Y} {z + 2.5} 0 0')
+    time.sleep(1)
+    glue_held(survival=True)
+    glue_click(x + 5, Y, z + 6)
+    first = action_bar()
+    out.append(('a click on a block picks the first corner', 'First position' in first or 'first_pos' in first, first))
+    ctl('look-at-block', x + 5, Y, z + 5, 'up')
+    wait_ticks(4)
+    hover = action_bar()
+    out.append(('hovering the second corner asks to click again', 'confirm' in hover, hover))
+    shot = WORK / 'glue_selecting.png'
+    ctl('screenshot', str(shot))
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    done = action_bar()
+    added = glue_areas() - before
+    want = (x + 5, Y, z + 5, x + 5, Y, z + 6)
+    out.append(('the second click glues the box', want in added and ('Applying' in done or 'success' in done),
+                f'{sorted(added)} {done}'))
+    held = ctl('inventory').get('hotbar', [{}])[0]
+    out.append(('survival: one area wears the glue by 2 (of 99)', isinstance(held, dict) and held.get('damage') == 2,
+                json.dumps(held)))
+    cmd('gamemode creative')
+    # Power: the piston pushes east and takes the gold with the stone.
+    cmd(f'setblock {x + 4} {Y} {z + 7} create:shaft[axis=z]')
+    cmd(f'setblock {x + 4} {Y} {z + 8} create:creative_motor[facing=north]')
+    for _ in range(20):
+        wait_ticks(20)
+        if any(block(x + i, Y, z + 5) == 'minecraft:gold_block' for i in range(6, 12)):
+            break
+    wait_ticks(10)
+    gold = [i for i in range(5, 12) if block(x + i, Y, z + 5) == 'minecraft:gold_block']
+    out.append(('a piston carries the block glued to the side of the one in front', gold and gold[0] > 5,
+                f'gold at x+{gold}'))
+    moved = {g for g in glue_areas() if g[2] == z + 5 or g[5] == z + 5}
+    out.append(('the glue moves with the blocks', any(g[0] > x + 5 for g in moved), f'{sorted(moved)}'))
+
+    # 2. Creative, a bearing: gold glued beside the block on its top goes round with it.
+    bx, bz = x + 12, z + 12
+    cmd(f'setblock {bx} {Y} {bz} create:mechanical_bearing[facing=up]')
+    cmd(f'setblock {bx} {Y + 1} {bz} minecraft:stone')
+    cmd(f'setblock {bx + 1} {Y + 1} {bz} minecraft:gold_block')
+    cmd(f'tp @s {bx + 0.5} {Y} {bz - 2.5} 0 0')
+    time.sleep(1)
+    glue_held(survival=False)
+    before = glue_areas()
+    glue_click(bx, Y + 1, bz, 'north')
+    glue_click(bx + 1, Y + 1, bz, 'north')
+    added = glue_areas() - before
+    out.append(('creative: two clicks glue the blocks on a bearing', (bx, Y + 1, bz, bx + 1, Y + 1, bz) in added,
+                f'{sorted(added)}'))
+    held = ctl('inventory').get('hotbar', [{}])[0]
+    out.append(('creative: the glue is not worn', isinstance(held, dict) and not held.get('damage'), json.dumps(held)))
+    # Powered after the glue: a new speed starts it (else a click does).
+    cmd(f'setblock {bx} {Y - 1} {bz} create:creative_motor[facing=up]')
+    wait_ticks(10)
+    if not bearing_state(bx, Y, bz)[0]:
+        click_side(bx, Y, bz)
+        wait_ticks(10)
+    running = bearing_state(bx, Y, bz)[0]
+    out.append(('the bearing takes the glued gold along', running and 'air' in block(bx + 1, Y + 1, bz),
+                f'{running} {block(bx + 1, Y + 1, bz)}'))
+    shot2 = WORK / 'glue_bearing.png'
+    cmd(f'tp @s {bx + 0.5} {Y} {bz - 3.5} 0 0')
+    ctl('look-at', bx + 0.5, Y + 1.5, bz + 0.5)
+    time.sleep(1)
+    clean_shot(shot2)
+    click_side(bx, Y, bz)
+    wait_ticks(10)
+    back = [b for b in ((bx + 1, bz), (bx - 1, bz), (bx, bz + 1), (bx, bz - 1))
+            if block(b[0], Y + 1, b[1]) == 'minecraft:gold_block']
+    out.append(('stopped, the gold is put back beside the top block', len(back) == 1, f'{back}'))
+
+    # 3. Sneak-clicking after the first corner discards it; the next click starts over.
+    cmd(f'fill {x + 2} {Y} {z + 12} {x + 4} {Y} {z + 12} minecraft:oak_planks')
+    cmd(f'tp @s {x + 3.5} {Y} {z + 10.5} 0 0')
+    time.sleep(1)
+    hold('create:super_glue', 1)
+    before = glue_areas()
+    glue_click(x + 2, Y, z + 12)
+    ctl('key', 'shift', 'down')
+    wait_ticks(4)
+    glue_click(x + 4, Y, z + 12)
+    discarded = action_bar()
+    ctl('key', 'shift', 'up')
+    wait_ticks(4)
+    glue_click(x + 4, Y, z + 12)
+    out.append(('sneak-clicking discards the selection', glue_areas() == before
+                and ('discarded' in discarded or 'abort' in discarded), discarded))
+    # 4. The selection needs joined blocks: a gap between them can't be confirmed.
+    cmd(f'setblock {x + 3} {Y} {z + 12} minecraft:air')
+    glue_click(x + 2, Y, z + 12)
+    ctl('look-at-block', x + 4, Y, z + 12, 'up')
+    wait_ticks(4)
+    apart = action_bar()
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out.append(('blocks with a gap between are not glued', glue_areas() == before
+                and ('connected' in apart or 'cannot_reach' in apart), apart))
+    ctl('key', 'shift', 'down')
+    ctl('mouse', 'right', 'click')
+    ctl('key', 'shift', 'up')
+    wait_ticks(2)
+
+    # 5. Punching a glued box with glue in hand removes it, and breaks nothing.
+    cmd(f'setblock {x + 3} {Y} {z + 12} minecraft:oak_planks')
+    glue_click(x + 2, Y, z + 12)
+    glue_click(x + 3, Y, z + 12)
+    glued = glue_areas() - before
+    ctl('look-at-block', x + 2, Y, z + 12, 'up')
+    wait_ticks(4)
+    ctl('mouse', 'left', 'click')
+    wait_ticks(6)
+    out.append(('punching the glued box removes it, the blocks stay', glued and not (glue_areas() & glued)
+                and block(x + 2, Y, z + 12) == 'minecraft:oak_planks', f'{sorted(glued)} {block(x + 2, Y, z + 12)}'))
+
+    # 6. Glue only in the off hand: clicks select nothing; a block placed with it is glued on.
+    to_hand_empty()
+    cmd('item replace entity @s weapon.offhand with create:super_glue')
+    time.sleep(0.5)
+    before = glue_areas()
+    glue_click(x + 2, Y, z + 12)
+    glue_click(x + 3, Y, z + 12)
+    out.append(('off hand only: the clicks glue nothing', glue_areas() == before, f'{sorted(glue_areas() - before)}'))
+    hold('minecraft:stone', 4)
+    glue_click(x + 4, Y, z + 12)
+    placed = block(x + 4, Y + 1, z + 12)
+    added = glue_areas() - before
+    out.append(('off hand: a placed block is glued to the block it went on', placed == 'minecraft:stone'
+                and (x + 4, Y, z + 12, x + 4, Y + 1, z + 12) in added, f'{placed} {sorted(added)}'))
+    cmd('item replace entity @s weapon.offhand with minecraft:air')
+
+    # 7. A reload keeps the glue, and holding glue outlines it.
+    kept = glue_areas()
+    reload_world()
+    out.append(('after a reload the glue is still there', glue_areas() == kept, f'{len(kept)} areas'))
+    hold('create:super_glue', 1)
+    cmd(f'tp @s {x + 3.5} {Y + 1} {z + 9.5} 0 30')
+    ctl('look-at', x + 3.5, Y + 0.5, z + 12.5)
+    wait_ticks(10)
+    shot3 = WORK / 'glue_outlines.png'
+    clean_shot(shot3)
+    out.append(('screenshots (look at them)', shot.exists() and shot2.exists() and shot3.exists(),
+                ' '.join(map(str, (shot, shot2, shot3)))))
     return out
 
 
@@ -2340,7 +2535,8 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
           'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover,
           'bearing_user': check_bearing_user, 'bearing_upgrade': check_bearing_upgrade,
-          'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade}
+          'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade,
+          'glue': check_glue}
 
 
 def main():
