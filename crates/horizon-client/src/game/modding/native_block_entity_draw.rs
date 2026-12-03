@@ -238,8 +238,21 @@ pub struct BlockEntityDraw {
     glint: bool,
 }
 
+/// `count` vertices go in at `at` for a record made after the first `marks` spin marks: the
+/// marks after it move past them, the ones before it (a `still` at the same vertex) stay.
+fn make_room(spins: &mut [(usize, Option<Spin>)], at: usize, marks: usize, count: usize) {
+    for (i, (mark, _)) in spins.iter_mut().enumerate() {
+        if *mark > at || *mark == at && i >= marks {
+            *mark += count;
+        }
+    }
+}
+
 struct PreparedRecord {
     at: usize,
+    /// How many `spin`/`still` marks came before it: those at its vertex stay before it when it
+    /// is baked in, the later ones move after it.
+    marks: usize,
     slot: u32,
     generation: u64,
     pose: Mat4,
@@ -423,6 +436,7 @@ impl BlockEntityDraw {
         }
         self.records.push(PreparedRecord {
             at: self.vertices.len(),
+            marks: self.spins.len(),
             slot,
             generation,
             pose: self.pose(),
@@ -447,11 +461,7 @@ impl BlockEntityDraw {
             );
             super::minecarts::scale_tint_alpha(&mut extra, faces, record.tint);
             let count = extra.len();
-            for (at, _) in &mut self.spins {
-                if *at >= record.at {
-                    *at += count;
-                }
-            }
+            make_room(&mut self.spins, record.at, record.marks, count);
             self.vertices.splice(record.at..record.at, extra);
         }
     }
@@ -1458,6 +1468,21 @@ mod tests {
             w: 16,
             h: 16,
         }
+    }
+
+    /// A model recorded after `still` (a part drawn standing on a turning one) stays still when
+    /// it is baked in at the same vertex; a mark made after it moves past it.
+    #[test]
+    fn a_model_drawn_after_still_does_not_turn() {
+        let spin = Some(Spin {
+            axis: Vec3::Y,
+            pivot: Vec3::splat(0.5),
+            degrees_per_tick: 4.8,
+            phase: 0.0,
+        });
+        let mut spins = vec![(0, spin), (4, None), (4, spin)];
+        make_room(&mut spins, 4, 2, 6);
+        assert_eq!(spins.iter().map(|s| s.0).collect::<Vec<_>>(), vec![0, 4, 10]);
     }
 
     /// A quad standing still has its light baked into its colour, as before; one drawn under

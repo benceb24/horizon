@@ -31,6 +31,9 @@ pub enum Kind {
     Option(i32),
     /// `KineticScrollValueBehaviour`: a speed of -256 to 256 rpm, in `ScrollValue`.
     Speed,
+    /// `ChassisScrollValueBehaviour`: a chassis' range, 1 to `maxChassisRange`, in
+    /// `ScrollValue`; only with a wrench in hand (`requiresWrench`).
+    Range,
 }
 
 /// The slot a click hit.
@@ -203,12 +206,16 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, si
         }
         // `DirectionalExtenderScrollOptionSlot`: the movement mode on the sides off the facing
         // (and a piston's shaft), set back an eighth from the front.
-        ("mechanical_piston" | "sticky_mechanical_piston" | "mechanical_bearing", 0) => {
+        (
+            "mechanical_piston" | "sticky_mechanical_piston" | "mechanical_bearing"
+            | "clockwork_bearing",
+            0,
+        ) => {
             let facing = dir_prop(host, level, pos, "facing")?;
             if side.axis() == facing.axis() {
                 return None;
             }
-            if path != "mechanical_bearing" {
+            if !path.ends_with("_bearing") {
                 let along = bool_prop(host, level, pos, "axis_along_first");
                 if side.axis() == crate::kinetics::kinds::gauge_axis(facing, along) {
                     return None;
@@ -223,6 +230,10 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, si
             ])
         }
         ("rope_pulley", 0) => (side == Dir::Up).then(|| sided(voxel(8.0, 8.0, 15.5), side)),
+        // `CenteredSideValueBoxTransform`: the middle of every face.
+        ("linear_chassis" | "secondary_linear_chassis" | "radial_chassis", 0) => {
+            Some(sided(voxel(8.0, 8.0, 15.5), side))
+        }
         ("creative_motor", 0) => {
             let facing = dir_prop(host, level, pos, "facing")?;
             if facing.axis() != Axis::Y && side == Dir::Down || side.axis() == facing.axis() {
@@ -276,7 +287,8 @@ fn rotations(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: Di
         "create:deployer"
         | "create:mechanical_piston"
         | "create:sticky_mechanical_piston"
-        | "create:mechanical_bearing" => {
+        | "create:mechanical_bearing"
+        | "create:clockwork_bearing" => {
             let mut r = Vec::new();
             if side.axis() == Axis::Y
                 && let Some(facing) = dir_prop(host, level, pos, "facing")
@@ -348,7 +360,11 @@ pub fn kinds(id: &str) -> &'static [Kind] {
         "create:mechanical_piston"
         | "create:sticky_mechanical_piston"
         | "create:mechanical_bearing"
+        | "create:clockwork_bearing"
         | "create:rope_pulley" => &[Kind::Option(3)],
+        "create:linear_chassis" | "create:secondary_linear_chassis" | "create:radial_chassis" => {
+            &[Kind::Range]
+        }
         _ => &[],
     }
 }
@@ -416,6 +432,7 @@ pub fn find(
     face: Dir,
     hit: [f64; 3],
     nbt: Option<&Compound>,
+    wrench: bool,
 ) -> Option<Found> {
     let id = level.block(host, pos)?.id(host);
     let local = [
@@ -424,6 +441,9 @@ pub fn find(
         hit[2] - f64::from(pos[2]),
     ];
     for (index, &kind) in kinds(&id).iter().enumerate() {
+        if kind == Kind::Range && !wrench {
+            continue;
+        }
         let Some(offset) = slot(host, level, pos, &id, index as u8, face) else {
             continue;
         };
@@ -438,7 +458,7 @@ pub fn find(
                 shows_count(host, level, pos, &id) && filter_max(host, filter.as_ref()) > 1
             }
             Kind::SidedFilter => false,
-            Kind::Option(_) | Kind::Speed => true,
+            Kind::Option(_) | Kind::Speed | Kind::Range => true,
         };
         return Some(Found {
             index: index as u8,
@@ -473,6 +493,12 @@ const ROTATE_MODES: &[&str] = &[
     "create.contraptions.movement_mode.rotate_place",
     "create.contraptions.movement_mode.rotate_place_returned",
     "create.contraptions.movement_mode.rotate_never_place",
+];
+
+const CLOCK_HANDS: &[&str] = &[
+    "create.contraptions.clockwork.hour_first",
+    "create.contraptions.clockwork.minute_first",
+    "create.contraptions.clockwork.hour_first_24",
 ];
 
 const ARM_MODES: &[&str] = &[
@@ -517,6 +543,9 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
                 "create:mechanical_bearing" => {
                     ("create.contraptions.movement_mode", ROTATE_MODES, [96.0, 16.0])
                 }
+                "create:clockwork_bearing" => {
+                    ("create.contraptions.clockwork.clock_hands", CLOCK_HANDS, [80.0, 80.0])
+                }
                 "create:mechanical_piston"
                 | "create:sticky_mechanical_piston"
                 | "create:rope_pulley" => {
@@ -537,6 +566,18 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
                 icons,
             }
         }
+        Kind::Range => Board {
+            title: if id == "create:radial_chassis" {
+                "create.contraptions.chassis.radius"
+            } else {
+                "create.contraptions.chassis.range"
+            },
+            rows: vec!["create.contraptions.chassis.distance".into()],
+            max: crate::contraptions::MAX_CHASSIS_RANGE - 1,
+            milestone: 1,
+            options: &[],
+            icons: [0.0, 0.0],
+        },
         Kind::Speed => Board {
             title: "create.kinetics.creative_motor.rotation_speed",
             rows: vec!["\u{27f3}".into(), "\u{27f2}".into()],
@@ -554,6 +595,7 @@ pub fn current(found: Found, nbt: Option<&Compound>) -> (i32, i32) {
         return match found.kind {
             Kind::Speed => (1, 16),
             Kind::Option(_) => (0, 0),
+            Kind::Range => (0, crate::contraptions::chassis::DEFAULT_RANGE - 1),
             _ => (0, 64),
         };
     };
@@ -567,6 +609,7 @@ pub fn current(found: Found, nbt: Option<&Compound>) -> (i32, i32) {
             (if up_to { 0 } else { 1 }, count as i32)
         }
         Kind::Option(_) => (0, kw::get_i32(nbt, kw::SCROLL_VALUE)),
+        Kind::Range => (0, crate::contraptions::chassis::range(nbt) - 1),
         Kind::Speed => {
             let v = if nbt.get(&kw::SCROLL_VALUE.into()).is_some() {
                 kw::get_i32(nbt, kw::SCROLL_VALUE)
@@ -589,6 +632,7 @@ pub fn format(found: Found, board: &Board, row: i32, value: i32) -> String {
             }
         }
         Kind::Option(_) => String::new(),
+        Kind::Range => format!("{}", value + 1),
         Kind::Speed => format!(
             "{}{}",
             value.max(1),

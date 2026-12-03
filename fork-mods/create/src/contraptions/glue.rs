@@ -81,7 +81,22 @@ impl Glues {
         f(map)
     }
 
+    /// The level's glued areas as `glue_view` sends them.
+    pub fn encoded(&self, host: &dyn ServerHost, dimension: &str) -> String {
+        self.of(host, dimension)
+            .iter()
+            .map(|g| {
+                format!(
+                    "{} {} {} {} {} {}",
+                    g.lo[0], g.lo[1], g.lo[2], g.hi[0], g.hi[1], g.hi[2]
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+
     fn save(&self, host: &dyn ServerHost) {
+        super::glue_view::changed();
         let text = self.with(host, |map| {
             let mut s = String::new();
             for (dim, list) in map.iter() {
@@ -119,6 +134,19 @@ impl Glues {
         anchor: [i32; 3],
         nbt: &mut Compound,
     ) {
+        self.take_as(host, dimension, blocks, anchor, nbt, KEY);
+    }
+
+    /// `take` under its own key (a controller with two structures: the clockwork bearing).
+    pub fn take_as(
+        &self,
+        host: &dyn ServerHost,
+        dimension: &str,
+        blocks: &[[i32; 3]],
+        anchor: [i32; 3],
+        nbt: &mut Compound,
+        key: &str,
+    ) {
         let taken = self.with(host, |m| {
             let list = m.entry(dimension.to_owned()).or_default();
             let (taken, kept): (Vec<Glue>, Vec<Glue>) = list
@@ -128,7 +156,7 @@ impl Glues {
             taken
         });
         if taken.is_empty() {
-            nbt.remove(&KEY.into());
+            nbt.remove(&key.into());
             return;
         }
         let list = taken
@@ -139,7 +167,7 @@ impl Glues {
                 Tag::IntArray(vec![a[0], a[1], a[2], b[0], b[1], b[2]].into())
             })
             .collect();
-        nbt.insert(KEY.into(), Tag::List(list));
+        nbt.insert(key.into(), Tag::List(list));
         self.save(host);
     }
 
@@ -151,7 +179,19 @@ impl Glues {
         nbt: &mut Compound,
         report: &DisassemblyReport,
     ) {
-        let Some(Tag::List(list)) = nbt.remove(&KEY.into()) else {
+        self.restore_as(host, dimension, nbt, report, KEY);
+    }
+
+    /// `restore` from its own key.
+    pub fn restore_as(
+        &self,
+        host: &dyn ServerHost,
+        dimension: &str,
+        nbt: &mut Compound,
+        report: &DisassemblyReport,
+        key: &str,
+    ) {
+        let Some(Tag::List(list)) = nbt.remove(&key.into()) else {
             return;
         };
         let q = mod_api::quarter_turns_quaternion(report.quarter_turns);
@@ -220,6 +260,8 @@ impl mod_api::ItemPart for GlueItem {
         event: &mut mod_api::UseOnEvent<'_>,
     ) -> Option<InteractionResult> {
         let mod_api::HostSide::Server(host) = host else {
+            // The client draws the box being chosen from its own clicks.
+            super::glue_view::clicked(event.pos);
             return None;
         };
         crate::GLUE.click(host, event.player, event.pos)

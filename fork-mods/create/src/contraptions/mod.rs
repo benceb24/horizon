@@ -6,14 +6,21 @@
 //! the blocks it starts with, every block stuck to them (slime and honey), attached to them
 //! (`BlockMovementChecks.isBlockAttachedTowards`: torches, buttons, levers, ladders, signs, rails,
 //! carpets and the like resting on or hanging from them) or glued to them (super glue), up to
-//! `MAX_BLOCKS`. Not ported: chassis, the movement checks of other mods' blocks.
+//! `MAX_BLOCKS`, and what chassis hold (`chassis`). Not ported: the movement checks of other
+//! mods' blocks.
 
 pub mod actors;
 pub mod bearing;
+pub mod chassis;
+pub mod clockwork;
 pub mod gantry;
 pub mod glue;
+pub mod glue_view;
+pub mod interact;
 pub mod piston;
+pub mod psi;
 pub mod pulley;
+pub mod storage;
 
 use std::collections::{HashSet, VecDeque};
 
@@ -218,6 +225,19 @@ pub fn search(
     exclude: &HashSet<[i32; 3]>,
     glue: &[glue::Glue],
 ) -> Option<Vec<[i32; 3]>> {
+    search_forced(host, level, frontier, exclude, glue, None)
+}
+
+/// `search` with the direction a piston moves the blocks (`forcedDirection`: a linear chassis
+/// pushed along its axis takes the line in front of it even without a sticky face).
+pub fn search_forced(
+    host: &dyn Host,
+    level: LevelRef,
+    frontier: Vec<[i32; 3]>,
+    exclude: &HashSet<[i32; 3]>,
+    glue: &[glue::Glue],
+    forced: Option<Dir>,
+) -> Option<Vec<[i32; 3]>> {
     let mut seen: HashSet<[i32; 3]> = HashSet::new();
     let mut out = Vec::new();
     let mut queue: VecDeque<[i32; 3]> = frontier.into_iter().collect();
@@ -237,6 +257,17 @@ pub fn search(
         if out.len() > MAX_BLOCKS {
             return None;
         }
+        // `moveChassis`: the chassis joined to it and the blocks it holds.
+        if chassis::is_chassis(&id) {
+            for p in chassis::attached(host, level, pos)
+                .into_iter()
+                .chain(chassis::included(host, level, pos, forced))
+            {
+                if !seen.contains(&p) && !exclude.contains(&p) {
+                    queue.push_back(p);
+                }
+            }
+        }
         for d in Dir::ALL {
             let next = add(pos, d, 1);
             if seen.contains(&next) || exclude.contains(&next) {
@@ -246,10 +277,19 @@ pub fn search(
                 continue;
             }
             let other = id_at(host, level, next);
+            // `moveBlock`: what can't move stops the whole thing only in the forced direction.
+            if !movement_allowed(&other) {
+                if forced == Some(d) {
+                    return None;
+                }
+                continue;
+            }
             let glued = glue.iter().any(|g| g.joins(pos, next));
             let attached = attached_towards(host, level, pos, d)
                 || attached_towards(host, level, next, d.opposite());
-            if stick(&id, &other) || attached || glued {
+            // Every block pushes what is in front of it the way a piston moves them.
+            let pushed = forced == Some(d) && !not_supportive(host, level, pos, d);
+            if stick(&id, &other) || attached || glued || pushed {
                 queue.push_back(next);
             }
         }

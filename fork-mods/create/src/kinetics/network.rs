@@ -152,6 +152,22 @@ pub fn modifier(
         }
         return a.modifier / b.modifier;
     }
+    // A powered gantry shaft and the carriage on it (`GantryShaftBlockEntity` and
+    // `GantryCarriageBlockEntity.propagateRotationTo`).
+    if let (Some(a), Some(b), Some(d)) = (from.gantry, to.gantry, unit) {
+        use crate::kinetics::kinds::{Gantry, pinion_modifier};
+        match (a, b) {
+            (Gantry::Shaft { facing, powered: true }, Gantry::Carriage { facing: c }) if c == d => {
+                return pinion_modifier(facing, c);
+            }
+            (Gantry::Carriage { facing: c }, Gantry::Shaft { facing, powered: true })
+                if c == d.opposite() =>
+            {
+                return pinion_modifier(facing, c);
+            }
+            _ => {}
+        }
+    }
     // Large gear <-> large gear, on perpendicular axes, meshing diagonally.
     if from.is_large_cog() && to.is_large_cog() && from.axis != to.axis {
         let mut ok = true;

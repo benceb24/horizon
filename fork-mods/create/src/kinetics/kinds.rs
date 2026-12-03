@@ -80,6 +80,10 @@ pub enum Look {
     /// `BearingRenderer`: the top turns with the bearing's angle, the shaft behind it with the
     /// network (mechanical and windmill bearings).
     Bearing,
+    /// `BearingRenderer` on a clockwork bearing: the top turns with the hour hand.
+    Clockwork,
+    /// `GantryCarriageRenderer`: a shaft across it turns, its cogs turn at half the speed.
+    Gantry,
     /// A mechanical piston: its shaft turns; poles and head are drawn while it moves.
     Piston,
     /// A rope pulley: its shaft turns; rope and magnet are drawn while it moves.
@@ -115,6 +119,26 @@ pub struct Desc {
     pub belt: Option<[i32; 3]>,
     /// A chain drive's chain (`ChainDriveBlock`).
     pub chain: Option<Chain>,
+    /// A gantry shaft (its facing, powered) or a carriage (its facing): a powered shaft passes
+    /// rotation through the carriage's pinion (`propagateRotationTo`).
+    pub gantry: Option<Gantry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gantry {
+    Shaft { facing: Dir, powered: bool },
+    Carriage { facing: Dir },
+}
+
+/// `GantryCarriageBlockEntity.getGantryPinionModifier`.
+pub fn pinion_modifier(shaft: Dir, pinion: Dir) -> f32 {
+    let step = shaft.normal().iter().sum::<i32>() as f32;
+    let flip = match shaft.axis() {
+        Axis::Y => matches!(pinion, Dir::North | Dir::East),
+        Axis::X => matches!(pinion, Dir::Down | Dir::South),
+        Axis::Z => matches!(pinion, Dir::Up | Dir::West),
+    };
+    if flip { -step } else { step }
 }
 
 /// The chain of an encased chain drive or adjustable chain gearshift.
@@ -140,6 +164,7 @@ impl Desc {
             look: Look::ShaftHalves,
             belt: None,
             chain: None,
+            gantry: None,
         }
     }
 
@@ -218,6 +243,7 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "black_valve_handle",
     "mechanical_bearing",
     "windmill_bearing",
+    "clockwork_bearing",
     "mechanical_piston",
     "sticky_mechanical_piston",
     "rope_pulley",
@@ -408,9 +434,14 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         }
         // `GantryShaftBlock`: a shaft along its facing, the whole model turning.
         "gantry_shaft" => {
-            let a = facing()?.axis();
+            let f = facing()?;
+            let a = f.axis();
             Desc {
                 look: Look::Whole,
+                gantry: Some(Gantry::Shaft {
+                    facing: f,
+                    powered: flag("powered"),
+                }),
                 ..Desc::new(a, both(a))
             }
         }
@@ -418,7 +449,8 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         "gantry_carriage" => {
             let a = gauge_axis(facing()?, flag("axis_along_first"));
             Desc {
-                look: Look::None,
+                look: Look::Gantry,
+                gantry: Some(Gantry::Carriage { facing: facing()? }),
                 ..Desc::new(a, both(a))
             }
         }
@@ -531,6 +563,14 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
             Desc {
                 impact: 4.0,
                 look: Look::Bearing,
+                ..Desc::new(f.axis(), f.opposite().bit())
+            }
+        }
+        "clockwork_bearing" => {
+            let f = facing()?;
+            Desc {
+                impact: 4.0,
+                look: Look::Clockwork,
                 ..Desc::new(f.axis(), f.opposite().bit())
             }
         }

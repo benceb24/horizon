@@ -5,7 +5,7 @@ last changed in `94fa52d998`) on Horizon's dedicated server (26.3), built from b
 How it runs: [README.md](README.md). Raw results: `.local/create-parity/results/<scenario>.json` (both sides'
 commands, raw command output and normalized values).
 
-**Current state (re-run on `t3/create-logistics-features`): 152 of 153 compared scenarios match;
+**Current state (re-run on `t3/create-contraptions`): 180 of 182 compared scenarios match (`mixing_timing` and the moving deployer `deployer_piston_paves` differ); earlier: 152 of 153 on `t3/create-logistics-features`;
 `mixing_timing` still differs by at most one 4-tick sample.**
 
 **Arm, deployer, tunnels, filters, saws (`scenarios/arm_deployer.json`, `tunnels_filters.json`):** all 19
@@ -194,14 +194,14 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 |---|---:|---:|---:|---:|---:|---:|
 | logistics | 8 | 8 | 0 | 0 | 0 | 25/25 |
 | arm_deployer | 10 | 10 | 0 | 0 | 0 | 35/35 |
-| processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
+| processing | 41 | 39 | 1 | 1 | 0 | 186/187 |
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
 | actors | 9 | 9 | 0 | 0 | 0 | 181/181 |
 | contraptions | 11 | 11 | 0 | 0 | 0 | 133/133 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
-| Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves | 8 | 8 | 0 | 0 | 0 | 21/21 |
 | tunnels_filters | 10 | 10 | 0 | 0 | 0 | 28/28 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
+| contraptions_more | 10 | 9 | 1 | 0 | 0 | 193/202 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
 | hose | 3 | 3 | 0 | 0 | 0 | 9/9 |
 | fluid_controls | 3 | 3 | 0 | 0 | 0 | 6/6 |
@@ -689,7 +689,7 @@ Millstone with no rotation picks items up but doesn't mill.
 | 300 | millstone | cobblestone x1 | cobblestone x1 | ✓ |
 | 300 | left on top | empty | empty | ✓ |
 
-#### `millstone_wheat_chance`: INFO (0/1)
+#### `millstone_wheat_chance`: INFO (1/1)
 
 Millstone: wheat -> flour with chance outputs (counts may differ by RNG).
 
@@ -698,7 +698,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x11, wheat x1 | wheat_flour x9, wheat x1, wheat_seeds x1 | **✗** |
+| 1200 | millstone | wheat_flour x9, wheat x1 | wheat_flour x9, wheat x1 | ✓ |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1673,94 +1673,6 @@ Vertical belt: driven at its bottom pulley, turns its top pulley and a shaft on 
 | 45 | item | iron_ingot x1 | iron_ingot x1 | ✓ |
 
 
-### Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves
-
-#### `belt_sturdy_sheet`: MATCH (3/3)
-
-Sequenced assembly on a belt: powdered obsidian is filled with lava by a spout, then pressed twice, and arrives at the depot as a sturdy sheet.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 403 | depot | empty | empty | ✓ |
-| 403 | belt | sturdy_sheet x1 @5.17 | sturdy_sheet x1 @5.14 | ✓ |
-| 403 | spout | lava x500 | lava x500 | ✓ |
-
-#### `crafters_two_by_two`: MATCH (6/6)
-
-Four mechanical crafters facing north, arrows leading to the bottom-left one, driven by a cogwheel beside them (crafters have no shaft), each given a plank: they craft a crafting table into the chest the last one points at. (The planks are set with the crafters: Create's `data merge` reloads a kinetic block entity with speed 0.)
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 205 | chest | crafting_table x1 | crafting_table x1 | ✓ |
-| 205 | last crafter | empty | empty | ✓ |
-| 205 | crafter speed | speed 64 (theor. 64), stress 512/1.04858e+06 | speed 64 (theor. 64), stress 512/1.04858e+06 | ✓ |
-| 205 | crafter [3, 1, 0] | empty | empty | ✓ |
-| 205 | crafter [2, 2, 0] | empty | empty | ✓ |
-| 205 | crafter [3, 2, 0] | empty | empty | ✓ |
-
-#### `deployer_sandpaper_polish`: MATCH (2/2)
-
-A deployer holding sand paper over a depot polishes the rose quartz on it (`create:sandpaper_polishing` comes first for sand paper in `getRecipe`); the paper wears.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 200 | depot | polished_rose_quartz x2 | polished_rose_quartz x2 | ✓ |
-| 200 | deployer | sand_paper x2 | sand_paper x2 | ✓ |
-
-#### `deployer_sequenced_step`: MATCH (2/2)
-
-The first step of the precision mechanism (`create:sequenced_assembly`): a deployer holding cogwheels turns a golden sheet on a depot into an incomplete precision mechanism.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 120 | depot | incomplete_precision_mechanism x1 | incomplete_precision_mechanism x1 | ✓ |
-| 120 | deployer | cogwheel x6 | cogwheel x6 | ✓ |
-
-#### `fan_washes_depot`: MATCH (2/2)
-
-A fan's washing air processes the item a depot holds (`tickAffectedHandlers`).
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 60 | depot @60 | red_wool x1 | red_wool x1 | ✓ |
-| 260 | depot @260 | white_wool x1 | white_wool x1 | ✓ |
-
-#### `fan_waterlogged_washing`: MATCH (1/1)
-
-A fan blowing through a waterlogged slab washes wool (`SplashingType.isValidAt` reads the block's fluid).
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 340 | items | white_wool x1 | white_wool x1 | ✓ |
-
-#### `fluid_valve_opens`: MATCH (3/3)
-
-A fluid valve turning forwards opens (`enabled`) once its pointer has turned.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 0 | valve shut | `create:fluid_valve[enabled=false]` | `create:fluid_valve[enabled=false]` | ✓ |
-| 40 | valve speed | speed 64 (theor. 64), stress 0/1.04858e+06 | speed 64 (theor. 64), stress 0/1.04858e+06 | ✓ |
-| 40 | valve @40 | `create:fluid_valve[enabled=true]` | `create:fluid_valve[enabled=true]` | ✓ |
-
-#### `saw_stonecutting`: MATCH (2/2)
-
-A saw facing up cuts smooth stone with vanilla's stonecutting recipe (`allowStonecuttingOnSaw`): smooth stone slabs.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 120 | items around | smooth_stone_slab x2 | smooth_stone_slab x2 | ✓ |
-| 120 | saw | empty | empty | ✓ |
-
-
 ### tunnels_filters
 
 #### `brass_funnel_amount_exact`: MATCH (2/2)
@@ -2044,6 +1956,291 @@ Breaking a kindled blaze burner.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 5 | drops | water_wheel x1 | water_wheel x1 | ✓ |
+
+
+### contraptions_more
+
+#### `chassis_linear_group`: MATCH (18/18)
+
+Two linear chassis along x, one above the other (a group): the upper one is sticky on its east end and takes the stones east of it; the planks on top aren't held.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 70 | block (3, 0, 0) | `other` | `other` | ✓ |
+| 70 | block (3, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (3, 2, 0) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 70 | block (4, 0, 0) | `other` | `other` | ✓ |
+| 70 | block (4, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (5, 0, 0) | `create:linear_chassis` | `create:linear_chassis` | ✓ |
+| 70 | block (5, 1, 0) | `create:linear_chassis` | `create:linear_chassis` | ✓ |
+| 70 | block (5, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 0, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 1, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (6, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (7, 0, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (7, 1, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (7, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (8, 0, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (8, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (8, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `chassis_linear_range_two`: MATCH (16/16)
+
+The same with the range set to 2: the third block up stays.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 70 | block (3, 0, 0) | `other` | `other` | ✓ |
+| 70 | block (3, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (3, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (3, 3, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (4, 0, 0) | `other` | `other` | ✓ |
+| 70 | block (4, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 3, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (5, 0, 0) | `create:linear_chassis` | `create:linear_chassis` | ✓ |
+| 70 | block (5, 1, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (5, 2, 0) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 70 | block (5, 3, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 0, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 3, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `chassis_linear_sticky_top`: MATCH (21/21)
+
+A piston pushes a linear chassis (axis y, slime on top, range 8): it takes the column above it (not the planks beside the column).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | running +10 | `1` | `1` | ✓ |
+| 70 | block (3, 0, 0) | `other` | `other` | ✓ |
+| 70 | block (3, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (3, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (3, 3, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (3, 4, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 0, 0) | `other` | `other` | ✓ |
+| 70 | block (4, 1, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 3, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (4, 4, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (5, 0, 0) | `create:linear_chassis` | `create:linear_chassis` | ✓ |
+| 70 | block (5, 1, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (5, 2, 0) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 70 | block (5, 3, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (5, 4, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 70 | block (6, 0, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 1, 0) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 70 | block (6, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 3, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 70 | block (6, 4, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `chassis_radial_bearing`: MATCH (58/58)
+
+A radial chassis (radius 2, slime east and north) on a bearing at 16 rpm: it takes what is within its radius off those sides; stops after a quarter turn.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | running +10 | `1` | `1` | ✓ |
+| 10 | taken? (3, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 10 | taken? (4, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 10 | taken? (5, 2, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 10 | taken? (4, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 10 | taken? (2, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 10 | taken? (2, 2, -2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 10 | taken? (1, 2, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 10 | taken? (2, 2, 1) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 27 | block (-1, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (-1, 2, -2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (-1, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (-1, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (-1, 2, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (-1, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (-1, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (0, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (0, 2, -2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (0, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (0, 2, 0) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 27 | block (0, 2, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (0, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (0, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (1, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (1, 2, -2) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 27 | block (1, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (1, 2, 0) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 27 | block (1, 2, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (1, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (1, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (2, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (2, 2, -2) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 27 | block (2, 2, -1) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 27 | block (2, 2, 0) | `create:radial_chassis` | `create:radial_chassis` | ✓ |
+| 27 | block (2, 2, 1) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 27 | block (2, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (2, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, -2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (3, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, -2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, 0) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (4, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (5, 2, -3) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (5, 2, -2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (5, 2, -1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (5, 2, 0) | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 27 | block (5, 2, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (5, 2, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 27 | block (5, 2, 3) | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `clockwork_24_hour_dial`: MATCH (8/8)
+
+The same clock on its 24-hour dial (ScrollValue 2) at 18:00 (day time 12000).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | hour angle +10 | `21.599998` | `21.599998` | ✓ |
+| 100 | hour angle +100 | `90.0` | `90.0` | ✓ |
+| 100 | minute angle +100 | `0.0` | `0.0` | ✓ |
+| 105 | block (2, 1, 1) | `create:andesite_casing` | `create:andesite_casing` | ✓ |
+| 105 | block (2, 2, 1) | `create:white_sail[facing=south]` | `create:white_sail[facing=south]` | ✓ |
+| 105 | block (2, 0, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (1, 1, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (3, 1, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `clockwork_hands_to_time`: MATCH (22/22)
+
+Clockwork bearing facing south at 7:30 (day time 1500), 16 rpm: a casing with a sail is the hour hand, planks with two sails the minute hand; both turn to the time, then go down when the motor goes.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | running +10 | `1` | `1` | ✓ |
+| 10 | hour angle +10 | `21.599998` | `21.599998` | ✓ |
+| 10 | minute angle +10 | `-43.199997` | `-43.199997` | ✓ |
+| 10 | hour hand taken | `minecraft:air` | `minecraft:air` | ✓ |
+| 10 | minute hand taken | `minecraft:air` | `minecraft:air` | ✓ |
+| 100 | hour angle +100 | `150.0` | `150.0` | ✓ |
+| 100 | minute angle +100 | `-180.0` | `-180.0` | ✓ |
+| 105 | running after | `0` | `0` | ✓ |
+| 105 | block (2, 1, 1) | `create:andesite_casing` | `create:andesite_casing` | ✓ |
+| 105 | block (2, 2, 1) | `create:white_sail[facing=south]` | `create:white_sail[facing=south]` | ✓ |
+| 105 | block (2, 0, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (1, 1, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (3, 1, 1) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (2, 1, 2) | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 105 | block (2, 2, 2) | `create:white_sail[facing=south]` | `create:white_sail[facing=south]` | ✓ |
+| 105 | block (2, 3, 2) | `create:white_sail[facing=south]` | `create:white_sail[facing=south]` | ✓ |
+| 105 | block (2, 0, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (2, -1, 2) | `other` | `other` | ✓ |
+| 105 | block (1, 1, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (3, 1, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (0, 1, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+| 105 | block (4, 1, 2) | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `deployer_piston_paves`: MISMATCH (17/26)
+
+A piston carries a down-facing deployer (USE) and a chest of 16 cobblestone: the deployer takes cobblestone from the chest and places it on the ground under each block it reaches.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | offset +300 | `6.0` | `6.0` | ✓ |
+| 300 | paved x=1 | `minecraft:air` | `minecraft:air` | ✓ |
+| 300 | paved x=2 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=3 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=4 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=5 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=6 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=7 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=8 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=9 | `minecraft:air` | `minecraft:air` | ✓ |
+| 300 | chest at x=1 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=2 | `None` | `None` | ✓ |
+| 300 | chest at x=2 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=3 | `None` | `None` | ✓ |
+| 300 | chest at x=3 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=4 | `None` | `None` | ✓ |
+| 300 | chest at x=4 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=5 | `None` | `None` | ✓ |
+| 300 | chest at x=5 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=6 | `None` | `None` | ✓ |
+| 300 | chest at x=6 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=7 | `None` | `None` | ✓ |
+| 300 | chest at x=7 | cobblestone x9 | cobblestone x15 | **✗** |
+| 300 | deployer hand at x=8 | empty | count x1, id xminecraft:cobblestone | **✗** |
+| 300 | chest at x=8 | no block entity | no block entity | ✓ |
+| 300 | deployer hand at x=9 | `None` | `None` | ✓ |
+
+#### `gantry_pinion_unpowered`: MATCH (14/14)
+
+The same carriage under an unpowered shaft: the carriage moves along, its own speed stays 0.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | carriage speed +10 | `None` | `None` | ✓ |
+| 160 | carriage x=-1 | `other` | `other` | ✓ |
+| 160 | planks x=-1 | `other` | `other` | ✓ |
+| 160 | carriage x=0 | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
+| 160 | planks x=0 | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 160 | carriage x=1 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | planks x=1 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | carriage x=2 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | planks x=2 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | carriage x=3 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | planks x=3 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | carriage x=4 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | planks x=4 | `minecraft:air` | `minecraft:air` | ✓ |
+| 160 | carriage speed +160 at x=0 | `0.0` | `0.0` | ✓ |
+
+#### `gantry_powered_pinion`: MATCH (4/4)
+
+A powered gantry shaft driven at 16 rpm passes rotation through the pinion of the carriage on it (which stays put): the carriage turns.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | carriage speed | `16.0` | `16.0` | ✓ |
+| 20 | shaft speed | `16.0` | `16.0` | ✓ |
+| 20 | carriage stays | `create:gantry_carriage` | `create:gantry_carriage` | ✓ |
+| 20 | planks stay | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+
+#### `psi_piston_hopper`: MATCH (15/15)
+
+A piston carries a chest of 10 diamonds and a portable storage interface past a standing interface over a hopper: the contraption stops at it, the hopper empties the chest into the chest below, and it goes on after the interface times out.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 40 | offset +40 | `0.0` | `0.0` | ✓ |
+| 40 | interface connected +40 | `0` | `0` | ✓ |
+| 100 | offset +100 | `0.0` | `0.0` | ✓ |
+| 100 | hopper chest +100 | empty | empty | ✓ |
+| 300 | offset +300 | `0.0` | `0.0` | ✓ |
+| 300 | hopper chest +300 | empty | empty | ✓ |
+| 300 | hopper +300 | empty | empty | ✓ |
+| 300 | chest at x=1 | diamond x10 | diamond x10 | ✓ |
+| 300 | chest at x=2 | no block entity | no block entity | ✓ |
+| 300 | chest at x=3 | no block entity | no block entity | ✓ |
+| 300 | chest at x=4 | no block entity | no block entity | ✓ |
+| 300 | chest at x=5 | no block entity | no block entity | ✓ |
+| 300 | chest at x=6 | no block entity | no block entity | ✓ |
+| 300 | chest at x=7 | no block entity | no block entity | ✓ |
+| 300 | chest at x=8 | no block entity | no block entity | ✓ |
 
 
 ### kinetics

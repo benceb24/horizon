@@ -278,6 +278,75 @@ static REMOVED_AT: std::sync::Mutex<Vec<(String, &'static str, [i32; 3])>> =
 static REMOVED_TANK_DATA: std::sync::Mutex<Vec<(fluids::tank::Part, Option<mod_api::Tag>)>> =
     std::sync::Mutex::new(Vec::new());
 
+/// A portable storage interface's block entity (`PortableItemInterfaceBlockEntity`).
+struct PsiEntity {
+    kinetics: Arc<Kinetics>,
+    models: Arc<render::Models>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for PsiEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PsiEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let (changed, sync) = contraptions::psi::tick(&*host, level, event.pos, &mut event.entity.nbt);
+        if sync {
+            self.kinetics.sync(level.dimension_id(), event.pos);
+        }
+        if !changed {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        Some(copy_keys(
+            &event.entity.nbt,
+            &[contraptions::psi::TIMER, contraptions::psi::DISTANCE, contraptions::psi::POWERED],
+        ))
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        let states = host.block_states();
+        let facing = event
+            .state
+            .property(&states, "facing")
+            .ok()
+            .flatten()
+            .and_then(kinetics::geometry::Dir::parse)
+            .unwrap_or(kinetics::geometry::Dir::Up);
+        let nbt = &event.entity.nbt;
+        let lit = contraptions::psi::connected(kw::get_i32(nbt, contraptions::psi::TIMER));
+        let progress = contraptions::psi::extension(nbt);
+        render_logistics::front_light(host, event.pos, facing, &mut *event.draw);
+        render::draw_psi(&self.models, &mut *event.draw, facing, lit, progress);
+    }
+}
+
+/// A chassis' block entity: its range (`ScrollValue`), set on its value box.
+struct ChassisEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for ChassisEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ChassisEntity {
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut tag = Compound::new();
+        if let Some(v) = event.entity.nbt.get(&kw::SCROLL_VALUE.into()) {
+            tag.insert(kw::SCROLL_VALUE.into(), v.clone());
+        }
+        Some(tag)
+    }
+}
+
 /// An item vault's block entity.
 struct VaultEntity;
 
@@ -803,6 +872,9 @@ impl BlockPart for CreateBlock {
                 return Some(InteractionResult::Success);
             }
         }
+        if let Some(result) = self.chassis_glue(host, event.click) {
+            return Some(result);
+        }
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
@@ -868,6 +940,9 @@ impl BlockPart for CreateBlock {
                 let _ = player.give_stack(host, taken);
             }
             return Some(InteractionResult::Success);
+        }
+        if let Some(result) = self.chassis_glue(host, event.click) {
+            return Some(result);
         }
         if self.path == "windmill_bearing" {
             // `WindmillBearingBlock.useWithoutItem`: toggles the next tick.
@@ -941,6 +1016,45 @@ fn encase(
 }
 
 impl CreateBlock {
+    /// `AbstractChassisBlock.useItemOn`: slime balls or super glue make the clicked face sticky
+    /// (all of them when it already is); sneaking with an empty hand takes the slime off.
+    fn chassis_glue(
+        &self,
+        host: &mut dyn ServerHost,
+        click: &mod_api::BlockClick<'_>,
+    ) -> Option<InteractionResult> {
+        if !matches!(
+            self.path,
+            "linear_chassis" | "secondary_linear_chassis" | "radial_chassis"
+        ) {
+            return None;
+        }
+        let held = click.stack.map(|s| s.item().id(&*host));
+        let slime = matches!(
+            held.as_deref(),
+            Some("minecraft:slime_ball" | "create:super_glue")
+        );
+        let sneaking = wrench::sneaking(&*host, click.player_entity_id);
+        if !slime && (held.is_some() || !sneaking) {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        let face = kinetics::geometry::Dir::from_offset(click.hit.face)?;
+        let changes = contraptions::chassis::glue_click(&*host, level, click.pos, face, slime)?;
+        for (key, on) in changes {
+            kw::set_property(host, level, click.pos, key, if on { "true" } else { "false" });
+        }
+        let _ = level.play_sound(
+            host,
+            "create:slime_added",
+            [click.pos[0] as f64 + 0.5, click.pos[1] as f64 + 0.5, click.pos[2] as f64 + 0.5],
+            mod_api::SoundSource::Blocks,
+            0.5,
+            1.0,
+        );
+        Some(InteractionResult::Success)
+    }
+
     /// `ArmBlock.useItemOn`, `DeployerBlock.useItemOn` with an empty hand: the held item goes to
     /// the player.
     fn take_held(
@@ -1044,6 +1158,7 @@ impl BlockEntityPart for KineticEntity {
                 | "gantry_carriage"
                 | "mechanical_bearing"
                 | "windmill_bearing"
+                | "clockwork_bearing"
                 | "mechanical_piston"
                 | "sticky_mechanical_piston"
                 | "rope_pulley"
@@ -1146,6 +1261,18 @@ impl BlockEntityPart for KineticEntity {
                     if windmill {
                         self.kinetics.changed(level.dimension_id(), pos);
                     }
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Clockwork => {
+                let glue = GLUE.of(&*host, level.dimension_id());
+                let out =
+                    contraptions::clockwork::tick(host, level, pos, &mut event.entity.nbt, &glue);
+                if out.sync {
+                    self.kinetics.sync(level.dimension_id(), pos);
                 }
                 if !out.changed {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
@@ -1492,12 +1619,48 @@ impl BlockEntityPart for KineticEntity {
             processing::crafter::GROUPED,
             processing::crafter::PHASE,
             processing::crafter::COVER,
+            contraptions::clockwork::HOUR_ANGLE,
+            contraptions::clockwork::HOUR_RATE,
+            contraptions::clockwork::MINUTE_STRUCTURE,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
             }
         }
         Some(tag)
+    }
+
+    /// A running controller draws its structure's actors wherever the structure reaches.
+    fn block_entity_render_bounding_box(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        let Some(id) = contraptions::structure_id(&event.entity.nbt) else {
+            return;
+        };
+        let Some(info) = host.client_structures().into_iter().find(|s| s.id == id) else {
+            return;
+        };
+        let reach = info
+            .bounds
+            .iter()
+            .flat_map(|b| b.iter())
+            .map(|v| v.abs())
+            .max()
+            .unwrap_or(0) as f32
+            + 2.0;
+        let p = event.pos;
+        for centre in [
+            info.origin.map(|v| v as f64),
+            info.pose.position,
+        ] {
+            for i in 0..3 {
+                let c = (centre[i] - p[i] as f64) as f32;
+                event.bounds[i] = event.bounds[i].min(c - reach);
+                event.bounds[i + 3] = event.bounds[i + 3].max(c + reach);
+            }
+        }
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
@@ -1658,6 +1821,8 @@ impl Hooks for Mod {
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         recipes::register(registrar);
         logistics::value_settings::register(registrar);
+        contraptions::interact::register(registrar);
+        contraptions::glue_view::register(registrar);
         logistics::filter_screen::register(registrar);
 
         let kind = registrar
@@ -1868,6 +2033,27 @@ impl Hooks for Mod {
             Some(Box::new(processing::basin::fluid_handler(at.level, at.pos))
                 as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
         });
+        let psis = registrar
+            .block_entity_type("portable_storage_interface")
+            .blocks(&["portable_storage_interface"])
+            .build();
+        let attached = registrar.block_entity_part(&psis, PsiEntity {
+            kinetics: Arc::clone(&self.kinetics),
+            models: Arc::clone(&self.models),
+        });
+        debug_assert!(attached.is_ok(), "the interface part attaches once: {attached:?}");
+        let psi = registrar.block_key(contraptions::psi::BLOCK);
+        registrar.block_capability_before_game(&mod_api::ITEMS, &psi, |host, at, _, _| {
+            contraptions::psi::handler(&*host, at.level, at.pos).map(|h| {
+                Box::new(h) as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>
+            })
+        });
+        let chassis = registrar
+            .block_entity_type("chassis")
+            .blocks(&["linear_chassis", "secondary_linear_chassis", "radial_chassis"])
+            .build();
+        let attached = registrar.block_entity_part(&chassis, ChassisEntity);
+        debug_assert!(attached.is_ok(), "the chassis part attaches once: {attached:?}");
         let vaults = registrar
             .block_entity_type("item_vault")
             .blocks(&["item_vault"])
@@ -1988,6 +2174,15 @@ impl Hooks for Mod {
                 HostSide::Server(h)
             }
             HostSide::Client(h) => {
+                // A carried inventory nearer than the block clicked takes the click.
+                let block = h.camera().map(|c| {
+                    let p = event.click.hit.point;
+                    (0..3).map(|i| (p[i] - c.position[i]).powi(2)).sum::<f64>().sqrt()
+                });
+                if contraptions::interact::client_use(h, block) {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return mod_api::Flow::Cancel;
+                }
                 if logistics::arm_item::right_click(HostSide::Client(&mut *h), event)
                     == mod_api::Flow::Cancel
                 {
@@ -2106,7 +2301,40 @@ impl Hooks for Mod {
         host: HostSide,
         event: &mut mod_api::RightClickItemEvent<'_>,
     ) -> mod_api::Flow {
+        let host = match host {
+            HostSide::Client(h) => {
+                if contraptions::interact::client_use(h, None) {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return mod_api::Flow::Cancel;
+                }
+                HostSide::Client(h)
+            }
+            other => other,
+        };
         logistics::filter_screen::right_click(host, event)
+    }
+
+    fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
+        contraptions::glue_view::draw(host, &mut *event.draw);
+    }
+
+    fn right_click_empty(&self, host: &mut dyn ClientHost, _event: &mut mod_api::RightClickEmptyEvent) {
+        let _ = contraptions::interact::client_use(host, None);
+    }
+
+    fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent) {
+        contraptions::interact::clicked(
+            host,
+            event.uuid,
+            event.window,
+            event.slot,
+            event.button,
+            event.mode,
+        );
+    }
+
+    fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut mod_api::MenuClosedEvent) {
+        contraptions::interact::closed(host, event.uuid, event.window);
     }
 
     fn screen_mouse_button_pressed_pre(
@@ -2163,6 +2391,9 @@ impl Hooks for Mod {
         if !event.level.in_place(&*host) {
             return;
         }
+        for (dimension, pos) in contraptions::psi::take_changed() {
+            self.kinetics.sync(&dimension, pos);
+        }
         for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
             self.kinetics.sync(&dimension, pos);
             if kinetic {
@@ -2171,6 +2402,8 @@ impl Hooks for Mod {
         }
         self.kinetics.tick(host, event.level);
         contraptions::gantry::tick_level(host, event.level);
+        contraptions::interact::tick(host);
+        contraptions::glue_view::tick(host, event.level, &GLUE);
         let level = event.level;
         // Parts removed where this level no longer has one: their structures split.
         let gone = |host: &dyn Host, pos: [i32; 3], ids: &[&str]| {
