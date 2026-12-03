@@ -2,7 +2,29 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/moving-contraption-rendering`, `t3/create-bearings-speed-helpers`, `t3/fix-bearing-save-click` (this file's current state). Each slice ends built, checked and committed.
+
+## Bearing follow-up (`t3/fix-bearing-save-click`)
+
+The player still saw it on their own world (single player, 150–300 fps): a bearing needed several
+clicks and a break and re-place to run, couldn't be stopped, its blocks jittered while turning,
+and breaking it left them stuck. The earlier checks used a fresh world, one bearing, a low frame
+rate and the server's angle only. Reproduced and fixed in game:
+
+| report | cause | fix |
+|---|---|---|
+| blocks jitter while turning | the window took each pose as it arrived, partway through its own tick, and drew it back from the tick's start: the blocks jumped back a tick's turn every tick once frames are shorter than ticks (engine) | the client queues the server's poses and moves one per client tick (`advance_held_structures`); per-frame angles measured at 16 rpm: 6–235°/s before, 93–99°/s after |
+| top not turning with its blocks | the top turned on the window's animation clock, unrelated to the structure's angle | it is drawn at the structure's drawn angle; square when stopped |
+| breaking one bearing broke its neighbour | the removed bearing put back every bearing structure next to it; the neighbour kept running a structure that was gone (top spinning, nothing moving, a click "stopped" nothing) | a structure records its bearing (`Owner`); only the broken bearing's own is put back |
+| clicks needed / can't stop in an older world | saved bearing data naming a structure that is gone or another's | a bearing checks each tick that it owns its structure, else it stands stopped (one click starts it); an old structure becomes its own |
+| blocks stuck in the air in an older world | structures left by bearings broken before the last round are saved with the world and nothing put them back | every second, bearing structures no bearing runs (twice in a row, places loaded) are put back |
+
+In game (`ingame.py bearing_user`, `bearing_upgrade --old-hmod <create.hmod built at 06a4854112>`, both
+pass): placed, dirt on, powered, stop and restart by one click each, broken in creative and by
+pickaxe in survival, placed again; two side by side; stale saved data; a world played with the old
+port (one bearing broken while running) opened with this one. Also checked with Complementary on.
+Not reproduced: the 150–300 fps of the player's machine (llvmpipe gives ~20 fps; the jitter was
+shown by the drawn angle per frame instead).
 
 ## Bearings, speed controller, helpers round (`t3/create-bearings-speed-helpers`)
 

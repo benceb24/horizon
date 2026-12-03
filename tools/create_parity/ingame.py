@@ -14,6 +14,7 @@ state from the player's look, fluids a bucket pours.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -676,7 +677,8 @@ def check_deployer_down():
 def bearing_state(x, y, z):
     data = nbt(x, y, z)
     running = 'Running: 1b' in data
-    angle = data.split('Angle: ')[1].split('f')[0] if 'Angle: ' in data else '?'
+    found = re.search(r'(?<![A-Za-z])Angle: ([-0-9.E]+)f', data)
+    angle = found.group(1) if found else '?'
     return running, angle, data
 
 
@@ -832,6 +834,225 @@ def check_bearing_crank():
         planks = block(x + 5, Y, z + 4)
         out.append((f'the crank let go, it stops with the planks square (round {round_})',
                     not running and 'oak_planks' in planks, f'{planks} angle {angle}'))
+    return out
+
+
+def turning(x, y, z, ticks=10):
+    """The bearing at x y z runs and its angle moves over `ticks`: (ok, detail)."""
+    running, a1, _ = bearing_state(x, y, z)
+    wait_ticks(ticks)
+    running2, a2, _ = bearing_state(x, y, z)
+    return running and running2 and a1 != a2, f'{a1} -> {a2}'
+
+
+def click_side(x, y, z):
+    """An empty-hand click on the north face of the block at x y z, off its value box, from two blocks
+    north (the way a player clicks a bearing's side)."""
+    to_hand_empty()
+    cmd(f'tp @s {x + 0.5} {y} {z - 1.5} 0 0')
+    time.sleep(0.5)
+    ctl('look-at', x + 0.12, y + 0.12, z)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+
+
+def mine(x, y, z, seconds=2.0):
+    """Holds attack on the north face of the block at x y z until it breaks (at most `seconds`), and
+    lets go then, before the block behind it goes too."""
+    cmd(f'tp @s {x + 0.5} {y} {z - 1.5} 0 0')
+    time.sleep(0.5)
+    ctl('look-at', x + 0.5, y + 0.3, z)
+    time.sleep(0.3)
+    ctl('mouse', 'left', 'down')
+    end = time.time() + seconds
+    while time.time() < end and 'air' not in block(x, y, z):
+        time.sleep(0.05)
+    ctl('mouse', 'left', 'up')
+
+
+def user_sequence(x, z, out, tag, survival=False):
+    """The player's own sequence on a bearing standing at (x, Y, z) facing up with dirt on top and a
+    motor under it: it runs once powered (or after one click), a click stops it with the dirt back
+    square, a click starts it again, and breaking it (a pickaxe in survival) puts the dirt back with
+    nothing left hanging; placed again on the same spot it runs, and one click stops it."""
+    wait_ticks(10)
+    running, _, _ = bearing_state(x, Y, z)
+    clicks = 0
+    if not running:
+        click_side(x, Y, z)
+        clicks = 1
+        wait_ticks(6)
+    ok, angles = turning(x, Y, z)
+    out.append((f'{tag}: powered, it runs after {clicks} click(s) and turns', ok and 'air' in block(x, Y + 1, z),
+                f'{angles} above: {block(x, Y + 1, z)}'))
+    click_side(x, Y, z)
+    wait_ticks(6)
+    running, angle, _ = bearing_state(x, Y, z)
+    out.append((f'{tag}: one click stops it, the dirt back square', not running and block(x, Y + 1, z) == 'minecraft:dirt'
+                and angle in ('0.0', '?'), f'{running} {angle} {block(x, Y + 1, z)}'))
+    click_side(x, Y, z)
+    wait_ticks(6)
+    ok, angles = turning(x, Y, z)
+    out.append((f'{tag}: one more click starts it again', ok, angles))
+    if survival:
+        cmd('gamemode survival')
+        hold('minecraft:diamond_pickaxe', 1)
+        mine(x, Y, z, 3.0)
+        cmd('gamemode creative')
+    else:
+        to_hand_empty()
+        mine(x, Y, z, 0.6)
+    wait_ticks(10)
+    out.append((f'{tag}: broken while it runs, the dirt is put back', 'air' in block(x, Y, z)
+                and block(x, Y + 1, z) == 'minecraft:dirt', f'{block(x, Y, z)} {block(x, Y + 1, z)}'))
+    # Placed again on the motor, under the dirt: a new speed, so it starts by itself (Create).
+    hold('create:mechanical_bearing', 4)
+    # Close enough to look down at it: a bearing faces away from where the player looks.
+    cmd(f'tp @s {x + 0.5} {Y} {z - 0.7} 0 0')
+    time.sleep(0.5)
+    ctl('look-at', x + 0.5, Y, z + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    running, _, _ = bearing_state(x, Y, z)
+    if not running:
+        click_side(x, Y, z)
+        wait_ticks(6)
+    ok, angles = turning(x, Y, z)
+    out.append((f'{tag}: placed again on the same spot it runs', ok and 'facing=up' in block(x, Y, z), angles))
+    click_side(x, Y, z)
+    wait_ticks(6)
+    running, _, _ = bearing_state(x, Y, z)
+    out.append((f'{tag}: and one click stops it', not running and block(x, Y + 1, z) == 'minecraft:dirt',
+                block(x, Y + 1, z)))
+
+
+def check_bearing_user():
+    """The player's report, step by step: a bearing placed on the floor, dirt put on it, then powered
+    (a motor under it), started, stopped and restarted by clicks, broken while it runs (by hand in
+    creative, by pickaxe in survival) and placed again; two bearings side by side where breaking one
+    must leave the other running; and a bearing whose saved data names a structure that isn't there
+    (a world saved by an older version)."""
+    x, z = 400, 0
+    arena(x, z)
+    out = []
+    for i, survival in enumerate((False, True)):
+        bx = x + 3 + 5 * i
+        cmd(f'tp @s {bx + 0.5} {Y} {z + 3.3} 0 0')
+        time.sleep(0.5)
+        hold('create:mechanical_bearing', 4)
+        ctl('look-at', bx + 0.5, Y, z + 4.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+        hold('minecraft:dirt', 4)
+        ctl('look-at', bx + 0.5, Y + 1, z + 4.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+        placed = block(bx, Y, z + 4), block(bx, Y + 1, z + 4)
+        # Powered: the floor under it becomes a running motor.
+        cmd(f'setblock {bx} {Y - 1} {z + 4} create:creative_motor[facing=up]')
+        out.append((f'{"survival" if survival else "creative"}: bearing and dirt placed by the player',
+                    'facing=up' in placed[0] and placed[1] == 'minecraft:dirt', f'{placed}'))
+        user_sequence(bx, z + 4, out, 'survival' if survival else 'creative', survival)
+    # Two bearings side by side, both running: breaking one leaves the other's blocks turning.
+    for bx in (x + 3, x + 4):
+        cmd(f'setblock {bx} {Y} {z + 10} create:mechanical_bearing[facing=up]')
+        cmd(f'setblock {bx} {Y + 1} {z + 10} minecraft:dirt')
+        cmd(f'setblock {bx} {Y - 1} {z + 10} create:creative_motor[facing=up]')
+    wait_ticks(10)
+    both = bearing_state(x + 3, Y, z + 10)[0] and bearing_state(x + 4, Y, z + 10)[0]
+    to_hand_empty()
+    mine(x + 3, Y, z + 10, 0.6)
+    wait_ticks(25)
+    ok, angles = turning(x + 4, Y, z + 10)
+    out.append(('side by side: breaking one leaves the other turning', both and ok
+                and 'air' in block(x + 4, Y + 1, z + 10) and block(x + 3, Y + 1, z + 10) == 'minecraft:dirt',
+                f'{both} {angles} {block(x + 3, Y + 1, z + 10)} {block(x + 4, Y + 1, z + 10)}'))
+    click_side(x + 4, Y, z + 10)
+    wait_ticks(6)
+    out.append(('side by side: one click stops the other', not bearing_state(x + 4, Y, z + 10)[0]
+                and block(x + 4, Y + 1, z + 10) == 'minecraft:dirt', block(x + 4, Y + 1, z + 10)))
+    # Saved data naming a structure that isn't there: it doesn't pretend to run.
+    cmd(f'setblock {x + 10} {Y - 1} {z + 10} create:creative_motor[facing=up]')
+    cmd(f'setblock {x + 10} {Y + 1} {z + 10} minecraft:dirt')
+    cmd(f'setblock {x + 10} {Y} {z + 10} create:mechanical_bearing[facing=up]'
+        '{Running:1b,HorizonStructure:424242L,Angle:33.0f}')
+    wait_ticks(10)
+    ok, angles = turning(x + 10, Y, z + 10)
+    out.append(('stale saved data: it assembles its own blocks and turns', ok and 'air' in block(x + 10, Y + 1, z + 10),
+                f'{angles} {block(x + 10, Y + 1, z + 10)}'))
+    click_side(x + 10, Y, z + 10)
+    wait_ticks(6)
+    out.append(('stale saved data: one click stops it', not bearing_state(x + 10, Y, z + 10)[0]
+                and block(x + 10, Y + 1, z + 10) == 'minecraft:dirt', block(x + 10, Y + 1, z + 10)))
+    return out
+
+
+OLD_HMOD = [None]
+
+
+def swap_mod(hmod):
+    shutil.copy2(hmod, WORK / 'game' / 'horizon-mods' / 'create.hmod')
+
+
+def check_bearing_upgrade():
+    """A world played with an older Create port (`--old-hmod`): bearings running when it was saved,
+    one broken while it ran (that version left its blocks hanging), two side by side. Opened with
+    this version: the hanging blocks are put back, the running bearings still turn and stop with one
+    click, and the player's own sequence works on them."""
+    if not OLD_HMOD[0]:
+        return [('needs --old-hmod (a create.hmod built before the bearing fixes)', False, '')]
+    x, z = 440, 0
+    new = WORK / 'create-new.hmod'
+    shutil.copy2(WORK / 'game' / 'horizon-mods' / 'create.hmod', new)
+    ctl('quit', check=False)
+    time.sleep(5)
+    swap_mod(OLD_HMOD[0])
+    relaunch()
+    arena(x, z)
+    # A: running, kept. B: running, then broken (the old version leaves its dirt hanging). C, D: side by side.
+    scenes = {'A': (x + 3, z + 4), 'B': (x + 8, z + 4), 'C': (x + 3, z + 10), 'D': (x + 4, z + 10)}
+    for bx, bz in scenes.values():
+        cmd(f'setblock {bx} {Y} {bz} create:mechanical_bearing[facing=up]')
+        cmd(f'setblock {bx} {Y + 1} {bz} minecraft:dirt')
+        cmd(f'setblock {bx} {Y - 1} {bz} create:creative_motor[facing=up]')
+    wait_ticks(20)
+    old = {k: bearing_state(bx, Y, bz)[0] for k, (bx, bz) in scenes.items()}
+    bx, bz = scenes['B']
+    cmd(f'setblock {bx} {Y} {bz} minecraft:air')
+    wait_ticks(10)
+    hanging = block(bx, Y + 1, bz)
+    out = [('old version: all four ran, the broken one left its dirt out of the world',
+            all(old.values()) and 'air' in hanging, f'{old} {hanging}')]
+    cmd('save-all flush')
+    wait_ticks(10)
+    ctl('quit', check=False)
+    time.sleep(5)
+    swap_mod(new)
+    relaunch()
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(2)
+    wait_ticks(60)
+    bx, bz = scenes['B']
+    out.append(('upgraded: the blocks the broken bearing left hanging are put back',
+                block(bx, Y + 1, bz) == 'minecraft:dirt', block(bx, Y + 1, bz)))
+    for k in 'ACD':
+        bx, bz = scenes[k]
+        ok, angles = turning(bx, Y, bz)
+        out.append((f'upgraded: bearing {k} still runs and turns', ok and 'air' in block(bx, Y + 1, bz), angles))
+    # Breaking C leaves D turning.
+    bx, bz = scenes['C']
+    to_hand_empty()
+    mine(bx, Y, bz, 0.6)
+    wait_ticks(25)
+    dx, dz = scenes['D']
+    ok, angles = turning(dx, Y, dz)
+    out.append(('upgraded: breaking one of two side by side leaves the other turning',
+                ok and block(bx, Y + 1, bz) == 'minecraft:dirt', f'{angles} {block(bx, Y + 1, bz)}'))
+    ax, az = scenes['A']
+    user_sequence(ax, az, out, 'upgraded A')
     return out
 
 
@@ -1769,7 +1990,8 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'cart_activator': check_cart_activator, 'furnace_cart': check_furnace_cart,
           'cart_pickup': check_cart_pickup, 'bearing': check_bearing,
           'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
-          'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover}
+          'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover,
+          'bearing_user': check_bearing_user, 'bearing_upgrade': check_bearing_upgrade}
 
 
 def main():
@@ -1777,8 +1999,10 @@ def main():
     p.add_argument('only', nargs='*')
     p.add_argument('--resources', type=Path, default=DEFAULT_RESOURCES)
     p.add_argument('--keep', action='store_true')
+    p.add_argument('--old-hmod', type=Path, help='a create.hmod of an older port, for bearing_upgrade')
     args = p.parse_args()
     RESOURCES[0] = args.resources
+    OLD_HMOD[0] = args.old_hmod
     xvfb = up(args.resources, 'ingame')
     failed = 0
     try:
