@@ -273,7 +273,8 @@ fn sequenced(s: &assembly::Sequenced) -> Entry {
 /// Every category's entries, built once per recipe table.
 #[derive(Default)]
 struct Index {
-    stamp: usize,
+    /// The next category to build (`STEPS`: all built).
+    step: usize,
     cats: Vec<(Cat, Vec<Entry>)>,
 }
 
@@ -291,30 +292,13 @@ fn parsed(host: &dyn Host, kind: &str) -> Vec<Recipe> {
         .collect()
 }
 
-fn build(host: &dyn Host) -> Vec<(Cat, Vec<Entry>)> {
-    let mut cats: Vec<(Cat, Vec<Entry>)> = Vec::new();
-    let mut put = |cat: Cat, list: Vec<Entry>| cats.push((cat, list));
+/// Categories built one a tick (`build`): a whole index at once runs past the hook's budget.
+const STEPS: usize = 23;
+
+/// Category `step` of the index, `None` past the last.
+fn build(host: &dyn Host, step: usize) -> Option<(Cat, Vec<Entry>)> {
     let singles = |kind: &str| -> Vec<Entry> { parsed(host, kind).iter().filter_map(single).collect() };
-    put(Cat::Crushing, singles("create:crushing"));
-    put(Cat::Milling, singles("create:milling"));
-    put(Cat::Washing, singles("create:splashing"));
-    let smoking = parsed(host, "minecraft:smoking");
-    let smokable: Vec<Ingredient> = smoking.iter().filter_map(|r| r.ingredients.first().cloned()).collect();
-    put(Cat::Smoking, smoking.iter().filter_map(single).collect());
-    // `BlastingType`: smelting, else blasting, unless smoking gives the item already.
-    let mut blasting: Vec<Entry> = Vec::new();
-    let mut seen: Vec<Ingredient> = Vec::new();
-    for r in parsed(host, "minecraft:smelting").iter().chain(parsed(host, "minecraft:blasting").iter()) {
-        let Some(input) = r.ingredients.first() else { continue };
-        if seen.contains(input) || smokable.contains(input) {
-            continue;
-        }
-        seen.push(input.clone());
-        blasting.extend(single(r));
-    }
-    put(Cat::Blasting, blasting);
-    put(Cat::Haunting, singles("create:haunting"));
-    put(Cat::Pressing, singles("create:pressing"));
+    let own = |id: &str| id.starts_with("create:");
     let basin = |kind: &str| -> Vec<Entry> {
         parsed(host, kind)
             .iter()
@@ -327,93 +311,121 @@ fn build(host: &dyn Host) -> Vec<(Cat, Vec<Entry>)> {
             })
             .collect()
     };
-    put(Cat::Mixing, basin("create:mixing"));
-    put(Cat::Compacting, basin("create:compacting"));
-    // The crafting table's recipes the basin machines take (`MixingRecipe.convertShapeless`,
-    // `canCompress`).
-    let crafting = parsed(host, "minecraft:crafting");
-    put(
-        Cat::Shapeless,
-        crafting
-            .iter()
-            .filter(|r| {
-                r.kind == "minecraft:crafting_shapeless" && r.ingredients.len() > 1 && !r.manual_only()
-            })
-            .map(shapeless)
-            .collect(),
-    );
-    put(
-        Cat::Packing,
-        crafting
-            .iter()
-            .filter(|r| r.can_compress() && !r.manual_only())
-            .map(|r| {
-                // Four or nine of one ingredient, as the crafting grid holds them.
-                let side = if r.ingredients.len() == 4 { 2 } else { 3 };
-                let slots = r.ingredients.iter().cloned().map(Slot::Of).collect();
-                Entry::new(RecipeLayout::Grid, slots, outputs(r)).grid(side, side)
-            })
-            .collect(),
-    );
-    let application = parsed(host, "create:item_application");
-    put(
-        Cat::Deploying,
-        parsed(host, "create:deploying")
-            .iter()
-            .chain(application.iter())
-            .filter_map(applied)
-            .collect(),
-    );
-    put(Cat::Filling, singles("create:filling"));
-    put(Cat::Draining, singles("create:emptying"));
-    put(Cat::Sawing, singles("create:cutting"));
-    put(Cat::BlockCutting, singles("minecraft:stonecutting"));
-    put(Cat::Application, application.iter().filter_map(applied).collect());
-    put(Cat::Sandpaper, singles("create:sandpaper_polishing"));
-    put(
-        Cat::MechanicalCrafting,
-        of_type(host, "create:mechanical_crafting")
-            .iter()
-            .filter_map(|(_, json)| shaped(json))
-            .collect(),
-    );
-    put(Cat::Sequenced, assembly::all(host).iter().map(sequenced).collect());
-    // Create's own recipes for the crafting table, furnace and stonecutter.
-    let own = |id: &str| id.starts_with("create:");
-    put(
-        Cat::Crafting,
-        of_type(host, "minecraft:crafting")
-            .iter()
-            .filter(|(id, _)| own(id))
-            .filter_map(|(id, json)| match json.get("type").and_then(Value::as_str) {
-                Some("minecraft:crafting_shaped") => shaped(json),
-                Some("minecraft:crafting_shapeless") => recipes::parse(id, json).map(|r| shapeless(&r)),
-                _ => None,
-            })
-            .collect(),
-    );
-    put(
-        Cat::Smelting,
-        parsed(host, "minecraft:smelting")
-            .iter()
-            .chain(parsed(host, "minecraft:blasting").iter())
-            .filter(|r| own(&r.id))
-            .filter_map(|r| {
-                let mut e = single(r)?;
-                e.layout = RecipeLayout::Cooking;
-                Some(e)
-            })
-            .collect(),
-    );
-    put(
-        Cat::Stonecutting,
-        parsed(host, "minecraft:stonecutting")
-            .iter()
-            .filter(|r| own(&r.id))
-            .filter_map(single)
-            .collect(),
-    );
-    cats
+    Some(match step {
+        0 => (Cat::Crushing, singles("create:crushing")),
+        1 => (Cat::Milling, singles("create:milling")),
+        2 => (Cat::Washing, singles("create:splashing")),
+        3 => (Cat::Smoking, singles("minecraft:smoking")),
+        4 => {
+            // `BlastingType`: smelting, else blasting, unless smoking gives the item already.
+            let smokable: Vec<Ingredient> = parsed(host, "minecraft:smoking")
+                .iter()
+                .filter_map(|r| r.ingredients.first().cloned())
+                .collect();
+            let mut blasting: Vec<Entry> = Vec::new();
+            let mut seen: Vec<Ingredient> = Vec::new();
+            for r in parsed(host, "minecraft:smelting").iter().chain(parsed(host, "minecraft:blasting").iter()) {
+                let Some(input) = r.ingredients.first() else { continue };
+                if seen.contains(input) || smokable.contains(input) {
+                    continue;
+                }
+                seen.push(input.clone());
+                blasting.extend(single(r));
+            }
+            (Cat::Blasting, blasting)
+        }
+        5 => (Cat::Haunting, singles("create:haunting")),
+        6 => (Cat::Pressing, singles("create:pressing")),
+        7 => (Cat::Mixing, basin("create:mixing")),
+        // The crafting table's recipes the basin machines take (`MixingRecipe.convertShapeless`).
+        8 => (
+            Cat::Shapeless,
+            parsed(host, "minecraft:crafting")
+                .iter()
+                .filter(|r| r.kind == "minecraft:crafting_shapeless" && r.ingredients.len() > 1 && !r.manual_only())
+                .map(shapeless)
+                .collect(),
+        ),
+        9 => (Cat::Compacting, basin("create:compacting")),
+        // `canCompress`: four or nine of one ingredient, as the crafting grid holds them.
+        10 => (
+            Cat::Packing,
+            parsed(host, "minecraft:crafting")
+                .iter()
+                .filter(|r| r.can_compress() && !r.manual_only())
+                .map(|r| {
+                    let side = if r.ingredients.len() == 4 { 2 } else { 3 };
+                    let slots = r.ingredients.iter().cloned().map(Slot::Of).collect();
+                    Entry::new(RecipeLayout::Grid, slots, outputs(r)).grid(side, side)
+                })
+                .collect(),
+        ),
+        11 => (
+            Cat::Deploying,
+            parsed(host, "create:deploying")
+                .iter()
+                .chain(parsed(host, "create:item_application").iter())
+                .filter_map(applied)
+                .collect(),
+        ),
+        12 => (Cat::Filling, singles("create:filling")),
+        13 => (Cat::Draining, singles("create:emptying")),
+        14 => (Cat::Sawing, singles("create:cutting")),
+        15 => (Cat::BlockCutting, singles("minecraft:stonecutting")),
+        16 => (Cat::Application, parsed(host, "create:item_application").iter().filter_map(applied).collect()),
+        17 => (Cat::Sandpaper, singles("create:sandpaper_polishing")),
+        18 => (
+            Cat::MechanicalCrafting,
+            of_type(host, "create:mechanical_crafting").iter().filter_map(|(_, json)| shaped(json)).collect(),
+        ),
+        19 => (Cat::Sequenced, assembly::all(host).iter().map(sequenced).collect()),
+        // Create's own recipes for the crafting table, furnace and stonecutter.
+        20 => (
+            Cat::Crafting,
+            of_type(host, "minecraft:crafting")
+                .iter()
+                .filter(|(id, _)| own(id))
+                .filter_map(|(id, json)| match json.get("type").and_then(Value::as_str) {
+                    Some("minecraft:crafting_shaped") => shaped(json),
+                    Some("minecraft:crafting_shapeless") => recipes::parse(id, json).map(|r| shapeless(&r)),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        21 => (
+            Cat::Smelting,
+            parsed(host, "minecraft:smelting")
+                .iter()
+                .chain(parsed(host, "minecraft:blasting").iter())
+                .filter(|r| own(&r.id))
+                .filter_map(|r| {
+                    let mut e = single(r)?;
+                    e.layout = RecipeLayout::Cooking;
+                    Some(e)
+                })
+                .collect(),
+        ),
+        22 => (
+            Cat::Stonecutting,
+            parsed(host, "minecraft:stonecutting").iter().filter(|r| own(&r.id)).filter_map(single).collect(),
+        ),
+        _ => return None,
+    })
+}
+
+/// Tag answers for one item, asked once each (a lookup tests hundreds of recipes).
+struct CachedTags<'a>(HostTags<'a>, std::cell::RefCell<HashMap<(String, String), bool>>);
+
+impl TagCheck for CachedTags<'_> {
+    fn item_in_tag(&self, item: &str, tag: &str) -> bool {
+        let key = (item.to_owned(), tag.to_owned());
+        if let Some(&hit) = self.1.borrow().get(&key) {
+            return hit;
+        }
+        let hit = self.0.item_in_tag(item, tag);
+        self.1.borrow_mut().insert(key, hit);
+        hit
+    }
 }
 
 /// What the player is looking at.
@@ -427,9 +439,8 @@ struct Look {
 #[derive(Default)]
 struct Viewer {
     index: Index,
-    /// The panel's items (search applied) and whether the panel was shown for this table.
+    /// The panel's items (search applied).
     items: Vec<String>,
-    shown: usize,
     /// Pages looked at, the current last.
     history: Vec<Look>,
     /// The tabs of the current look: category and entry indices.
@@ -445,11 +456,6 @@ fn with<R>(f: impl FnOnce(&mut Viewer) -> R) -> R {
     f(guard.get_or_insert_with(Viewer::default))
 }
 
-/// The recipe table's stamp: a reload or another world hands a new table.
-fn stamp(host: &dyn Host) -> usize {
-    let raw = host.recipes_of_type("create:crushing");
-    raw.as_ptr() as usize ^ raw.len()
-}
 
 /// Every item Create's creative tabs list.
 fn all_items() -> Vec<String> {
@@ -500,13 +506,15 @@ fn ingredient_json(i: &Ingredient) -> Value {
 }
 
 impl Viewer {
-    fn refresh(&mut self, host: &dyn Host) {
-        let s = stamp(host);
-        if self.index.stamp != s || self.index.cats.is_empty() {
-            self.index = Index { stamp: s, cats: build(host) };
-            self.stacks.clear();
-            self.history.clear();
-        }
+    /// Forgets the index: another world, or recipes reloaded.
+    fn reset(&mut self) {
+        self.index = Index::default();
+        self.stacks.clear();
+        self.history.clear();
+    }
+
+    fn ready(&self) -> bool {
+        self.index.step >= STEPS
     }
 
     /// The items an ingredient shows, in its tag's order.
@@ -529,7 +537,7 @@ impl Viewer {
     /// The tabs for `look`: the categories a machine runs (its uses), then the recipes that
     /// make or take the item.
     fn tabs_for(&self, host: &dyn Host, look: &Look) -> Vec<(usize, Vec<usize>)> {
-        let tags = HostTags(host);
+        let tags = CachedTags(HostTags(host), std::cell::RefCell::new(HashMap::new()));
         let mut tabs = Vec::new();
         if look.uses {
             for (c, (cat, list)) in self.index.cats.iter().enumerate() {
@@ -659,21 +667,32 @@ fn fluid(host: &dyn Host, f: &FluidIngredient) -> Option<FluidStack> {
     Some(FluidStack::new(host.fluid_key(&id)?, f.amount))
 }
 
-/// Shows the panel's items once per recipe table (each world, each reload).
+/// Builds the index a category a tick once a world is open, then shows the panel's items.
 pub fn client_tick(host: &mut dyn ClientHost) {
-    let s = stamp(&*host);
-    if host.recipes_of_type("create:crushing").is_empty() {
-        return;
-    }
     with(|v| {
-        if v.shown == s {
+        if host.local_player().is_none() {
+            if v.index.step > 0 {
+                v.reset();
+            }
             return;
         }
-        v.shown = s;
-        v.refresh(&*host);
-        host.panel_style(MOD, mod_api::PanelStyle::Viewer);
-        v.set_items(host, "");
+        if v.ready() {
+            return;
+        }
+        if let Some(cat) = build(&*host, v.index.step) {
+            v.index.cats.push(cat);
+        }
+        v.index.step += 1;
+        if v.ready() {
+            host.panel_style(MOD, mod_api::PanelStyle::Viewer);
+            v.set_items(host, "");
+        }
     });
+}
+
+/// The server sent its recipes (or stopped): build the index again.
+pub fn recipes_received() {
+    with(Viewer::reset);
 }
 
 /// The player's clicks, keys and searches on the panel.
@@ -684,7 +703,9 @@ pub fn panel_event(host: &mut dyn ClientHost, mod_id: &str, event: &PanelEvent) 
         return;
     }
     with(|v| {
-        v.refresh(&*host);
+        if !v.ready() {
+            return;
+        }
         match event {
             PanelEvent::Clicked { index, right } => {
                 if let Some(id) = v.items.get(*index as usize).cloned() {

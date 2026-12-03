@@ -2100,6 +2100,10 @@ impl Hooks for Mod {
         kinetics::turntable::client_frame(host, ticks, event.world_partial_tick);
     }
 
+    fn recipes_received(&self, _host: &mut dyn ClientHost, _event: &mut mod_api::RecipesReceivedEvent<'_>) {
+        viewer::recipes_received();
+    }
+
     /// The recipe viewer's panel (`viewer`).
     fn panel_event(&self, host: &mut dyn ClientHost, event: &mut mod_api::PanelEventEvent<'_>) {
         viewer::panel_event(host, event.mod_id, event.event);

@@ -480,7 +480,9 @@ def check_gauge():
     ctl('tp', x + 5.5, Y + 1, z + 4.5)
     time.sleep(1)
     hold('minecraft:comparator', 1)
-    ctl('place', x + 6, Y, z + 4)
+    # Looking east (yaw -90) at the floor beyond: the comparator's input faces the gauge.
+    ctl('look-at-block', x + 6, Y - 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
     wait_ticks(6)
     comparator = block(x + 6, Y, z + 4)
     signal = nbt(x + 6, Y, z + 4, 'OutputSignal')
@@ -492,6 +494,8 @@ def check_burner_flint():
     x, z = 300, 0
     arena(x, z)
     cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=none]')
+    ctl('tp', x + 4.5, Y, z + 2.5)
+    time.sleep(1)
     cmd('gamemode survival')
     hold('minecraft:flint_and_steel', 1)
     ctl('interact', x + 4, Y, z + 4, 'up')
@@ -509,6 +513,8 @@ def check_sandpaper_copper():
     arena(x, z)
     cmd(f'setblock {x + 4} {Y} {z + 4} minecraft:oxidized_cut_copper')
     cmd(f'setblock {x + 6} {Y} {z + 4} minecraft:waxed_exposed_copper')
+    ctl('tp', x + 5.5, Y, z + 2.5)
+    time.sleep(1)
     cmd('gamemode survival')
     hold('create:sand_paper', 1)
     ctl('interact', x + 4, Y, z + 4, 'up')
@@ -534,10 +540,12 @@ def check_lava_honey():
         cmd(f'fill {x + 1} {Y - 1} {zz - 1} {x + 8} {Y} {zz + 1} minecraft:glass')
         cmd(f'fill {x + 2} {Y} {zz} {x + 7} {Y} {zz} minecraft:air')
         cmd(f'setblock {x + 2} {Y} {zz} {fluid}')
-        ctl('tp', x + 7.5, Y + 1, zz + 2.5)
+        # Standing on the trench's wall, pouring lava down into it.
+        ctl('tp', x + 6.5, Y + 1, zz + 1.5)
         time.sleep(1)
         hold('minecraft:lava_bucket', 1)
-        ctl('interact', x + 6, Y - 1, zz, 'up')
+        ctl('look-at-block', x + 6, Y - 1, zz, 'up')
+        ctl('mouse', 'right', 'click')
         wait_ticks(120)
         found = ctl('blocks', x + 2, Y, zz, x + 7, Y, zz)
         out.append((f'lava meeting {fluid} makes {stone}', f'create:{stone}' in json.dumps(found), json.dumps(found)[:200]))
@@ -545,18 +553,39 @@ def check_lava_honey():
 
 
 def check_viewer():
-    """Create's recipe viewer beside the inventory: screenshots of the item list and a recipe page."""
+    """Create's recipe viewer beside the inventory: the item list, a click on an item showing how it
+    is made (a page with a back button), a right click on a machine showing what it does."""
     x, z = 360, 0
     arena(x, z)
+    time.sleep(3)  # the index builds a category a tick after joining
     ctl('open-inventory')
     time.sleep(1.5)
-    shots = []
-    shot = WORK / 'viewer_items.png'
-    ctl('screenshot', str(shot))
-    shots.append(shot)
-    ui = ctl('ui')
-    return [('inventory with the panel (look at it)', shot.exists(), str(shot)),
-            ('ui widgets', True, json.dumps(ui)[:300])]
+    out = []
+
+    def labels():
+        return [w.get('label') or w.get('id') for w in ctl('ui').get('widgets', [])]
+
+    def shot(name):
+        path = WORK / f'viewer_{name}.png'
+        ctl('screenshot', str(path))
+        return path
+
+    items = labels()
+    out.append(('the panel lists Create items', 'Andesite Casing' in items, shot('items')))
+    ctl('click', 'andesite-casing')
+    time.sleep(1)
+    page = labels()
+    out.append(('a click on andesite casing shows its recipes (back button)', 'Back' in page, shot('casing')))
+    ctl('click', 'back')
+    time.sleep(1)
+    ctl('type', 'millstone')
+    time.sleep(1)
+    ctl('click', 'millstone', 'right')
+    time.sleep(1)
+    uses = labels()
+    out.append(('a right click on the millstone shows what it mills', 'Back' in uses, shot('millstone')))
+    ctl('close')
+    return out
 
 
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
