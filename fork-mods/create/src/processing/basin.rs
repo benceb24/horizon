@@ -10,11 +10,10 @@
 //! ticks, topped up below 500) and seething while it burns a blaze cake.
 
 use mod_api::{
-    Compound, HostTransaction, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef,
-    ModContainer, ServerHost, Tag,
+    HostTransaction, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef,
+    ModContainer, ServerHost,
 };
 
-use crate::kinetics::world::{get_bool, get_i32};
 
 use super::depot;
 use super::items::{self, HostTags};
@@ -35,88 +34,23 @@ pub fn container() -> ModContainer {
     }
 }
 
-pub const BURN_TIME: &str = "BurnTime";
-pub const SEETHING: &str = "Seething";
-const MAX_HEAT: i32 = 10_000;
-const INSERTION_THRESHOLD: i32 = 500;
-
-/// Furnace burn times of the common fuels (`AbstractFurnaceBlockEntity.getFuel`).
-fn fuel_ticks(id: &str) -> Option<i32> {
-    Some(match id {
-        "minecraft:coal" | "minecraft:charcoal" => 1600,
-        "minecraft:coal_block" => 16000,
-        "minecraft:blaze_rod" => 2400,
-        "minecraft:dried_kelp_block" => 4001,
-        "minecraft:stick" | "minecraft:bamboo" => 100,
-        id if id.ends_with("_planks")
-            || id.ends_with("_log")
-            || id.ends_with("_wood")
-            || id.ends_with("_stem") =>
-        {
-            300
-        }
-        _ => return None,
-    })
-}
-
-/// The heat a basin at `pos` gets from below.
+/// The heat a basin at `pos` gets from the blaze burner below (`HeatCondition.testBlazeBurner`:
+/// heated from fading up, superheated when seething).
 pub fn heat(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Heat {
     let under = [pos[0], pos[1] - 1, pos[2]];
-    let Some(data) = crate::kinetics::world::block_data(host, level, under) else {
-        return Heat::None;
-    };
-    if get_i32(&data, BURN_TIME) <= 0 {
+    if level.block(host, under).map(|b| b.id(host)).as_deref() != Some("create:blaze_burner") {
         return Heat::None;
     }
-    if get_bool(&data, SEETHING) {
-        Heat::Superheated
-    } else {
-        Heat::Heated
+    let heat = level
+        .block_property(host, under, "blaze")
+        .map(|b| super::burner::HeatLevel::parse(&b))
+        .unwrap_or(super::burner::HeatLevel::None);
+    use super::burner::HeatLevel as H;
+    match heat {
+        H::Seething => Heat::Superheated,
+        H::Fading | H::Kindled => Heat::Heated,
+        H::None | H::Smouldering => Heat::None,
     }
-}
-
-/// Feeding a blaze burner by hand.
-pub fn feed_burner(
-    host: &mut dyn ServerHost,
-    click: &mod_api::BlockClick<'_>,
-) -> Option<InteractionResult> {
-    let stack = click.stack?;
-    let id = items::item_id(&*host, stack);
-    let cake = id == "create:blaze_cake";
-    let ticks = if cake { 1000 } else { fuel_ticks(&id)? };
-    let player = host.players().acting_player()?;
-    let level = player.level(&*host)?;
-    let entity = host.block_entity(level, click.pos)?;
-    let data = entity.data(&*host).unwrap_or_default();
-    let burn = get_i32(&data, BURN_TIME);
-    let seething = get_bool(&data, SEETHING);
-    if !cake && (seething || burn > INSERTION_THRESHOLD) {
-        return Some(InteractionResult::Pass);
-    }
-    let place = ItemPlace::PlayerHand {
-        player: click.player,
-        hand: click.hand,
-    };
-    let resource = ItemResource::of(stack);
-    let _ = host.transaction(|host, tx| Ok::<_, ()>(place.extract(host, tx, &resource, 1)));
-    let mut out = Compound::new();
-    out.insert(BURN_TIME.into(), Tag::Int((burn + ticks).min(MAX_HEAT)));
-    out.insert(SEETHING.into(), Tag::Byte(cake as i8));
-    let _ = entity.merge_data(host, out);
-    Some(InteractionResult::Success)
-}
-
-/// One tick of a burner: its fuel burns down.
-pub fn tick_burner(nbt: &mut Compound) -> bool {
-    let burn = get_i32(nbt, BURN_TIME);
-    if burn <= 0 {
-        return false;
-    }
-    nbt.insert(BURN_TIME.into(), Tag::Int(burn - 1));
-    if burn == 1 {
-        nbt.insert(SEETHING.into(), Tag::Byte(0));
-    }
-    true
 }
 
 /// Whether `recipe` can run on `slots` with `heat`; with `apply`, run it.
@@ -176,9 +110,21 @@ pub fn process(
     apply: bool,
     seed: u64,
 ) -> bool {
-    let Some(mut slots) = depot::read_slots(&*host, level, pos, SLOTS) else {
-        return false;
-    };
+    matching(host, book, level, pos, kind, apply, seed).is_some()
+}
+
+/// The first `kind` recipe the basin at `pos` can run (`getMatchingRecipes`), by its
+/// `processing_time`; with `apply`, run it (`BasinRecipe.apply`).
+pub fn matching(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    pos: [i32; 3],
+    kind: &str,
+    apply: bool,
+    seed: u64,
+) -> Option<u32> {
+    let mut slots = depot::read_slots(&*host, level, pos, SLOTS)?;
     let h = heat(&*host, level, pos);
     let recipes = book.of(&*host, kind);
     let mut rng = items::Rng::new(seed);
@@ -189,10 +135,10 @@ pub fn process(
                 slots = trial;
                 depot::write_slots(host, level, pos, &slots);
             }
-            return true;
+            return Some(recipe.processing_time);
         }
     }
-    false
+    None
 }
 
 /// Items thrown into the basin go in (`BasinBlock.updateEntityAfterFallOn`); true when any did.

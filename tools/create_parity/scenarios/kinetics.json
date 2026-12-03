@@ -164,7 +164,7 @@
   },
   {
    "name": "motor_speed_64",
-   "what": "Motor set to 64 rpm through its block entity (Create: ScrollValue; port: MotorSpeed).",
+   "what": "Motor set to 64 rpm through its block entity.",
    "setup": [
     "fill @(1,0,0) @(3,0,0) create:shaft[axis=x]"
    ],
@@ -172,7 +172,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:64}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
    ],
    "steps": [
     {
@@ -206,7 +206,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:-128}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:-128}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:-128}"
    ],
    "steps": [
     {
@@ -1090,7 +1090,7 @@
     "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:256}"
    ],
    "horizon": [
-    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:256}"
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:256}"
    ],
    "steps": [
     {

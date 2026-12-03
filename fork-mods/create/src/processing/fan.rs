@@ -68,11 +68,28 @@ fn catalyst(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> Option<
                 });
             }
         }
-        "create:blaze_burner"
-            if super::basin::heat(host, level, [pos[0], pos[1] + 1, pos[2]])
-                != super::recipes::Heat::None =>
-        {
-            return Some(Kind::Blasting);
+        // `BlastingType` / `SmokingType.isValidAt`: a burner blasts from fading up and smokes
+        // while smouldering; a lit burner smokes with a regular flame, haunts with a soul one.
+        "create:blaze_burner" => {
+            use super::burner::HeatLevel as H;
+            let heat = level
+                .block_property(host, pos, "blaze")
+                .map(|b| H::parse(&b))
+                .unwrap_or(H::None);
+            return match heat {
+                H::Smouldering => Some(Kind::Smoking),
+                H::Fading | H::Kindled | H::Seething => Some(Kind::Blasting),
+                H::None => None,
+            };
+        }
+        "create:lit_blaze_burner" => {
+            return Some(
+                if level.block_property(host, pos, "flame_type").as_deref() == Some("soul") {
+                    Kind::Haunting
+                } else {
+                    Kind::Smoking
+                },
+            );
         }
         _ => {}
     }
@@ -267,6 +284,12 @@ pub fn tick(
     }
 }
 
+/// Items that don't burn (`DataComponents.FIRE_RESISTANT`, `damage_resistant` against fire in
+/// 26.3): the netherite gear and blocks.
+fn fire_resistant(id: &str) -> bool {
+    id.contains("netherite") || id == "minecraft:ancient_debris"
+}
+
 /// What a whole stack becomes in `kind` air; None when nothing.
 fn convert(
     host: &dyn mod_api::Host,
@@ -277,12 +300,29 @@ fn convert(
 ) -> Option<Vec<ItemStack>> {
     let id = items::item_id(host, stack);
     let tags = HostTags(host);
-    let recipe = kind.recipe_types().iter().find_map(|t| {
+    let find = |t: &str| {
         book.of(host, t)
             .iter()
             .find(|r| r.takes_one(&id, &tags))
             .cloned()
-    })?;
+    };
+    let recipe = if kind == Kind::Blasting {
+        // `BlastingType.process`: the smelting (else blasting) recipe, unless smoking gives the
+        // same item (food burns); anything else not fire resistant burns away (`canProcess`).
+        let smelt = find("minecraft:smelting").or_else(|| find("minecraft:blasting"));
+        let smoke = find("minecraft:smoking");
+        let same = |a: &super::recipes::Recipe, b: &super::recipes::Recipe| {
+            a.results.first().map(|r| &r.item) == b.results.first().map(|r| &r.item)
+        };
+        match smelt {
+            Some(s) if smoke.as_ref().is_none_or(|k| !same(k, &s)) => s,
+            Some(_) => return Some(Vec::new()),
+            None if fire_resistant(&id) => return None,
+            None => return Some(Vec::new()),
+        }
+    } else {
+        kind.recipe_types().iter().find_map(|t| find(t))?
+    };
     let mut totals: Vec<(String, u32)> = Vec::new();
     for _ in 0..stack.count() {
         for (item, n) in items::roll(&recipe.results, rng) {

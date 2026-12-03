@@ -56,8 +56,10 @@ struct KineticEntity {
     fans: Arc<processing::fan::Timers>,
 }
 
-/// The depot's block entity: what clients receive and the items drawn on it.
-struct DepotEntity;
+/// The depot's block entity: items landing on it, what clients receive and the items drawn on it.
+struct DepotEntity {
+    kinetics: Arc<Kinetics>,
+}
 
 /// Blocks with item slots: the depot's display follows its contents.
 struct DepotBlock {
@@ -84,7 +86,14 @@ impl BlockPart for CreateBlock {
         if event.predicted || !matches!(level, LevelSide::Server(_)) {
             return;
         }
-        if matches!(self.path, "large_water_wheel" | "water_wheel_structure") {
+        if matches!(self.path, "clutch" | "gearshift") && event.state == event.new {
+            // `getStateForPlacement`: placed powered when it has a signal.
+            self.wheels.redstone_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
+        if matches!(self.path, "large_water_wheel" | "water_wheel_structure" | "belt") {
             self.wheels.wheel_changed(
                 event.dimension.key().id(),
                 [event.pos.x, event.pos.y, event.pos.z],
@@ -101,6 +110,19 @@ impl BlockPart for CreateBlock {
         );
     }
 
+    fn neighbor_changed(
+        &self,
+        _level: &mut dyn mod_api::LevelTicksHost,
+        event: &mut mod_api::NeighborChangedEvent,
+    ) {
+        if matches!(self.path, "clutch" | "gearshift") {
+            self.wheels.redstone_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
+    }
+
     fn use_item_on(
         &self,
         host: &mut dyn ServerHost,
@@ -115,7 +137,7 @@ impl BlockPart for CreateBlock {
         match self.path {
             "depot" => processing::depot::on_use(host, event.click),
             "basin" => processing::basin::on_use(host, event.click),
-            "blaze_burner" => processing::basin::feed_burner(host, event.click),
+            "blaze_burner" => processing::burner::on_use(host, event.click),
             "shaft" => logistics::belt::connector_click(host, &BELT_CLICKS, event.click),
             _ => None,
         }
@@ -346,6 +368,9 @@ impl BlockEntityPart for KineticEntity {
             kw::OVERSTRESSED.into(),
             kw::bool_tag(kw::get_bool(nbt, kw::OVERSTRESSED)),
         );
+        if let Some(v) = nbt.get(&kw::SOURCE.into()) {
+            tag.insert(kw::SOURCE.into(), v.clone());
+        }
         for key in [
             processing::press::RUNNING,
             processing::press::MODE,
@@ -393,6 +418,30 @@ impl BlockPart for DepotEntity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for DepotEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let slots = &mut event.entity.items;
+        if slots.len() < processing::depot::SLOTS {
+            return;
+        }
+        if processing::depot::catch_landed(host, level, event.pos, slots) {
+            let display = processing::items::display(&*host, slots);
+            event
+                .entity
+                .nbt
+                .insert(processing::items::DISPLAY.into(), display);
+            *event.reply = mod_api::BlockEntityTickReply::default();
+            self.kinetics.sync(level.dimension_id(), event.pos);
+        }
+    }
+
     fn block_entity_update_tag(
         &self,
         event: &mut BlockEntityUpdateTagEvent<'_>,
@@ -428,17 +477,26 @@ impl BlockEntityPart for BasinEntity {
             .map(|b| b.id(&*host) == "create:blaze_burner")
             .unwrap_or(false);
         if burner {
-            if !processing::basin::tick_burner(&mut event.entity.nbt) {
+            // `BlazeBurnerBlock.newBlockEntity`: an empty burner (`blaze=none`) has no block
+            // entity, so nothing ticks.
+            if level.block_property(&*host, pos, "blaze").as_deref() == Some("none") {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                return;
+            }
+            let before = event.entity.nbt.clone();
+            let heat = processing::burner::tick(&mut event.entity.nbt);
+            let shown = level.block_property(&*host, pos, "blaze");
+            if shown.as_deref() != Some(heat.name()) {
+                // `setBlockHeat`, once this level's block entities have ticked.
+                self.kinetics
+                    .set_property_later(level.dimension_id(), pos, "blaze", heat.name());
+            }
+            if event.entity.nbt == before {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
             return;
         }
-        // A basin looks for items thrown in every 10 ticks.
-        let time = level.game_time(&*host).unwrap_or(0);
-        if (time + (pos[0] + pos[2]) as i64).rem_euclid(10) != 0 {
-            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
-            return;
-        }
+        // Items thrown in go in as they land (`BasinBlock.updateEntityAfterFallOn`).
         let mut slots = event.entity.items.clone();
         if slots.len() >= processing::basin::SLOTS
             && processing::basin::pull_items(host, level, pos, &mut slots)
@@ -497,7 +555,12 @@ impl Hooks for Mod {
             .block_entity_type("depot")
             .blocks(&["depot"])
             .build();
-        let attached = registrar.block_entity_part(&depots, DepotEntity);
+        let attached = registrar.block_entity_part(
+            &depots,
+            DepotEntity {
+                kinetics: Arc::clone(&self.kinetics),
+            },
+        );
         debug_assert!(
             attached.is_ok(),
             "the depot part attaches once: {attached:?}"

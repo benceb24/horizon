@@ -90,6 +90,9 @@ NO_ITEM = {
 CODE_PROPERTIES = {
     "water_wheel_structure": {"facing": ["north", "east", "south", "west", "up", "down"]},
     "crushing_wheel_controller": {"facing": ["north", "east", "south", "west", "up", "down"]},
+    # `BlazeBurnerBlock`: HorizontalDirectionalBlock with `HEAT_LEVEL` (drawn by its renderer).
+    "blaze_burner": {"facing": ["north", "south", "west", "east"],
+                     "blaze": ["none", "smouldering", "fading", "kindled", "seething"]},
 }
 
 # What a block's states are drawn from, by its blockstate's property set.
@@ -174,7 +177,21 @@ def material(name):
 
 
 # Kinetic and machine blocks drawn by their block entity: the chunk mesh leaves their model out.
-ANIMATED = {"shaft", "cogwheel", "large_cogwheel", "powered_shaft"}
+# Shafts and cogwheels: `BracketedKineticBlockModel` gives the chunk only a bracket; the rest return
+# `RenderShape.ENTITYBLOCK_ANIMATED` in Create (`CrushingWheelBlock`, `HandCrankBlock` and the
+# valve handles, `LargeWaterWheelBlock`, `TurntableBlock`, `BeltBlock` without a casing).
+ANIMATED = {"shaft", "cogwheel", "large_cogwheel", "powered_shaft", "crushing_wheel", "hand_crank",
+            "large_water_wheel", "turntable", "belt", "copper_valve_handle"} | {
+    f"{c}_valve_handle" for c in COLOURS}
+# Full blocks Create registers with `noOcclusion` (their block entity draws parts inside, lit by
+# the light in the block's own cell, which an occluding block would keep at 0). The fan draws its
+# parts with its neighbours' light in Create; here it doesn't occlude either.
+NO_OCCLUSION = {"gearbox", "clutch", "gearshift", "crushing_wheel", "mechanical_press", "mechanical_mixer",
+                "millstone", "water_wheel", "encased_fan", "andesite_encased_shaft", "brass_encased_shaft",
+                "andesite_encased_cogwheel", "brass_encased_cogwheel", "andesite_encased_large_cogwheel",
+                "brass_encased_large_cogwheel"}
+# `WaterWheelStructuralBlock`: RenderShape.INVISIBLE.
+INVISIBLE = {"water_wheel_structure"}
 
 # Blocks whose models need a cut-out layer (Create adds the layer in code: `addLayer`).
 CUTOUT = {
@@ -390,6 +407,8 @@ def block_declaration(name, bs_props, tprops, info):
         props["sounds"] = sound
     if name in ANIMATED:
         props["render_shape"] = "ENTITYBLOCK_ANIMATED"
+    if name in INVISIBLE:
+        props["render_shape"] = "INVISIBLE"
     shaped = shapes.SHAPES.get(name)
     full = (name in SOLID_FULL or is_decor_stone(name) or template.startswith("minecraft:stone_")
             or template in ("minecraft:cobblestone_wall", "minecraft:glass_pane", "minecraft:iron_bars",
@@ -398,7 +417,7 @@ def block_declaration(name, bs_props, tprops, info):
                             "minecraft:glass", "minecraft:redstone_lamp", "minecraft:iron_ore",
                             "minecraft:deepslate_iron_ore")
             or name.endswith(("_shingles", "_tiles")) or mat == "glass")
-    if not full:
+    if not full or name in NO_OCCLUSION:
         props["occludes"] = False
     if props:
         decl["properties"] = props
@@ -631,6 +650,26 @@ def set_render_type(assets, blockstate, layer):
             f.write_text(json.dumps(m, indent=1))
 
 
+# The water wheels in their default material (`WaterWheelBlockEntity.material`: spruce planks):
+# `WaterWheelRenderer.generateModel` swaps the oak textures the OBJ models name for the material's.
+WHEEL_MATERIALS = {
+    "block/water_wheel/wheel_spruce": "create:block/water_wheel/wheel",
+    "block/large_water_wheel/block_spruce": "create:block/large_water_wheel/block",
+    "block/large_water_wheel/block_extension_spruce": "create:block/large_water_wheel/block_extension",
+}
+
+
+def write_wheel_models(assets):
+    for path, parent in WHEEL_MATERIALS.items():
+        out = assets / "create" / "models" / f"{path}.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({
+            "parent": parent,
+            "textures": {"log": "block/spruce_log", "planks": "block/spruce_planks",
+                         "particle": "block/spruce_planks"},
+        }, indent=1) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--jar", required=True, type=Path, help=f"the original {CREATE_JAR}")
@@ -665,6 +704,7 @@ def main():
     tprops = template_properties(args.resources)
     info_dir = args.block_info
     blockstates = sorted((assets / "create" / "blockstates").glob("*.json"))
+    write_wheel_models(assets)
     out_blocks = data / "create" / "horizon" / "block"
     out_blocks.mkdir(parents=True, exist_ok=True)
     declared_blocks = []

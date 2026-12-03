@@ -268,7 +268,7 @@
     "setblock @(2,0,2) create:creative_motor[facing=north]{ScrollValue:64}"
    ],
    "horizon": [
-    "setblock @(2,0,2) create:creative_motor[facing=north]{MotorSpeed:64}"
+    "setblock @(2,0,2) create:creative_motor[facing=north]{ScrollValue:64}"
    ],
    "steps": [
     {

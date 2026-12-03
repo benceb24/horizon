@@ -495,7 +495,7 @@
     "setblock @(2,1,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
    ],
    "horizon": [
-    "setblock @(2,1,0) create:blaze_burner{BurnTime:10000}"
+    "setblock @(2,1,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
    ],
    "steps": [
     {

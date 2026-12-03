@@ -57,6 +57,9 @@ pub enum Rule {
     Fan,
     /// `LargeWaterWheelBlock`: a pillar with room for its 3x3, `extension` behind another one.
     LargeWheel,
+    /// `BlazeBurnerBlock`: placed from its item with the blaze in it (smouldering), facing the
+    /// player.
+    BlazeBurner,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -84,6 +87,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "water_wheel" => Rule::Directional,
         "large_water_wheel" => Rule::LargeWheel,
         "encased_fan" => Rule::Fan,
+        "blaze_burner" => Rule::BlazeBurner,
         "mechanical_press" => Rule::HorizontalKinetic,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
@@ -245,6 +249,10 @@ pub fn place(
             set.push(("facing", facing.name()));
         }
         Rule::Gearbox => set.push(("axis", "y")),
+        Rule::BlazeBurner => {
+            set.push(("blaze", "smouldering"));
+            set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()));
+        }
         Rule::Crank => {
             let facing = match preferred_facing(level, pos, false) {
                 Some(p) if !sneaking => p.opposite(),

@@ -228,6 +228,16 @@ pub fn tick(
                 continue;
             }
             vel = [0.0, 0.0, 0.0];
+        } else if leaving && edge > 0.45 {
+            // `BeltInventory.eject`: off the end at the belt's speed (at least 1/8) and 1/8 up.
+            let out = v.max(1.0 / 8.0);
+            if entity.velocity(&*host).is_some_and(|m| m[1] <= 0.0) {
+                let _ = entity.set_velocity(
+                    host,
+                    [n[0] as f64 * out, 1.0 / 8.0, n[2] as f64 * out],
+                );
+            }
+            continue;
         }
         // Under a press: a stack it can press waits in the middle of the belt block.
         let above = [block[0], block[1] + 2, block[2]];

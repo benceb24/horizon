@@ -23,13 +23,19 @@ pub const THEORETICAL: &str = "Theoretical";
 pub const OVERSTRESSED: &str = "Overstressed";
 pub const STRESS: &str = "Stress";
 pub const CAPACITY: &str = "Capacity";
+/// The face the rotation comes in through, as `Dir::index` (-1: none or a source itself).
+pub const SOURCE: &str = "SourceFace";
 /// A hand crank's ticks of turning left (`HandCrankBlockEntity.inUse`) and its direction.
 pub const IN_USE: &str = "InUse";
 pub const BACKWARDS: &str = "Backwards";
 /// A water wheel's flow (`WaterWheelBlockEntity.flowScore`).
 pub const FLOW: &str = "FlowScore";
+/// A creative motor following its network instead of driving it ([`Node::driven`]).
+pub const DRIVEN: &str = "Driven";
 /// A creative motor's set speed (`generatedSpeed`, 16 by default).
 pub const MOTOR_SPEED: &str = "MotorSpeed";
+/// Create's name for it (`ScrollValueBehaviour`).
+pub const SCROLL_VALUE: &str = "ScrollValue";
 
 /// A large wheel or structure block's change: position, old state, new state.
 type WheelChange = (Pos, BlockState, BlockState);
@@ -42,6 +48,10 @@ pub struct Kinetics {
     syncs: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
     /// Large water wheel and structure blocks that changed: (position, old state, new state).
     wheels: Mutex<BTreeMap<String, Vec<WheelChange>>>,
+    /// Block state properties to set after the level's block entities ticked.
+    later: Mutex<BTreeMap<String, Vec<(Pos, &'static str, &'static str)>>>,
+    /// Clutches and gearshifts whose redstone input may have changed.
+    redstone: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
     /// Descriptions by block state: they depend on the state alone.
     cache: Mutex<HashMap<BlockState, Option<Desc>>>,
 }
@@ -109,6 +119,51 @@ impl Kinetics {
             .insert(pos);
     }
 
+    /// Set the property `key` of the block at `pos` to `value` after this level's tick.
+    pub fn set_property_later(
+        &self,
+        dimension: &str,
+        pos: Pos,
+        key: &'static str,
+        value: &'static str,
+    ) {
+        let mut later = self.later.lock().unwrap();
+        let list = later.entry(dimension.to_owned()).or_default();
+        list.retain(|(p, k, _)| !(*p == pos && *k == key));
+        list.push((pos, key, value));
+    }
+
+    /// A clutch or gearshift at `pos` may see a new redstone input (`neighborChanged`).
+    pub fn redstone_changed(&self, dimension: &str, pos: Pos) {
+        self.redstone
+            .lock()
+            .unwrap()
+            .entry(dimension.to_owned())
+            .or_default()
+            .insert(pos);
+    }
+
+    fn apply_later(&self, host: &mut dyn ServerHost, level: LevelRef) {
+        let later = self.later.lock().unwrap().remove(level.dimension_id());
+        for (pos, key, value) in later.into_iter().flatten() {
+            set_property(host, level, pos, key, value);
+        }
+        let redstone = self.redstone.lock().unwrap().remove(level.dimension_id());
+        for pos in redstone.into_iter().flatten() {
+            let id = level.block(&*host, pos).map(|b| b.id(&*host));
+            if !matches!(id.as_deref(), Some("create:clutch" | "create:gearshift")) {
+                continue;
+            }
+            // `AbstractEncasedShaftBlock`/`ClutchBlock.neighborChanged`: `powered` follows
+            // `hasNeighborSignal`.
+            let powered = level.has_neighbor_signal(&*host, pos);
+            let shown = level.block_property(&*host, pos, "powered").as_deref() == Some("true");
+            if powered != shown {
+                set_property(host, level, pos, "powered", if powered { "true" } else { "false" });
+            }
+        }
+    }
+
     /// A large water wheel or one of its structure blocks changed at `pos`.
     pub fn wheel_changed(&self, dimension: &str, pos: Pos, old: BlockState, new: BlockState) {
         let mut wheels = self.wheels.lock().unwrap();
@@ -147,6 +202,12 @@ impl Kinetics {
             {
                 lw::removed(host, level, pos, axis);
             }
+            if old_name == "create:belt"
+                && new_name != "create:belt"
+                && let Some(facing) = old_facing
+            {
+                remove_belt(host, level, pos, facing);
+            }
             if old_name == STRUCTURE
                 && new_name != STRUCTURE
                 && let Some(facing) = old_facing
@@ -183,6 +244,7 @@ impl Kinetics {
     /// Solve the networks the changes in `level` touched.
     pub fn tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         self.apply_wheels(host, level);
+        self.apply_later(host, level);
         let syncs = self.syncs.lock().unwrap().remove(level.dimension_id());
         for pos in syncs.into_iter().flatten() {
             host.block_entity_sync(pos);
@@ -234,7 +296,18 @@ impl Kinetics {
                     totals.overstressed(),
                     totals.stress,
                     totals.capacity,
+                    outcome.entry,
                 );
+            }
+            for (pos, node) in &nodes {
+                let driven = solution.driven.contains(pos);
+                if node.driven != driven
+                    && let Some(entity) = host.block_entity(level, *pos)
+                {
+                    let mut data = Compound::new();
+                    data.insert(DRIVEN.into(), bool_tag(driven));
+                    let _ = entity.merge_data(host, data);
+                }
             }
         }
     }
@@ -249,7 +322,13 @@ impl Kinetics {
             Generator::None => 0.0,
             _ => generated_speed(&desc, &block_data(host, level, pos).unwrap_or_default()),
         };
-        Some(Node { desc, generated })
+        let driven = matches!(desc.generator, Generator::Motor { .. })
+            && get_bool(&block_data(host, level, pos).unwrap_or_default(), DRIVEN);
+        Some(Node {
+            desc,
+            generated,
+            driven,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -263,12 +342,15 @@ impl Kinetics {
         overstressed: bool,
         stress: f32,
         capacity: f32,
+        entry: Option<Dir>,
     ) {
         let Some(entity) = host.block_entity(level, pos) else {
             return;
         };
         let old = entity.data(&*host).unwrap_or_default();
+        let source = entry.map_or(-1, |d| d.index() as i32);
         let same = get_f32(&old, SPEED) == speed
+            && old.get(&SOURCE.into()).map(|_| get_i32(&old, SOURCE)) == Some(source)
             && get_f32(&old, THEORETICAL) == theoretical
             && get_bool(&old, OVERSTRESSED) == overstressed
             && get_f32(&old, STRESS) == stress
@@ -282,8 +364,94 @@ impl Kinetics {
         data.insert(OVERSTRESSED.into(), bool_tag(overstressed));
         data.insert(STRESS.into(), f32_tag(stress));
         data.insert(CAPACITY.into(), f32_tag(capacity));
+        data.insert(SOURCE.into(), Tag::Int(source));
         let _ = entity.merge_data(host, data);
     }
+}
+
+/// `BeltBlock.onRemove`: the belt parts on either side of a removed one go too, a pulley end
+/// (`start`, `end`) back to the shaft it was laid on, a middle part to air, without drops.
+pub fn remove_belt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, facing: Dir) {
+    let axis = if facing.axis() == super::geometry::Axis::X {
+        "z"
+    } else {
+        "x"
+    };
+    let (Some(shaft), Some(air)) = (
+        host.block_state_id(&format!("create:shaft[axis={axis}]")),
+        host.block_state_id("minecraft:air"),
+    ) else {
+        return;
+    };
+    for d in [facing, facing.opposite()] {
+        let mut at = add(pos, d.normal());
+        for _ in 0..crate::logistics::belt::MAX_LENGTH {
+            if level.block(&*host, at).map(|b| b.id(&*host)).as_deref() != Some("create:belt") {
+                break;
+            }
+            let same_line = level
+                .block_property(&*host, at, "facing")
+                .and_then(|f| Dir::parse(&f))
+                .is_some_and(|f| f.axis() == facing.axis());
+            if !same_line {
+                break;
+            }
+            let pulley = level.block_property(&*host, at, "part").as_deref() != Some("middle");
+            let _ = level.set_block(
+                host,
+                at,
+                if pulley { shaft } else { air },
+                mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+            );
+            at = add(at, d.normal());
+        }
+    }
+}
+
+/// Set one property of the block at `pos` (`setBlock` with the property changed, updating
+/// neighbours and clients); false when the block has no such property or value.
+pub fn set_property(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    key: &str,
+    value: &str,
+) -> bool {
+    let Some(state) = level.block_state(&*host, pos) else {
+        return false;
+    };
+    let Some(full) = host.block_state_string(state) else {
+        return false;
+    };
+    let Some((name, props)) = full.split_once('[') else {
+        return false;
+    };
+    let mut found = false;
+    let props: Vec<String> = props
+        .trim_end_matches(']')
+        .split(',')
+        .map(|kv| match kv.split_once('=') {
+            Some((k, _)) if k == key => {
+                found = true;
+                format!("{k}={value}")
+            }
+            _ => kv.to_owned(),
+        })
+        .collect();
+    if !found {
+        return false;
+    }
+    let Some(new) = host.block_state_id(&format!("{name}[{}]", props.join(","))) else {
+        return false;
+    };
+    level
+        .set_block(
+            host,
+            pos,
+            new,
+            mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+        )
+        .is_ok()
 }
 
 pub fn block_data(host: &dyn mod_api::Host, level: LevelRef, pos: Pos) -> Option<Compound> {
@@ -305,9 +473,12 @@ pub fn generated_speed(desc: &Desc, nbt: &Compound) -> f32 {
             get_i32(nbt, FLOW).clamp(-1, 1) as f32 * 8.0 / size as f32
         }
         Generator::Motor { facing } => {
-            let set = nbt
-                .get(&MOTOR_SPEED.into())
-                .map(|_| get_i32(nbt, MOTOR_SPEED) as f32)
+            // Create's `ScrollValue` (an int), else the port's older `MotorSpeed` (an int or a
+            // float: `get_f32` reads both); 16 rpm by default.
+            let set = [SCROLL_VALUE, MOTOR_SPEED]
+                .into_iter()
+                .find(|k| nbt.get(&(*k).into()).is_some())
+                .map(|k| get_f32(nbt, k))
                 .unwrap_or(16.0);
             to_direction(set, facing)
         }

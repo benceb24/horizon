@@ -74,8 +74,8 @@ game is frozen even during a step. `gametime` in the results is the measured num
 | speed before overstress | `Speed` | `Theoretical` |
 | overstressed | `Network.Stress > Network.Capacity` (Create derives it on load) | `Overstressed` |
 | network stress / capacity (su) | `Network.Stress` / `Network.Capacity` | `Stress` / `Capacity` |
-| creative motor speed | `ScrollValue` | `MotorSpeed` (an int: the port reads a float as 0) |
-| blaze burner heat | block state `blaze=kindled` + `fuelLevel`, `burnTimeRemaining` | `BurnTime` (no `blaze` state) |
+| creative motor speed | `ScrollValue` | `ScrollValue` (the port also reads its older `MotorSpeed`) |
+| blaze burner heat | block state `blaze=kindled` + `fuelLevel`, `burnTimeRemaining` | the same |
 | items held | every stack in the NBT (`HeldItem.Item`, `OutputBuffer.Items`, `InputItems`, `OutputItems`, `InputInventory`, `OutputInventory`) | every stack in the NBT except `Display` (the clients' copy) |
 | items on a belt | the controller's `Inventory.Items[]` (`Pos` from the start) | item entities above the belt, measured from the start block's edge |
 | a belt | `create:belt` block entity per segment: `Controller`, `Length`, `Index`, `IsController` | block states only |

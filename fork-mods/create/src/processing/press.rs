@@ -101,15 +101,12 @@ pub fn tick(
         if speed == 0.0 {
             return NOTHING;
         }
+        // A depot, belt or basin below starts the press as soon as it holds work
+        // (`BeltPressingCallbacks.onItemReceived`, `BasinOperatingBlockEntity.updateBasin`);
+        // items lying in the world are looked for every 10 ticks (`ENTITY_SCAN`).
         let scan = get_i32(nbt, SCAN);
-        if scan > 0 {
-            nbt.insert(SCAN.into(), Tag::Int(scan - 1));
-            return Outcome {
-                changed: true,
-                sync: false,
-            };
-        }
-        nbt.insert(SCAN.into(), Tag::Int(10));
+        let world_scan = scan <= 0;
+        nbt.insert(SCAN.into(), Tag::Int(if world_scan { 10 } else { scan - 1 }));
         let mode = if is_block(&*host, level, below(pos, 2), "create:depot") {
             depot_work(&*host, book, level, below(pos, 2)).then_some(Mode::Belt)
         } else if is_block(&*host, level, below(pos, 2), "create:belt") {
@@ -127,7 +124,9 @@ pub fn tick(
                 0,
             )
             .then_some(Mode::Basin)
-        } else if world_work(host, book, level, below(pos, 1), false, &mut Rng::new(0)).is_some() {
+        } else if world_scan
+            && world_work(host, book, level, below(pos, 1), false, &mut Rng::new(0)).is_some()
+        {
             Some(Mode::World)
         } else {
             None
