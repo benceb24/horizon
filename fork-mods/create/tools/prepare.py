@@ -274,6 +274,8 @@ DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "s
                      "smart_chute": {"facing": "down"},
                      # `PulleyBlock`'s `HORIZONTAL_AXIS` ("axis", x or z): x first.
                      "rope_pulley": {"axis": "x"}, "hose_pulley": {"axis": "x"},
+                     # `BeltFunnelBlock` registers `SHAPE` RETRACTED.
+                     "andesite_belt_funnel": {"shape": "retracted"}, "brass_belt_funnel": {"shape": "retracted"},
                      # `ChainDriveBlock` registers `PART` NONE.
                      "encased_chain_drive": {"part": "none"}, "adjustable_chain_gearshift": {"part": "none"}}
 
