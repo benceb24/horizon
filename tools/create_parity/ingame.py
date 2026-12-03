@@ -204,7 +204,63 @@ def check_saw():
     return out
 
 
-CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw}
+def check_encase_crank():
+    x, z = 80, 0
+    arena(x, z)
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:shaft[axis=z]')
+    cmd(f'setblock {x + 4} {Y} {z + 5} create:cogwheel[axis=z]')
+    wait_ticks(2)
+    hold('create:andesite_casing', 8)
+    ctl('interact', x + 4, Y, z + 4, 'up')
+    wait_ticks(4)
+    state = block(x + 4, Y, z + 4)
+    out = [('a casing used on a shaft encases it (and is not placed beside it)',
+            'andesite_encased_shaft[axis=z]' in state and 'casing' not in block(x + 4, Y + 1, z + 4), state)]
+    hold('create:hand_crank', 4)
+    ctl('interact', x + 4, Y, z + 4, 'north')
+    crank = block(x + 4, Y, z + 3)
+    hold('minecraft:stick', 1)
+    # A player holds use on a crank (a use every 4 ticks keeps it turning).
+    ctl('look-at-block', x + 4, Y, z + 3, 'north')
+    ctl('mouse', 'right', 'down')
+    time.sleep(1)
+    speed = nbt(x + 4, Y, z + 5, 'Speed')
+    ctl('mouse', 'right', 'up')
+    out.append(('a hand crank placed on it and turned drives the cogwheel behind',
+                'crank' in crank and '0.0f' not in speed and 'f' in speed, f'{crank} {speed}'))
+    return out
+
+
+def check_buckets():
+    x, z = 100, 0
+    arena(x, z)
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:fluid_tank')
+    cmd(f'setblock {x + 6} {Y} {z + 4} create:item_drain')
+    wait_ticks(2)
+    hold('minecraft:water_bucket', 1)
+    ctl('interact', x + 4, Y, z + 4, 'north')
+    wait_ticks(4)
+    tank = nbt(x + 4, Y, z + 4)
+    spilled = block(x + 4, Y, z + 3)
+    out = [('a water bucket fills a fluid tank without pouring water in front',
+            'water' in tank and 'water' not in spilled, f'{tank[:160]} | in front: {spilled}')]
+    ctl('tp', x + 6.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('minecraft:water_bucket', 1)
+    ctl('interact', x + 6, Y, z + 4, 'up')
+    wait_ticks(4)
+    drain = nbt(x + 6, Y, z + 4)
+    out.append(('a water bucket empties into an item drain', 'water' in drain
+                and 'water' not in block(x + 6, Y + 1, z + 4), drain[:160]))
+    return out
+
+
+CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
+          'buckets': check_buckets}
 
 
 def main():
