@@ -2,7 +2,33 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions`, `t3/create-data-gaps-1`, `t3/create-bearings-speed-helpers` (this file's current state). Each slice ends built, checked and committed.
+
+## Bearings, speed controller, helpers round (`t3/create-bearings-speed-helpers`)
+
+From a player's report (single player): a bearing was hard to start and its block got stuck in a
+tilted pose; rotation speed controllers did nothing; placement helpers and value box texts were
+missing. Each was reproduced in a real game with player actions (`ingame.py bearing bearing_crank
+speed_controller placement_helpers value_hover`) and fixed:
+
+| report | cause | fix |
+|---|---|---|
+| hard to start a bearing | the empty-hand click that assembles a mechanical bearing (`MechanicalBearingBlock.useItemOn`) wasn't ported: a bearing placed on an already turning shaft only started when its speed changed | the click assembles or disassembles it (on its next tick) |
+| nothing could be put on a bearing by hand | the mechanical (new) and windmill (old) bearing answered every click from `use_without_item`, which vanilla also calls with an item in hand | they act on an empty hand only (`stack.isEmpty()`) |
+| the block on top stuck, tilted | a bearing broken or replaced while running left its structure frozen in the air at its last angle (Create disassembles in `MechanicalBearingBlockEntity.remove`) | a removed bearing's structure is put back on the next tick (`bearing::removed`) |
+| bearing top black under a block | lit by the block in front only, dark when a block sits there | the brightest neighbour (light spreads into Create's see-through blocks) |
+| speed controllers did nothing | not a kinetic block at all | `rotation_speed_controller`: its shaft carries the line; a horizontal large cogwheel right above, across it, turns at its set speed (`ScrollValue`, 16; `getConveyedSpeed`) in the same network; value box on its sides, bracket drawn under the cog, placed across a cog above it |
+| no placement helpers | not ported | `placement_helpers.rs`: shafts extend a shaft line (12 at most), cogwheels beside / diagonal to cogwheels (and integrated cogs), a large cogwheel on top of a controller; a translucent box shows where (Create draws the block itself, faded: the engine has no translucent model draw for mods) |
+| no value box texts | not ported | `value_hover.rs`: Create's hover tip (label in gold, "Click and hold to edit" / "Click with item to set"), the box outlined on the face looked at and its value written in it |
+
+Verified in game: start by click, stop by click (block back square), restart, speed change while
+running (16 to 64 by the motor's board), crank turned and let go (twice), world reload while
+assembled, motor removed, bearing broken while running; controller placed by the player under a
+helper-placed large cogwheel at 16 then 64 rpm by its board; shaft and cogwheel helpers. RCON
+scenarios `speed_controller_{default,64,negative,unpowered}` in `kinetics.json` match Create (speeds
+and stress); the kinetics and contraption suites still match (61 of 61).
+Not done: the value board's row labels (⟳ ⟲) draw as boxes (the font lacks them); clockwork
+bearings and pistons removed while running still leave their structures (same fix needed).
 
 ## Machine visibility round (`t3/create-machine-visibility`)
 
@@ -435,7 +461,8 @@ on the existing API.
   drawn from `value_settings.png` and `icons.png`), placed so the current value is under the
   mouse (Create moves the mouse instead); letting go sends `ValueSettingsPacket`'s row and value
   (`create:value_settings` payload). Filters are drawn in their slots on every active face
-  (`FilteringRenderer`). Not yet: the hover tip and box outline, the clipboard.
+  (`FilteringRenderer`). The hover tip, outline and value on the face looked at (`value_hover.rs`).
+  Not yet: the clipboard.
 - Filter screens (`logistics/filter_screen.rs`): using a list or attribute filter opens its screen,
   the mod's own screen with Create's textures and layout (not a container menu): the player's items
   below, packed in inventory order (the client API reads only non-empty stacks). Click an item then
@@ -462,7 +489,8 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   back. Create's quirks kept (a piston placed extended with a fresh block entity can't start
   pulling; losing the source keeps the fractional offset). Poles and head are drawn by the piston
   while moving (Create draws them in the contraption).
-- Mechanical bearings: assemble when their speed changes, turn `rpm * 0.3` degrees a tick, put the
+- Mechanical bearings: assemble when their speed changes or on an empty-hand click (which also
+  stops them), put their blocks back when removed, turn `rpm * 0.3` degrees a tick, put the
   blocks back turned to the nearest quarter when they stop (`ROTATE_PLACE`). Windmill bearings
   toggle on use, need 8 sails, generate 1 rpm per 8 sails (1 to 16), 512 su.
 - Rope pulleys: lower and raise what hangs under the magnet, bare rope picks up the first block it
@@ -548,7 +576,7 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 
 ## Not done yet (next)
 
-- Logistics: diagonal and fan-driven chutes, connected brass tunnels, value box hover tips.
+- Logistics: diagonal and fan-driven chutes, connected brass tunnels.
 - Processing: basin side outputs.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
