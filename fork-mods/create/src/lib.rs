@@ -285,6 +285,44 @@ static REMOVED_AT: std::sync::Mutex<Vec<(String, &'static str, [i32; 3])>> =
 static REMOVED_TANK_DATA: std::sync::Mutex<Vec<(fluids::tank::Part, Option<mod_api::Tag>)>> =
     std::sync::Mutex::new(Vec::new());
 
+/// A harvester's block entity (`HarvesterBlockEntity`): it only draws the blade
+/// (`HarvesterRenderer`), still while standing (`manuallyAnimatedSpeed` stays 0), rolling as it
+/// moves on a structure (`HarvesterActorVisual`).
+struct HarvesterEntity {
+    models: Arc<render::Models>,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for HarvesterEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for HarvesterEntity {
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        let facing = event
+            .state
+            .property(&host.block_states(), "facing")
+            .ok()
+            .flatten()
+            .and_then(kinetics::geometry::Dir::parse)
+            .unwrap_or(kinetics::geometry::Dir::North);
+        match contraptions::carried_by(&event.entity.nbt) {
+            Some(id) => render::draw_carried_actor(
+                host,
+                &self.models,
+                event.pos,
+                id,
+                contraptions::actors::Kind::Harvester,
+                facing,
+                &mut *event.draw,
+            ),
+            None => {
+                render::draw_harvester_blade(&self.models, &mut *event.draw, facing, 0.0);
+                event.draw.keep();
+            }
+        }
+    }
+}
+
 /// A portable storage interface's block entity (`PortableItemInterfaceBlockEntity`).
 struct PsiEntity {
     kinetics: Arc<Kinetics>,
@@ -2126,6 +2164,14 @@ impl Hooks for Mod {
             Some(Box::new(processing::basin::fluid_handler(at.level, at.pos))
                 as Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>)
         });
+        let harvesters = registrar
+            .block_entity_type("harvester")
+            .blocks(&["mechanical_harvester"])
+            .build();
+        let attached = registrar.block_entity_part(&harvesters, HarvesterEntity {
+            models: Arc::clone(&self.models),
+        });
+        debug_assert!(attached.is_ok(), "the harvester part attaches once: {attached:?}");
         let psis = registrar
             .block_entity_type("portable_storage_interface")
             .blocks(&["portable_storage_interface"])
@@ -2153,9 +2199,7 @@ impl Hooks for Mod {
             .build();
         let attached = registrar.block_entity_part(
             &assemblers,
-            contraptions::cart::AssemblerEntity {
-                models: Arc::clone(&self.models),
-            },
+            contraptions::cart::AssemblerEntity,
         );
         debug_assert!(attached.is_ok(), "the assembler part attaches once: {attached:?}");
         let assembler = registrar.block_key(contraptions::cart::BLOCK);

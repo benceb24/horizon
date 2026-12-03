@@ -805,50 +805,14 @@ impl mod_api::BlockPart for AssemblerBlock {
     }
 }
 
-/// The assembler's block entity: its movement mode (`ScrollValue`), set on its value box. A
-/// cart contraption has no block entity of its own, so the assembler that took it draws its
-/// actors' moving parts (drill heads, blades) wherever it goes, while the assembler is drawn.
-pub struct AssemblerEntity {
-    pub models: std::sync::Arc<crate::render::Models>,
-}
-
-/// The cart contraptions the assembler at `pos` put together, as clients have them.
-fn assembled_at(host: &dyn mod_api::ClientHost, pos: [i32; 3]) -> Vec<mod_api::MovingStructureInfo> {
-    host.client_structures()
-        .into_iter()
-        .filter(|s| s.kind == KIND && s.origin == pos)
-        .collect()
-}
+/// The assembler's block entity: its movement mode (`ScrollValue`), set on its value box.
+pub struct AssemblerEntity;
 
 #[mod_api::horizon_part]
 impl mod_api::BlockPart for AssemblerEntity {}
 
 #[mod_api::horizon_part]
 impl mod_api::BlockEntityPart for AssemblerEntity {
-    fn block_entity_submit(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
-        for s in assembled_at(host, event.pos) {
-            let mut nbt = Compound::new();
-            nbt.insert(STRUCTURE.into(), Tag::Long(s.id.raw() as i64));
-            crate::render::draw_actors(host, &self.models, event.pos, &nbt, &mut *event.draw, None);
-        }
-    }
-
-    fn block_entity_render_bounding_box(
-        &self,
-        host: &dyn mod_api::ClientHost,
-        event: &mut mod_api::BlockEntityRenderBoundingBoxEvent<'_>,
-    ) {
-        let p = event.pos;
-        for s in assembled_at(host, p) {
-            let reach = s.bounds.iter().flat_map(|b| b.iter()).map(|v| v.abs()).max().unwrap_or(0) as f32 + 2.0;
-            for i in 0..3 {
-                let c = (s.pose.position[i] - p[i] as f64) as f32;
-                event.bounds[i] = event.bounds[i].min(c - reach);
-                event.bounds[i + 3] = event.bounds[i + 3].max(c + reach);
-            }
-        }
-    }
-
     fn block_entity_update_tag(
         &self,
         event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,

@@ -79,9 +79,22 @@ bearings and pistons removed while running still leave their structures (same fi
   added to its data. The port answers it as Create does: carried kinetic parts stand still
   (`postprocessReadBlockEntity` sets speed 0), actors with a movement renderer
   (`disableBlockEntityRendering`: drills, deployers, interfaces) draw their moving parts in
-  their own frame (`draw_carried_actor`), so they now show on gantries too. Harvesters have no
-  block entity in the port: their blades are still drawn by the controller (bearings, pistons,
-  pulleys, cart assemblers), not on gantries. Saws keep their standing renderer (blade still).
+  their own frame (`draw_carried_actor`), so they now show on gantries too. Saws keep their
+  standing renderer (blade still).
+- **Harvester blades**: harvesters had no block entity, so a standing one drew no blade at all
+  (just the back plate and arms), and the blade drawn on a moving structure (by its controller)
+  used the wrong native direction (Create's blade partial is drawn south), sitting 2/16 into the
+  plate. Harvesters now have Create's `HarvesterBlockEntity` (`create:harvester`): standing, it
+  draws the blade still (`HarvesterRenderer`, `manuallyAnimatedSpeed` 0); carried, it rolls by the
+  distance moved (`HarvesterActorVisual`: `motion.length() * 16 / 6.5` rad in whole degrees ×1.25 a
+  tick, not while stalled or moving backwards), on every kind of structure, gantries and carts too.
+  Worlds saved before this: the engine gives a block a mod declares a block entity for an empty one
+  when its chunk loads without it (as it did for mod-owned water cauldrons), and a structure
+  assembled before carries one from its controller's next tick (`HorizonHarvesterEntities`).
+  Placement: harvesters and ploughs faced away from the player's look (the generic rule, with a
+  stale look after a turn); Create's `AttachedActorBlock` faces away from the side clicked, as the
+  harvester or plough it is placed against faces, or towards the player on a top or bottom.
+  Checked in game (`ingame.py harvester harvester_upgrade`, with and without Complementary).
 - **Gantry carriage parts while moving**: the carriage assembles from its own block-entity
   tick, where its data is checked out, so it rode with none; the port now writes it onto the
   structure, and the carriage's shaft and pinion cog are drawn on the move.
@@ -588,7 +601,7 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   what is in the block they reach. A drill, saw, harvester or plough facing the push direction
   ends a piston's line (`isNotSupportive`), and a contraption may move into what its actors
   can break (`isCollidingWithWorld`). Clients draw drill heads (turning, 700 while stalled) and
-  harvester blades on the moving structure from the controller's renderer; a bearing's top
+  harvester blades (rolling) from their own block entities on the structure; a bearing's top
   stops while an actor stalls it. In-game check (offscreen, real client): a piston pushed a
   drill through stone and cobblestone into its chest; a bearing's drill broke the stones around
   it (crack overlay, drops) and the drill block turned with the slime. Round
