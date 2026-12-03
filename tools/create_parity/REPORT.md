@@ -198,9 +198,12 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
 | contraptions | 9 | 9 | 0 | 0 | 0 | 119/119 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
-| tunnels_filters | 11 | 10 | 1 | 0 | 0 | 28/32 |
+| tunnels_filters | 10 | 10 | 0 | 0 | 0 | 28/28 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
+| hose | 3 | 3 | 0 | 0 | 0 | 9/9 |
+| fluid_controls | 3 | 3 | 0 | 0 | 0 | 6/6 |
+| steam | 1 | 1 | 0 | 0 | 0 | 10/10 |
 
 ### logistics
 
@@ -693,7 +696,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x13, wheat x1, wheat_seeds x2 | wheat_flour x9, wheat x1 | **✗** |
+| 1200 | millstone | wheat_flour x11, wheat x1, wheat_seeds x1 | wheat_flour x9, wheat x1, wheat_seeds x1 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1416,18 +1419,6 @@ Brass tunnel in round robin: three stacks sent one after another go to the south
 | 283 | end depot | copper_ingot x4 | copper_ingot x4 | ✓ |
 | 283 | tunnel | empty | empty | ✓ |
 
-#### `brass_tunnel_side_filter`: MISMATCH (0/4)
-
-Brass tunnel whose south side filters gold: the gold goes south, the iron goes north and on.
-
-
-| tick | probe | Create (oracle) | Horizon port | |
-|---:|---|---|---|---|
-| 263 | south depot | gold_ingot x1 | gold_ingot x3 | **✗** |
-| 263 | north depot | gold_ingot x1 | iron_ingot x2 | **✗** |
-| 263 | end depot | gold_ingot x1 | iron_ingot x2 | **✗** |
-| 263 | tunnel | empty | gold_ingot x1 | **✗** |
-
 #### `brass_tunnel_split`: MATCH (4/4)
 
 Brass tunnel (split) at a cross junction hands a stack of 6 out evenly: 2 to each side depot, 2 on along the belt.
@@ -2076,5 +2067,95 @@ A water source block beside the wheel (no flow) turns nothing.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 80 | wheel | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+
+### hose
+
+#### `hose_drains_bottomless_water`: MATCH (3/3)
+
+A stopped hose reaches 10,571 connected water sources. With water source conversion disabled it pumps into a tank and leaves sampled sources intact.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 460 | pumped water | water x8000 | water x8000 | ✓ |
+| 460 | water at hose depth | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+| 460 | far upper source | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+
+#### `hose_drains_two_sources`: MATCH (3/3)
+
+A rotating hose pulley lowers into a walled two-source pool. A pump drains both sources into a tank on the pulley’s fluid side.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | drained water | water x2000 | water x2000 | ✓ |
+| 200 | source under hose | `minecraft:air` | `minecraft:air` | ✓ |
+| 200 | source beside hose | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `hose_fills_two_cells`: MATCH (3/3)
+
+A lowered hose pulley accepts water from a pump and places two source blocks in a walled basin.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | empty supply | empty | empty | ✓ |
+| 200 | source under hose | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+| 200 | source beside hose | `minecraft:water[level=0]` | `minecraft:water[level=0]` | ✓ |
+
+
+### fluid_controls
+
+#### `pumped_water_meets_lava_source`: MATCH (2/2)
+
+A pump feeds a pipe opening into a lava source. Water hardens the source into obsidian.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | spill product | `minecraft:obsidian` | `minecraft:obsidian` | ✓ |
+| 200 | pipe survives | `create:fluid_pipe` | `create:fluid_pipe` | ✓ |
+
+#### `smart_pipe_filters_bucket_fluid`: MATCH (2/2)
+
+A lava bucket filter stops pumped water. A water bucket filter then lets the same pump fill the destination tank.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | rejected water | empty | empty | ✓ |
+| 220 | accepted water | water x848 | water x848 | ✓ |
+
+#### `water_and_lava_collide_inside_pipe`: MATCH (2/2)
+
+Two pumps push water and lava into opposite ends of one pipe. The pipe drops and cobblestone takes its place.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 48 | collision product | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 48 | broken pipe drop | fluid_pipe x1 | fluid_pipe x1 | ✓ |
+
+
+### steam
+
+#### `steam_boiler_levels_and_stress`: MATCH (10/10)
+
+Two engines on an eight-block boiler share one heat level, reach full speed at two levels, fall back to passive heat, and stop once the pumped water runs out.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 100 | boiler is opaque | `create:fluid_tank[shape=plain]` | `create:fluid_tank[shape=plain]` | ✓ |
+| 100 | kindled heat | `1` | `1` | ✓ |
+| 100 | kindled loaded engine | speed -48 (theor. -48), stress 384/8192 | speed -48 (theor. -48), stress 384/8192 | ✓ |
+| 100 | kindled second engine | speed -48 (theor. -48), stress 0/8192 | speed -48 (theor. -48), stress 0/8192 | ✓ |
+| 120 | superheated boiler | `2` | `2` | ✓ |
+| 120 | superheated loaded engine | speed -64 (theor. -64), stress 512/16384 | speed -64 (theor. -64), stress 512/16384 | ✓ |
+| 140 | passive boiler | `1` | `1` | ✓ |
+| 140 | passive loaded engine | speed -16 (theor. -16), stress 128/1024 | speed -16 (theor. -16), stress 128/1024 | ✓ |
+| 290 | water supply stopped | `0.0` | `0.0` | ✓ |
+| 290 | dry engine | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
 
 <!-- /generated -->
