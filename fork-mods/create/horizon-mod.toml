@@ -1,0 +1,14 @@
+id = "create"
+name = "Create"
+version = "0.1.0"
+description = "A port of Create to Horizon: Create's blocks and items, its kinetic network (shafts, cogwheels, gearboxes, hand crank, water wheel) with stress, and its processing machines. Needs the original Create jar's art, prepared with tools/prepare.py."
+authors = ["simibubi and the Create team (upstream)", "AlexSensey and Create: Adapted contributors (26.x adaptation)", "Horizon fork port"]
+license = "MIT"
+homepage = "https://github.com/Creators-of-Create/Create"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "b44d080e56e4608111a4baee4fdbb89e4ab2fadbd1497c02f721177c44db5d87359a5259f28645f782d030fda02830a54d33b8a97f55db26db86cfb1105c6a3d"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

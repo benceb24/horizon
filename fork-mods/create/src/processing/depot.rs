@@ -1,0 +1,120 @@
+//! The depot (`DepotBehaviour`): one held stack on top and an output buffer the press fills, a
+//! right-click to put the hand's stack down or take everything back
+//! (`SharedDepotBlockMethods.onUse`).
+
+use mod_api::{
+    Compound, HostTransaction, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef,
+    ModContainer, ServerHost,
+};
+
+use super::items;
+
+/// Slot 0 holds the stack on top; 1 to 8 are the output buffer.
+pub const SLOTS: usize = 9;
+pub const HELD: usize = 0;
+pub const OUTPUTS: std::ops::Range<usize> = 1..9;
+
+/// Hoppers and funnels put into the held slot and take from all of them.
+pub fn container() -> ModContainer {
+    let all: Vec<usize> = (0..SLOTS).collect();
+    ModContainer {
+        slots: SLOTS,
+        faces: std::array::from_fn(|_| all.clone()),
+        inputs: vec![HELD],
+        outputs: all,
+        menu: None,
+    }
+}
+
+/// Read a block entity's slots outside its own tick.
+pub fn read_slots(
+    host: &dyn mod_api::Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    n: usize,
+) -> Option<Vec<Option<ItemStack>>> {
+    let entity = host.block_entity(level, pos)?;
+    Some(
+        (0..n)
+            .map(|i| entity.item_slot(host, i as u32).ok().flatten())
+            .collect(),
+    )
+}
+
+/// Write slots back and refresh what clients draw.
+pub fn write_slots(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    slots: &[Option<ItemStack>],
+) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let ok = host
+        .transaction(|host, tx| {
+            for (i, s) in slots.iter().enumerate() {
+                entity
+                    .set_item_slot(host, tx, i as u32, s.clone())
+                    .map_err(|_| ())?;
+            }
+            Ok::<_, ()>(())
+        })
+        .is_ok();
+    refresh_display(host, level, pos, slots);
+    ok
+}
+
+/// Put the stacks into the entity's `Display` for clients (and send it).
+pub fn refresh_display(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    slots: &[Option<ItemStack>],
+) {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return;
+    };
+    let mut data = Compound::new();
+    data.insert(items::DISPLAY.into(), items::display(&*host, slots));
+    let _ = entity.merge_data(host, data);
+}
+
+/// A right-click on the depot's top.
+pub fn on_use(
+    host: &mut dyn ServerHost,
+    click: &mod_api::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    if click.hit.face != [0, 1, 0] {
+        return None;
+    }
+    let player = host.players().acting_player()?;
+    let level = player.level(&*host)?;
+    let pos = click.pos;
+    let mut slots = read_slots(&*host, level, pos, SLOTS)?;
+    // Everything on the depot goes back to the player.
+    for s in slots.iter_mut() {
+        if let Some(stack) = s.take() {
+            let _ = player.give_stack(host, stack);
+        }
+    }
+    // The hand's stack goes on top.
+    if let Some(held) = click.stack.cloned() {
+        let place = ItemPlace::PlayerHand {
+            player: click.player,
+            hand: click.hand,
+        };
+        let resource = ItemResource::of(&held);
+        let count = held.count();
+        let taken = host
+            .transaction(|host, tx| Ok::<_, ()>(place.extract(host, tx, &resource, count)))
+            .unwrap_or(0);
+        if taken > 0 {
+            let mut stack = held.clone();
+            let _ = stack.set_count(taken);
+            slots[HELD] = Some(stack);
+        }
+    }
+    write_slots(host, level, pos, &slots);
+    Some(InteractionResult::Success)
+}
