@@ -92,8 +92,12 @@ on the existing API.
 
 ## Logistics
 
-- Horizontal belts: connector, items carried as item entities, pressing on belts, depot hand-over,
-  eject at the end, the whole belt removed when one part breaks (shafts back at the pulleys).
+- Horizontal belts: connector; items carried in the belt's own inventory as Create's
+  `BeltInventory` (kept by the start part, a block apart, `|rpm| / 480` a tick, drawn lying on the
+  belt between ticks), items landing on it go in, a press over it holds and presses one of a stack per
+  cycle, fans process what passes through their current, the end hands over to a depot, drain or
+  belt, waits at a solid face or ejects; the whole belt removed when one part breaks (shafts back at the
+  pulleys), dropping what it carried.
 - Chutes, straight down (`logistics/chute.rs`): gravity speed, take up to 16 from an inventory above
   or an item falling in, pass to the inventory or empty chute below or drop out; item drawn falling.
 - Funnels on inventories (`logistics/funnel.rs`): extracting (1 item per 8 ticks, dropped in front,
@@ -114,7 +118,7 @@ on the existing API.
 - Processing: saws; basin side outputs.
 - Power: steam engine.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
-  would need converting at prepare time), items lying flat on belts (they are item entities here),
+  would need converting at prepare time),
   belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.
 - Contraptions: the engine's moving structures landed on `t3/moving-structures`; bearings,
   pistons, gantries, rope pulleys and cart assemblers are to be built on it.

@@ -11,6 +11,10 @@ batch then takes Create's 47 ticks at 64 rpm). Every finding listed below was fi
 the visual pass matches for water wheels, gearboxes, burners, the gallery, mixer, press and belts, with
 connected casing textures, items lying on belts and particles still missing.**
 
+**Belts** now keep their items in their own inventory, as Create: the harness reads both sides'
+`Inventory.Items[].Pos`. Every belt scenario matches, the roll-off distance at the end (finding 16)
+included, and pressing on a belt hands each sheet on as Create does.
+
 **Fluids (`scenarios/fluids.json`, the `fluids` probe sums the fluid stacks in a block entity's data):**
 all 9 match. A pump pulling from an endless pool through an open pipe end fills a tank at Create's
 8 mB a tick (16 rpm) and starts within a tick of Create's; one source block is taken whole; a reversed
@@ -167,11 +171,12 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 
 | feature | scenarios | match | mismatch | info only | error | probes matching |
 |---|---:|---:|---:|---:|---:|---:|
-| processing | 36 | 34 | 1 | 1 | 0 | 177/179 |
-| fluids | 9 | 9 | 0 | 0 | 0 | 26/26 |
+| processing | 38 | 36 | 1 | 1 | 0 | 179/181 |
+| fluids | 10 | 10 | 0 | 0 | 0 | 29/29 |
 | belts | 7 | 7 | 0 | 0 | 0 | 22/22 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
+| logistics | 4 | 4 | 0 | 0 | 0 | 10/10 |
 
 ### processing
 
@@ -203,6 +208,15 @@ Blaze burner block states Create uses (blaze=none/smouldering/kindled/seething/f
 |---:|---|---|---|---|
 | 20 | heat state | `create:blaze_burner[blaze=kindled]` | `create:blaze_burner[blaze=kindled]` | ✓ |
 | 20 | burn time left | `9980` | `9980` | ✓ |
+
+#### `compacting_crafting_nuggets`: MATCH (1/1)
+
+A press over a basin compacts nine iron nuggets with the crafting recipe (`canCompress`: 9 of one ingredient).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | basin | iron_ingot x1 | iron_ingot x1 | ✓ |
 
 #### `compacting_not_enough`: MATCH (1/1)
 
@@ -445,7 +459,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x11, wheat x1 | wheat_flour x8, wheat x1 | **✗** |
+| 1200 | millstone | wheat_flour x10, wheat x1, wheat_seeds x3 | wheat_flour x9, wheat x1 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -495,6 +509,15 @@ Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor a
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 300 | basin | zinc_ingot x1, copper_ingot x1 | zinc_ingot x1, copper_ingot x1 | ✓ |
+
+#### `mixing_shapeless_crafting`: MATCH (1/1)
+
+Create's mixer runs shapeless crafting recipes of more than one ingredient: gunpowder, blaze powder and coal make three fire charges (64 rpm).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | basin | fire_charge x3 | fire_charge x3 | ✓ |
 
 #### `mixing_timing`: MISMATCH (24/25)
 
@@ -724,6 +747,17 @@ Create's filling recipe: an apple under a spout of honey becomes a honeyed apple
 | 60 | depot @60 | honeyed_apple x2 | honeyed_apple x2 | ✓ |
 | 60 | spout @60 | honey x500 | honey x500 | ✓ |
 
+#### `tank_break_top`: MATCH (3/3)
+
+A 1x2 tank with 12 buckets of water loses its top block: the bottom one keeps its own 8 buckets, the rest is lost.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 15 | before | water x12000 | water x12000 | ✓ |
+| 25 | after | water x8000 | water x8000 | ✓ |
+| 25 | height after | `1` | `1` | ✓ |
+
 #### `tanks_square_two_by_two`: MATCH (3/3)
 
 Four tanks in a square form one 2x2 structure with corner windows.
@@ -804,10 +838,10 @@ Press over the middle of a belt presses each ingot passing under it; results rid
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 103 | belt +100 | iron_ingot x2 @2.5 | iron_ingot x2 @2.47 | ✓ |
+| 103 | belt +100 | iron_ingot x2 @2.5 | iron_ingot x2 @2.5 | ✓ |
 | 303 | depot +300 | iron_sheet x1 | iron_sheet x1 | ✓ |
 | 603 | depot +600 | iron_sheet x1 | iron_sheet x1 | ✓ |
-| 603 | belt +600 | iron_sheet x1 @4.75 | iron_sheet x1 @4.83 | ✓ |
+| 603 | belt +600 | iron_sheet x1 @4.75 | iron_sheet x1 @4.75 | ✓ |
 
 #### `belt_reversed`: MATCH (2/2)
 
@@ -1400,5 +1434,50 @@ A water source block beside the wheel (no flow) turns nothing.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 80 | wheel | speed 0 (theor. 0), stress 0/0 | speed 0 (theor. 0), stress 0/0 | ✓ |
+
+
+### logistics
+
+#### `vault_hopper_fills_controller`: MATCH (3/3)
+
+A hopper over the far end of a 3-long vault puts its items into the structure's first slots, the controller's (one inventory). The hopper is filled once the structure stands (the port forms structures after the level's block entities tick, Create in the vault's own tick: a hopper placed full beside a new vault can hand one item to the part before).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 65 | controller | iron_ingot x5 | iron_ingot x5 | ✓ |
+| 65 | far end | empty | empty | ✓ |
+| 65 | hopper | empty | empty | ✓ |
+
+#### `vault_split_on_break`: MATCH (2/2)
+
+Breaking the middle of a 3-long vault leaves two single vaults.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | west length | `1` | `1` | ✓ |
+| 20 | east length | `1` | `1` | ✓ |
+
+#### `vaults_join_along_x`: MATCH (2/2)
+
+Three item vaults in a row along x form one structure 1 wide and 3 long, led by the west one.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | length | `3` | `3` | ✓ |
+| 10 | width | `1` | `1` | ✓ |
+
+#### `vaults_two_wide`: MATCH (3/3)
+
+A 4x2x2 block of vaults along x: 2 wide, 4 long, not `large` (that is 3 wide).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 10 | length | `4` | `4` | ✓ |
+| 10 | width | `2` | `2` | ✓ |
+| 10 | large | `create:item_vault[large=false]` | `create:item_vault[large=false]` | ✓ |
 
 <!-- /generated -->

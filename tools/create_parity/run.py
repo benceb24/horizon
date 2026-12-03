@@ -232,11 +232,11 @@ def dig(nbt, path):
 
 
 def belt_items(side, st):
-    """Items on a belt as sorted [id, count, position from the start edge]. The oracle keeps them in the
-    controller's inventory; the port leaves them as item entities above the belt."""
+    """Items on a belt as sorted [id, count, position from the start edge]: both keep them in the
+    controller's (start part's) inventory, `Inventory.Items[].Pos`."""
     start, run_axis, sign, length = st['belt'], st['axis'], st.get('sign', 1), st['length']
     k = 'xyz'.index(run_axis)
-    if side.name == 'oracle':
+    if True:
         nbt, raw = side.block_nbt(start)
         items = []
         for t in dig(nbt or {}, 'Inventory.Items') or []:

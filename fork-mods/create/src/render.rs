@@ -532,6 +532,40 @@ pub fn draw(
                 let _ = draw.terrain_model(pulley, TerrainModelOptions::default());
                 draw.still();
             }
+            // `BeltRenderer.renderItems`: the start part draws what lies on the whole belt,
+            // between each item's last two positions, every frame while it holds any.
+            if part == "start" {
+                let items = crate::logistics::belt::drawn(host, nbt);
+                if !items.is_empty() {
+                    let n = facing.normal();
+                    let partial = draw.partial();
+                    for t in &items {
+                        let along = t.prev + (t.pos - t.prev) * partial;
+                        let across = if n[0] != 0 {
+                            [0.0, 0.0, t.side]
+                        } else {
+                            [t.side, 0.0, 0.0]
+                        };
+                        draw.push();
+                        draw.translate([
+                            0.5 + n[0] as f32 * (along - 0.5) + across[0],
+                            15.0 / 16.0,
+                            0.5 + n[2] as f32 * (along - 0.5) + across[2],
+                        ]);
+                        let block_item = is_block_item(host, &t.stack);
+                        lying_item(
+                            draw,
+                            &t.stack,
+                            block_item,
+                            t.angle as f32,
+                            &mut JavaRandom::new(0),
+                            0,
+                        );
+                        draw.pop();
+                    }
+                    return;
+                }
+            }
         }
         Look::None => {}
     }

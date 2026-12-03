@@ -172,6 +172,10 @@ impl BlockEntityPart for TankEntity {
     }
 }
 
+/// Belt start parts removed with what lay on the belt: dropped once the level has ticked.
+static REMOVED_BELTS: std::sync::Mutex<Vec<([i32; 3], mod_api::Tag)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// Multiblock parts removed: dimension, block path, position.
 static REMOVED_AT: std::sync::Mutex<Vec<(String, &'static str, [i32; 3])>> =
     std::sync::Mutex::new(Vec::new());
@@ -729,7 +733,18 @@ impl BlockEntityPart for KineticEntity {
                     .block_property(&*host, pos, "facing")
                     .and_then(|f| kinetics::geometry::Dir::parse(&f))
                     .unwrap_or(kinetics::geometry::Dir::North);
-                logistics::belt::tick(host, &self.book, level, pos, facing, speed);
+                if logistics::belt::tick(
+                    host,
+                    &self.book,
+                    level,
+                    pos,
+                    facing,
+                    speed,
+                    &mut event.entity.nbt,
+                ) {
+                    *event.reply = mod_api::BlockEntityTickReply::default();
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
                 return;
             }
             kinetics::kinds::Look::Fan => {
@@ -834,6 +849,21 @@ impl BlockEntityPart for KineticEntity {
         }
     }
 
+    /// A belt's start part drops what lies on the belt (`BeltInventory.ejectAll`).
+    fn pre_remove_side_effects(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
+    ) {
+        let _ = level;
+        if let Some(inv) = event.entity.nbt.get(&logistics::belt::INVENTORY.into()) {
+            REMOVED_BELTS
+                .lock()
+                .unwrap()
+                .push(([event.pos.x, event.pos.y, event.pos.z], inv.clone()));
+        }
+    }
+
     fn block_entity_update_tag(
         &self,
         event: &mut BlockEntityUpdateTagEvent<'_>,
@@ -857,6 +887,7 @@ impl BlockEntityPart for KineticEntity {
             processing::press::RATE,
             processing::mixer::RUNNING_TICKS,
             processing::mixer::RESUME,
+            logistics::belt::INVENTORY,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1356,6 +1387,31 @@ impl Hooks for Mod {
             logistics::vault::removed(host, level, part);
         }
         logistics::vault::form_pending(host, level);
+        let belts: Vec<_> = {
+            let mut all = REMOVED_BELTS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
+                level.is_loaded(&*host, *p)
+                    && level
+                        .block(&*host, *p)
+                        .is_none_or(|b| b.id(&*host) != "create:belt")
+            });
+            *all = rest;
+            mine
+        };
+        for (p, inv) in belts {
+            let mut nbt = Compound::new();
+            nbt.insert(logistics::belt::INVENTORY.into(), inv);
+            for t in logistics::belt::read_items(&*host, &nbt) {
+                let _ = level.spawn_item(
+                    host,
+                    p[0] as f64 + 0.5,
+                    p[1] as f64 + 0.8,
+                    p[2] as f64 + 0.5,
+                    t.stack,
+                    10,
+                );
+            }
+        }
         self.fluids.tick(host, level);
     }
 

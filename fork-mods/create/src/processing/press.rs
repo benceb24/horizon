@@ -113,9 +113,9 @@ pub fn tick(
         let mode = if is_block(&*host, level, below(pos, 2), "create:depot") {
             depot_work(&*host, book, level, below(pos, 2)).then_some(Mode::Belt)
         } else if is_block(&*host, level, below(pos, 2), "create:belt") {
-            // Items held still on the belt below (`BeltPressingCallbacks`).
-            world_work(host, book, level, below(pos, 2), false, &mut Rng::new(0))
-                .map(|_| Mode::Belt)
+            // An item the belt below holds still for it (`BeltPressingCallbacks.onItemReceived`).
+            crate::logistics::belt::held_under(&*host, book, level, below(pos, 2))
+                .then_some(Mode::Belt)
         } else if is_block(&*host, level, below(pos, 2), "create:basin") {
             super::basin::process(
                 host,
@@ -171,7 +171,7 @@ pub fn tick(
         match Mode::from(get_i32(nbt, MODE)) {
             Mode::Belt => {
                 if is_block(&*host, level, below(pos, 2), "create:belt") {
-                    world_work(host, book, level, below(pos, 2), true, &mut rng);
+                    crate::logistics::belt::press_held(host, book, level, below(pos, 2), &mut rng);
                 } else {
                     press_depot(host, book, level, below(pos, 2), &mut rng);
                 }
