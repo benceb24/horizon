@@ -16,6 +16,13 @@ Round `t3/create-logistics-features` added mechanical arms, deployers, filters, 
 brass funnel and smart chute filtering, sideways saws (tree felling) and belt casings, with 19
 more harness scenarios (each checked to move items or blocks on both sides).
 
+In-game check (offscreen, `horizon-ctl` screenshots on an own Xvfb): pistons (poles, head and
+carried blocks with a torch), bearings, windmill sails, arms (moving and carrying), deployers (hand
+out and back, holding), brass tunnels, belt casings and saws felling a tree drawn as expected after
+these fixes: full blocks' moving parts (a deployer's hand, a bearing's top) are lit by the light in
+front of them (their own position is dark), depots show what an arm puts on them, and saws draw
+their blade and shaft. The windmill's toggle wasn't clicked in that run.
+
 **Engine/API changes in this fork:** a wasm guest's `host.tags()` reaches the tags service from any hook
 (it trapped with `Missing("tags")` outside loot hooks; `crates/horizon-mod-api-gen`, host side only).
 `BlockEntityDrawContext::fluid_box` draws a mod's fluid with the still sprite and tint an item holding
@@ -198,7 +205,7 @@ each other) or glued to the start blocks; unmovable blocks (bedrock, obsidian...
 
 - Logistics: diagonal and fan-driven chutes, filter screens and filter slots, connected brass
   tunnels.
-- Processing: the saw's blade and items drawn; basin side outputs.
+- Processing: items drawn in an upward saw; basin side outputs.
 - Power: steam engine.
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),

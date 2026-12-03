@@ -600,6 +600,18 @@ impl Arm<'_> {
         if let Some(at) = at {
             self.out.sync.push(at);
         }
+        // A depot's clients draw its `Display`, written when its slots change by its own hand.
+        if p.kind == Kind::Depot
+            && id_at(&*self.host, self.level, p.pos) == "create:depot"
+            && let Some(slots) = crate::processing::depot::read_slots(
+                &*self.host,
+                self.level,
+                p.pos,
+                crate::processing::depot::SLOTS,
+            )
+        {
+            crate::processing::depot::refresh_display(self.host, self.level, p.pos, &slots);
+        }
     }
 }
 

@@ -351,6 +351,7 @@ pub fn draw_arm(
 pub fn draw_deployer(
     host: &dyn mod_api::ClientHost,
     models: &Models,
+    pos: [i32; 3],
     facing: Dir,
     along_first: bool,
     nbt: &Compound,
@@ -400,6 +401,8 @@ pub fn draw_deployer(
         Dir::Down => 90.0,
         _ => 0.0,
     };
+    // The deployer is a full block: its own light is dark; its hand is lit by what is in front.
+    front_light(host, pos, facing, draw);
     let c = [0.5, 0.5, 0.5];
     for (name, axis_matters) in [("deployer_pole", true), (pose, false)] {
         let Some(m) = models.get(name, Dir::Up) else {
@@ -494,4 +497,29 @@ pub fn draw_belt_casing(
     }
     let owned: Vec<(&str, &str)> = props.iter().map(|(k, v)| (*k, v.as_str())).collect();
     draw.block(state.block(), &owned);
+}
+
+/// Light what is drawn next with the light in front of a full block (`facing`): the block's own
+/// position is dark inside it, and parts sticking out of it (a deployer's hand, a bearing's top)
+/// would draw black.
+pub fn front_light(
+    host: &dyn mod_api::ClientHost,
+    pos: [i32; 3],
+    facing: Dir,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let n = facing.normal();
+    let front = [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]];
+    let get = |layer| {
+        level
+            .brightness(host, layer, front)
+            .unwrap_or(0)
+            .clamp(0, 15) as u32
+    };
+    let sky = get(mod_api::LightLayer::Sky);
+    let block = get(mod_api::LightLayer::Block);
+    draw.set_light((sky * 16) | ((block * 16) << 8));
 }
