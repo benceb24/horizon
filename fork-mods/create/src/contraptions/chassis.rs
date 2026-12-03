@@ -33,7 +33,7 @@ pub fn range(nbt: &Compound) -> i32 {
     }
 }
 
-fn axis_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<Axis> {
+pub fn axis_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<Axis> {
     match level.block_property(host, pos, "axis")?.as_str() {
         "x" => Some(Axis::X),
         "y" => Some(Axis::Y),

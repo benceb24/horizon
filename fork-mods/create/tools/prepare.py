@@ -674,12 +674,14 @@ def known_fluids():
 # Items that are also blocks' items are declared by the block (item: true).
 
 
-# What Create's item classes give an item beyond its template: `SandPaperItem` (durability 8),
+# What Create's item classes give an item beyond its template: `SandPaperItem` (durability 8), super glue (99),
 # goggles worn on the head (`GogglesItem`, equippable), the empty blaze burner placing the burner
 # without a blaze (`BlazeBurnerBlockItem`; the mod's placement rule reads the item).
 ITEM_EXTRA = {
     "sand_paper": {"components": {"minecraft:max_damage": 8, "minecraft:damage": 0}},
     "red_sand_paper": {"components": {"minecraft:max_damage": 8, "minecraft:damage": 0}},
+    # `AllItems.SUPER_GLUE`: `durability(99)`.
+    "super_glue": {"components": {"minecraft:max_damage": 99, "minecraft:damage": 0}},
     "goggles": {"components": {"minecraft:equippable": {"slot": "head", "equip_sound": "minecraft:item.armor.equip_gold"}}},
     "empty_blaze_burner": {"block": "create:blaze_burner"},
 }

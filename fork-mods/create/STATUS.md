@@ -568,11 +568,20 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   toggle on use, need 8 sails, generate 1 rpm per 8 sails (1 to 16), 512 su.
 - Rope pulleys: lower and raise what hangs under the magnet, bare rope picks up the first block it
   reaches; rope and magnet put back at the end. Not yet: mirrored pulleys side by side.
-- Super glue: two clicks glue a box (24 blocks at most); glue travels with contraptions. Kept in
-  `horizon-mod-data/create/glue.txt`; the server sends each level's areas to its players
-  (`create:glue_boxes`) and while super glue is held they are outlined, the one under the
-  crosshair brighter, and after a first click the box being chosen (`contraptions/glue_view.rs`).
-  Not checked in game yet.
+- Super glue (`SuperGlueSelectionHandler`, `SuperGlueSelectionPacket`, `SuperGlueRemovalPacket`,
+  `SuperGlueHandler`): with glue in the main hand a click on a block picks the first corner, the box
+  to the block under the crosshair is outlined with the blocks it would join (`searchGlueGroup`), the
+  action bar says whether a click there confirms (closer than 24 blocks, the blocks joined), and a
+  click on one of those blocks sends the box to the server, which checks it again and keeps it. The
+  clicks are the client's (`interaction_key_mapping_triggered`): the server never sees them. Sneak-click
+  discards the selection, punching an outlined box removes it, and glue never digs blocks. Glue in the
+  off hand glues a placed block to the block it went against. 99 durability; survival wears 2 per
+  area (Create's `collectGlueFromInventory` ignores `simulate`) and 1 per off-hand placement, creative
+  none. Glue travels with contraptions. Kept in `horizon-mod-data/create/glue.txt`; the server sends
+  each level's areas to its players (`create:glue_boxes`), outlined while glue is held
+  (`contraptions/glue_view.rs`). Under a shaders/ pack the outlines go through the pack's lines program.
+  Not ported: the glue face textures on the boxes, the slime particles. Checked in game:
+  `ingame.py glue`.
 - Actors (`contraptions/actors.rs`): drills, saws, harvesters and ploughs work while a piston,
   pulley, bearing or gantry carries them, ticked as `AbstractContraptionEntity.tickActors` before
   their controller, on the pose it set the tick before: each keeps Create's `MovementContext`
