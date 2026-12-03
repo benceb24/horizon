@@ -505,7 +505,9 @@ pub fn draw_belt_casing(
 
 /// Light what is drawn next with the light in front of a full block (`facing`): the block's own
 /// position is dark inside it, and parts sticking out of it (a deployer's hand, a bearing's top)
-/// would draw black.
+/// would draw black. Create's blocks are see-through to light (`noOcclusion`), so a block in
+/// front (the block a bearing carries, put back) doesn't darken them: each layer takes the
+/// brighter of the front and one less than the brightest other neighbour.
 pub fn front_light(
     host: &dyn mod_api::ClientHost,
     pos: [i32; 3],
@@ -515,16 +517,22 @@ pub fn front_light(
     let Some(level) = host.level(host.dimension()) else {
         return;
     };
-    let n = facing.normal();
-    let front = [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]];
-    let get = |layer| {
-        level
-            .brightness(host, layer, front)
+    let get =
+        |layer, at: [i32; 3]| level.brightness(host, layer, at).unwrap_or(0).clamp(0, 15) as u32;
+    let lit = |layer| {
+        Dir::ALL
+            .into_iter()
+            .map(|d| {
+                let n = d.normal();
+                let at = [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]];
+                let v = get(layer, at);
+                if d == facing { v } else { v.saturating_sub(1) }
+            })
+            .max()
             .unwrap_or(0)
-            .clamp(0, 15) as u32
     };
-    let sky = get(mod_api::LightLayer::Sky);
-    let block = get(mod_api::LightLayer::Block);
+    let sky = lit(mod_api::LightLayer::Sky);
+    let block = lit(mod_api::LightLayer::Block);
     draw.set_light((sky * 16) | ((block * 16) << 8));
 }
 
