@@ -1503,6 +1503,439 @@
      ]
     }
    ]
+  },
+  {
+   "name": "pulley_motor_west",
+   "what": "Rope pulley with stone hanging under its magnet, driven from the west.",
+   "setup": [
+    "setblock @(2,4,0) create:rope_pulley[axis=x]",
+    "setblock @(2,3,0) create:pulley_magnet",
+    "setblock @(2,2,0) minecraft:stone",
+    "setblock @(3,2,0) minecraft:oak_planks",
+    "setblock @(1,4,0) create:shaft[axis=x]",
+    "setblock @(0,4,0) create:creative_motor[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "y=0",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=4",
+     "block": [
+      2,
+      4,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pulley_motor_east",
+   "what": "The same pulley driven from the east (the other way round).",
+   "setup": [
+    "setblock @(2,4,0) create:rope_pulley[axis=x]",
+    "setblock @(2,3,0) create:pulley_magnet",
+    "setblock @(2,2,0) minecraft:stone",
+    "setblock @(3,2,0) minecraft:oak_planks",
+    "setblock @(3,4,0) create:shaft[axis=x]",
+    "setblock @(4,4,0) create:creative_motor[facing=west]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "y=0",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=4",
+     "block": [
+      2,
+      4,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pulley_bare_rope",
+   "what": "A rope pulley with nothing hanging, over stone on the ground: the rope goes down to the stone.",
+   "setup": [
+    "setblock @(2,4,0) create:rope_pulley[axis=x]",
+    "setblock @(2,0,0) minecraft:stone",
+    "setblock @(1,4,0) create:shaft[axis=x]",
+    "setblock @(0,4,0) create:creative_motor[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "running +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "offset +10",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "offset",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Offset",
+     "tol": 0.05
+    },
+    {
+     "probe": "running",
+     "nbt": [
+      2,
+      4,
+      0
+     ],
+     "key": "Running"
+    },
+    {
+     "probe": "y=0",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=1",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=2",
+     "block": [
+      2,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=3",
+     "block": [
+      2,
+      3,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "y=4",
+     "block": [
+      2,
+      4,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "create:rope",
+      "create:pulley_magnet",
+      "create:rope_pulley",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks",
+     "block": [
+      3,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    }
+   ]
   }
  ]
 }

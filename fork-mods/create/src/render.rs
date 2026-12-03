@@ -723,6 +723,42 @@ pub fn draw(
                 return;
             }
         }
+        Look::Pulley => {
+            if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
+            {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                draw.block(shaft.block(), &[("axis", axis.name())]);
+                draw.still();
+            }
+            // `PulleyRenderer`: while it runs, the rope (taken out of the level) down to the
+            // magnet, between the last two offsets the server sent.
+            use crate::contraptions::pulley;
+            if crate::kinetics::world::get_bool(nbt, pulley::RUNNING) {
+                let o = (get_f32(nbt, pulley::OFFSET)
+                    + pulley::movement_speed(speed) * draw.partial())
+                .max(0.0);
+                let rope = host.block_state_id("create:rope");
+                let magnet = host.block_state_id("create:pulley_magnet");
+                let whole = o.floor() as i32;
+                for k in 1..=whole {
+                    if let Some(r) = rope {
+                        draw.push();
+                        draw.translate([0.0, -(k as f32) + (o - whole as f32).min(0.0), 0.0]);
+                        draw.block(r.block(), &[]);
+                        draw.pop();
+                    }
+                }
+                if let Some(m) = magnet
+                    && o > 0.0
+                {
+                    draw.push();
+                    draw.translate([0.0, -o, 0.0]);
+                    draw.block(m.block(), &[]);
+                    draw.pop();
+                }
+                return;
+            }
+        }
         Look::None => {}
     }
     draw.keep();

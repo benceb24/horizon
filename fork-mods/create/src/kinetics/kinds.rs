@@ -79,6 +79,8 @@ pub enum Look {
     Bearing,
     /// A mechanical piston: its shaft turns; poles and head are drawn while it moves.
     Piston,
+    /// A rope pulley: its shaft turns; rope and magnet are drawn while it moves.
+    Pulley,
     /// `EncasedCogRenderer`: the cog (no shaft) turns inside the casing, with shaft halves on
     /// the faces that have a shaft.
     EncasedCog,
@@ -192,6 +194,7 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "windmill_bearing",
     "mechanical_piston",
     "sticky_mechanical_piston",
+    "rope_pulley",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -452,6 +455,15 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
             Desc {
                 impact: 4.0,
                 look: Look::Piston,
+                ..Desc::new(a, both(a))
+            }
+        }
+        "rope_pulley" => {
+            // `PulleyBlock`: a shaft along its horizontal axis.
+            let a = axis()?;
+            Desc {
+                impact: 4.0,
+                look: Look::Pulley,
                 ..Desc::new(a, both(a))
             }
         }

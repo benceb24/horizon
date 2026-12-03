@@ -268,7 +268,9 @@ PREFERRED_DEFAULTS = {"facing": "north", "axis": "y", "horizontal_axis": "z", "a
 
 # Defaults Create gives particular blocks.
 DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "shape": "normal"},
-                     "smart_chute": {"facing": "down"}}
+                     "smart_chute": {"facing": "down"},
+                     # `PulleyBlock`'s `HORIZONTAL_AXIS` ("axis", x or z): x first.
+                     "rope_pulley": {"axis": "x"}, "hose_pulley": {"axis": "x"}}
 
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {

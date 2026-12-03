@@ -11,6 +11,7 @@
 pub mod bearing;
 pub mod glue;
 pub mod piston;
+pub mod pulley;
 
 use std::collections::{HashSet, VecDeque};
 

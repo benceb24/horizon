@@ -709,6 +709,7 @@ impl BlockEntityPart for KineticEntity {
                 | "windmill_bearing"
                 | "mechanical_piston"
                 | "sticky_mechanical_piston"
+                | "rope_pulley"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -777,6 +778,30 @@ impl BlockEntityPart for KineticEntity {
                 let glue = GLUE.of(level.dimension_id());
                 let out =
                     contraptions::piston::tick(host, level, pos, &mut event.entity.nbt, &glue);
+                if out.sync {
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
+                if !out.changed {
+                    *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                }
+                return;
+            }
+            kinetics::kinds::Look::Pulley => {
+                let glue = GLUE.of(level.dimension_id());
+                // The level's bottom: the overworld's, else 0.
+                let min_y = if level.dimension_id() == "minecraft:overworld" {
+                    -64
+                } else {
+                    0
+                };
+                let out = contraptions::pulley::tick(
+                    host,
+                    level,
+                    pos,
+                    min_y,
+                    &mut event.entity.nbt,
+                    &glue,
+                );
                 if out.sync {
                     self.kinetics.sync(level.dimension_id(), pos);
                 }
