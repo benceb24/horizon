@@ -354,6 +354,29 @@ impl Game<'_> {
         }
     }
 
+    /// Sends the player the cursor a mod's click left them: the hub settled the cursor with the
+    /// client when the click came in, before any mod answered it, so a cursor the mod changed
+    /// (picked up, put down) would stay as the client predicted it.
+    fn resend_cursor(&mut self, uuid: u128) {
+        let Some(conn) = self.native_conn(uuid) else {
+            return;
+        };
+        let Some(host) = self.lan.as_mut() else {
+            return;
+        };
+        let Some(carried) = host.hub.guest(conn).map(|g| g.carried.clone()) else {
+            return;
+        };
+        let net = host.hub.stack(&carried);
+        let _ = host.hub.update_guest(conn, |g| {
+            g.send(
+                &horizon_protocol::packets::play::Clientbound::SetCursorItem(
+                    horizon_protocol::packets::play::SetCursorItem { item: net },
+                ),
+            );
+        });
+    }
+
     /// The clicks on and closings of native menus the hub collected, each
     /// told to the mods with the hub in `self.lan`, no player's state
     /// swapped in.
@@ -376,6 +399,7 @@ impl Game<'_> {
                     // A click a mod's backed slots answer (arismoko/horizon#3385); any other goes to the mods.
                     if !self.place_menu_click(uuid, window, slot, button, mode) {
                         self.native_menu_clicked(uuid, window, slot, button, mode);
+                        self.resend_cursor(uuid);
                     }
                 }
                 NativeMenuEvent::Closed { uuid, window } => {
