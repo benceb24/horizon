@@ -344,6 +344,47 @@ pub fn apply(text: &str, chosen: &BTreeMap<String, String>) -> String {
     out
 }
 
+/// A pack's own anti-aliasing options and the value that turns each off: Complementary
+/// Reimagined's and Unbound's `TAA_DEFINE` (-1 by its detail level, 0 off, 1 on) and
+/// `FXAA_DEFINE` (-1 off), and switches named for TAA in other packs.
+const UPSCALER_VALUES: [(&str, &str); 3] = [
+    ("TAA_DEFINE", "0"),
+    ("TAA_MODE", "0"),
+    ("FXAA_DEFINE", "-1"),
+];
+const UPSCALER_SWITCHES: [&str; 6] = [
+    "TAA",
+    "TAA_ENABLED",
+    "ENABLE_TAA",
+    "TAA_ENABLE",
+    "TEMPORAL_AA",
+    "TEMPORAL_ANTI_ALIASING",
+];
+
+/// The option values that turn the pack's own temporal anti-aliasing (and the FXAA it runs
+/// before it) off, for an upscaler of the renderer's that does both in its place: a pack's TAA
+/// jitters its geometry by its own offsets (`frameCounter`) and blends its frames, which the
+/// renderer's upscaler would then take for detail and blend again. Only the options the pack
+/// has, at values it lists; applied over the player's choices while the upscaler runs.
+pub fn upscaler_overrides(pack: &Pack) -> BTreeMap<String, String> {
+    let options = options(pack);
+    let mut out = BTreeMap::new();
+    for (name, off) in UPSCALER_VALUES {
+        if let Some(o) = options.get(name)
+            && !o.switch
+            && o.values.iter().any(|v| v == off)
+        {
+            out.insert(name.to_owned(), off.to_owned());
+        }
+    }
+    for name in UPSCALER_SWITCHES {
+        if options.get(name).is_some_and(|o| o.switch) {
+            out.insert(name.to_owned(), "false".to_owned());
+        }
+    }
+    out
+}
+
 /// The file the player's choices for pack `name` are kept in, beside it in `shaderpacks/`.
 pub fn chosen_file(name: &str) -> String {
     format!("{name}.txt")
@@ -391,6 +432,40 @@ fn option_texts(pack: &Pack) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// While the renderer's upscaler runs, a pack's own TAA (Complementary's `TAA_DEFINE`, a
+    /// `TAA` switch elsewhere) and the FXAA before it are turned off, at values the pack lists;
+    /// options it lacks or lists no off value for are left alone, and the sources then compile
+    /// without the pack's jitter.
+    #[test]
+    fn an_upscaler_turns_the_pack_s_own_anti_aliasing_off() {
+        let bytes = crate::pack::tests::zip(&[(
+            "shaders/lib/common.glsl",
+            "#define FXAA_DEFINE 1 //[-1 1]\n#define TAA_DEFINE -1 //[-1 0 1]\n\
+             #define TAA_SMOOTHING 3 //[2 3 4]\n#if TAA_DEFINE == 1\n#define TAA\n#endif\n\
+             #ifdef TAA\n#endif\n",
+        )]);
+        let pack = Pack::from_zip_bytes("p.zip", bytes).unwrap();
+        let overrides = upscaler_overrides(&pack);
+        let want: BTreeMap<String, String> =
+            [("FXAA_DEFINE", "-1"), ("TAA", "false"), ("TAA_DEFINE", "0")]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+        assert_eq!(overrides, want);
+        let text = pack
+            .with_chosen(overrides)
+            .read_text("lib/common.glsl")
+            .unwrap();
+        assert!(text.contains("#define TAA_DEFINE 0 //"), "{text}");
+        assert!(text.contains("#define FXAA_DEFINE -1 //"), "{text}");
+        assert!(text.contains("//#define TAA\n"), "{text}");
+
+        let bytes =
+            crate::pack::tests::zip(&[("shaders/settings.glsl", "#define AA_LEVEL 2 //[1 2]\n")]);
+        let pack = Pack::from_zip_bytes("p.zip", bytes).unwrap();
+        assert!(upscaler_overrides(&pack).is_empty());
+    }
 
     /// `shaders.properties` read as the game reads it: its conditionals see the pack's options
     /// and the macros given (the renderer's vendor here), and the features it turns on are then

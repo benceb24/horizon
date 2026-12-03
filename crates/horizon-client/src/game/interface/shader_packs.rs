@@ -561,6 +561,17 @@ impl Game<'_> {
         {
             renderer.unload_shader_pack();
         }
+        // A pack with anti-aliasing of its own was loaded with it off while FSR 3.1 upscales
+        // it (`upscaler_overrides`): it loads again when that changes.
+        if !native
+            && let Some(renderer) = &mut self.renderer
+            && renderer.shader_pack_dimension().is_some()
+            && renderer
+                .pack_upscaled()
+                .is_some_and(|on| on != renderer.pack_fsr_wanted())
+        {
+            renderer.unload_shader_pack();
+        }
         if native {
             // One of Horizon's own packs (game/modding/native_shaders.rs).
             self.tick_native_shader_pack(&path);
@@ -574,7 +585,26 @@ impl Game<'_> {
             // translation of it) panic is turned off instead of crashing every world load (#3525).
             let mut no_room = false;
             let loaded = horizon_client::crash::contain(|| {
-                match Pack::open(&path).map(|p| p.with_chosen(chosen_shader_options(name))) {
+                let upscaled = renderer.pack_fsr_wanted();
+                let mut overrides = BTreeMap::new();
+                let opened = Pack::open(&path).map(|p| {
+                    let mut chosen = chosen_shader_options(name);
+                    overrides = horizon_shaders::upscaler_overrides(&p);
+                    if upscaled {
+                        chosen.extend(overrides.clone());
+                    }
+                    p.with_chosen(chosen)
+                });
+                renderer.set_pack_upscaled((!overrides.is_empty()).then_some(upscaled));
+                if upscaled && !overrides.is_empty() {
+                    let list: Vec<String> =
+                        overrides.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                    log::info!(
+                        "shader pack {name}: FSR 3.1 upscales it, so its own anti-aliasing is off ({})",
+                        list.join(", ")
+                    );
+                }
+                match opened {
                     Ok(pack) => {
                         let mut macros = Macros::standard();
                         renderer.define_pack_macros(&mut macros);
@@ -901,6 +931,13 @@ impl Game<'_> {
         }
         let name = &self.settings.horizon.shader_pack;
         self.settings.shader_options = read_shader_options(name, &self.settings.language, &macros);
+        // What FSR 3.1 turns off while it upscales the pack shows on the page.
+        if let Some(options) = &mut self.settings.shader_options
+            && self.renderer.as_ref().is_some_and(|r| r.pack_fsr_wanted())
+            && let Ok(pack) = Pack::open(&Game::shader_packs_dir().join(name))
+        {
+            options.forced = horizon_shaders::upscaler_overrides(&pack);
+        }
     }
 
     /// The Shader Options page closed with changes: they are saved, and the pack loads again.
