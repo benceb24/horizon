@@ -115,6 +115,9 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
   (`data/horizon/moving_structures.dat`) and keep their numbers, so after a load a mod finds its own
   again by number (kept in a controller's block entity) or by `kind`.
 - `set_structure_data(id, data)` replaces the mod's data; clients get it with the structure.
+- `set_structure_block_entity(id, pos, nbt)` replaces the block entity data of the carried block at
+  local `pos`: what a moving inventory holds (a drill filling a carried chest). It goes back into the
+  level with the block on disassembly; clients aren't sent it.
 - On a client, `host.client_structures()` lists the structures the client was sent with their pose
   this tick and the server's mod data: what a client mod draws extra parts on.
 

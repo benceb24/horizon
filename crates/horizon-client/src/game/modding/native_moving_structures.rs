@@ -913,6 +913,32 @@ impl Game<'_> {
         Ok(())
     }
 
+    /// `ServerHost::set_structure_block_entity`.
+    pub(super) fn set_structure_block_entity(
+        &mut self,
+        id: MovingStructureId,
+        pos: [i32; 3],
+        nbt: Option<Compound>,
+    ) -> Result<(), Refused> {
+        if !self.is_logical_server() {
+            return Err(Refused::Unavailable);
+        }
+        self.moving_structures_ready();
+        let body = self
+            .moving_structures
+            .bodies
+            .get_mut(&id.raw())
+            .ok_or(Refused::Unknown)?;
+        let block = body
+            .blocks
+            .iter_mut()
+            .find(|b| b.pos == pos)
+            .ok_or(Refused::Unknown)?;
+        block.nbt = nbt;
+        self.moving_structures.dirty = true;
+        Ok(())
+    }
+
     /// `ServerHost::structure_info`.
     pub(super) fn structure_info(&self, id: MovingStructureId) -> Option<MovingStructureInfo> {
         if !self.is_logical_server() {

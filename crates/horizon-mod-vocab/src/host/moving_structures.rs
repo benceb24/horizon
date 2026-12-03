@@ -69,6 +69,19 @@ pub trait MovingStructuresServerHost {
         data: Compound,
     ) -> Result<(), MovingStructureError>;
     /// Side: server.
+    /// Replaces the block entity data of the block structure `id` carries at local `pos`
+    /// (None clears it): what a moving inventory holds (Create's contraption storage, a drill
+    /// filling a carried chest). It is loaded back with the block on disassembly and saved with
+    /// the structure; clients aren't sent it. `Unknown` for an unknown id or no carried block
+    /// at `pos`, `Unavailable` off a server.
+    #[access(WorldOnly)]
+    fn set_structure_block_entity(
+        &mut self,
+        id: MovingStructureId,
+        pos: [i32; 3],
+        nbt: Option<Compound>,
+    ) -> Result<(), MovingStructureError>;
+    /// Side: server.
     /// What the server knows of structure `id`, or None for an unknown id and off a server.
     #[access(WorldOnly)]
     fn structure_info(&self, id: MovingStructureId) -> Option<MovingStructureInfo>;
