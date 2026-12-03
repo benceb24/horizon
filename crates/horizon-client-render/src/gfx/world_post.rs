@@ -1176,6 +1176,18 @@ impl Post {
     }
 }
 
+/// The strength FSR's RCAS runs at for the Upscaling Sharpness `sharpness` (0..=1): 0 is
+/// off, 1 its strongest. A lobe `l` scales a pixel's difference from its four neighbours by
+/// `-4l / (1 + 4l)`, steeply more as `l` nears its limit, so at the slider's own value half
+/// of it sharpened RCAS a fifth as much as all of it, and the first half looked like off.
+/// `2s / (1 + s)` evens the steps out: half the slider gives about half the sharpening (42%,
+/// measured as the mean Laplacian of a wall of block textures). TAA's own sharpening keeps
+/// the slider's value.
+fn sharpening_strength(sharpness: f32) -> f32 {
+    let s = sharpness.clamp(0.0, 1.0);
+    2.0 * s / (1.0 + s)
+}
+
 /// `fs_sharpen` at `sharpness` (its override), drawing onto `format`.
 fn sharpen_pipeline(
     device: &wgpu::Device,
