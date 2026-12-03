@@ -384,7 +384,7 @@ fn input(host: &dyn Host, g: &Grid) -> Option<(usize, usize, Vec<Option<String>>
 }
 
 /// A shaped pattern trimmed as `ShapedRecipePattern` trims it.
-fn pattern(json: &Value) -> Option<(usize, usize, Vec<Option<Ingredient>>)> {
+pub(crate) fn pattern(json: &Value) -> Option<(usize, usize, Vec<Option<Ingredient>>)> {
     let key = json.get("key")?.as_object()?;
     let rows: Vec<Vec<char>> = json
         .get("pattern")?
