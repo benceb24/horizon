@@ -1,0 +1,11 @@
+# Dev-only: the player driver for the Create player-action parity harness (tools/create_parity/player.py).
+# Built and run by that tool on a NeoForge 1.21.1 client; never shipped.
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "create_player_driver"
+version = "1"
+displayName = "Create parity player driver (dev only)"
+description = "Plays scripted player input (clicks, keys, camera) and reports the world over a local socket."

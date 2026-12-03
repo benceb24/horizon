@@ -1,0 +1,124 @@
+feature: contraptions
+scenarios:
+  - name: bearing_start_stop_break
+    what: >
+      From the high stand looking down: a creative motor on the floor, a mechanical bearing on it (facing up),
+      oak planks on the bearing. Right-click the bearing (empty hand) to start, again to stop, again to start,
+      then break the bearing while it turns.
+    give:
+      - {slot: 0, item: "create:creative_motor", count: 4}
+      - {slot: 1, item: "create:mechanical_bearing", count: 4}
+      - {slot: 2, item: "minecraft:oak_planks", count: 64}
+    steps:
+      - stand: high
+      - select: 0
+      - place: [1, -1, 1, up]
+      - select: 1
+      - place: [1, 0, 1, up]
+      - select: 2
+      - place: [1, 1, 1, up]
+      - place: [1, 2, 1, up]
+      - probe: built
+        blocks: [[0, 0, 0], [2, 4, 2]]
+        be: [{at: [1, 1, 1], fields: [speed, Running]}]
+      - select: 8
+      - use: [1, 1, 1, north, 0.35, 0.35]
+      - wait: 30
+      - probe: started
+        blocks: [[0, 0, 0], [2, 4, 2]]
+        be: [{at: [1, 1, 1], fields: [speed, Running]}]
+        window: 10
+      - use: [1, 1, 1, north, 0.35, 0.35]
+      - wait: 60
+      - probe: stopped
+        blocks: [[0, 0, 0], [2, 4, 2]]
+        be: [{at: [1, 1, 1], fields: [Running]}]
+        window: 20
+      - use: [1, 1, 1, north, 0.35, 0.35]
+      - wait: 15
+      - break: [1, 1, 1, north, 0.35, 0.35]
+      - wait: 20
+      - probe: broken while turning
+        blocks: [[-1, 0, -1], [3, 4, 3]]
+        entities: [{type: "minecraft:item", positions: false}]
+
+  - name: glue_piston
+    what: >
+      Standing east of the build looking west: an extension pole and a mechanical piston placed in a row from a
+      stone block, two planks stacked in front of the piston, super glue clicked on the lower then the upper
+      plank, a creative motor on the piston's top: the piston pushes both planks.
+    setup: ["setblock @(0,0,2) minecraft:stone"]
+    player: [4.5, 0, 2.5, 90, 25]
+    give:
+      - {slot: 0, item: "create:piston_extension_pole", count: 8}
+      - {slot: 1, item: "create:mechanical_piston", count: 2}
+      - {slot: 2, item: "minecraft:oak_planks", count: 64}
+      - {slot: 3, item: "create:super_glue", count: 1}
+      - {slot: 4, item: "create:creative_motor", count: 2}
+    steps:
+      - select: 0
+      - place: [0, 0, 2, east]
+      - select: 1
+      - place: [1, 0, 2, east]
+      - select: 2
+      - place: [2, 0, 2, east]
+      - place: [3, 0, 2, up]
+      - select: 3
+      - use: [3, 0, 2, east]
+      - use: [3, 1, 2, east]
+      - probe: glued
+        blocks: [[0, 0, 1], [4, 3, 3]]
+        entities: [{type: "create:super_glue", round: 0.25}]
+      - select: 4
+      - place: [2, 0, 2, up, -0.3, 0]
+      - wait: 60
+      - probe: pushed
+        blocks: [[0, 0, 1], [5, 3, 3]]
+        window: 20
+
+  - name: cart_drill
+    draft: true  # Java: the rails were not placed (clicks hit the floor); planks miss the assembler's top
+    what: >
+      Rails on the floor, a cart assembler on them, planks on the assembler and a mechanical drill on the
+      planks' east side (placed looking west), a minecart put on the assembler and a redstone block beside
+      it: the cart contraption assembles. The player walks into it from the west; it rolls east into stone.
+    setup: ["fill @(5,0,2) @(5,1,2) minecraft:stone"]
+    player: [1.5, 0, 0.5, 0, 40]
+    give:
+      - {slot: 0, item: "minecraft:rail", count: 16}
+      - {slot: 1, item: "create:cart_assembler", count: 2}
+      - {slot: 2, item: "minecraft:oak_planks", count: 16}
+      - {slot: 3, item: "create:mechanical_drill", count: 2}
+      - {slot: 4, item: "minecraft:minecart", count: 1}
+      - {slot: 5, item: "minecraft:redstone_block", count: 2}
+    steps:
+      - select: 0
+      - place: [-2, -1, 2, up]
+      - place: [-1, -1, 2, up]
+      - place: [1, -1, 2, up]
+      - place: [2, -1, 2, up]
+      - place: [3, -1, 2, up]
+      - place: [4, -1, 2, up]
+      - select: 1
+      - place: [0, -1, 2, up]
+      - select: 2
+      - place: [0, 0, 2, up]
+      - stand: [3.5, 0, 2.5, 90, 20]
+      - select: 3
+      - place: [0, 1, 2, east]
+      - stand: [1.5, 0, 0.5, 0, 40]
+      - select: 4
+      - use: [0, 0, 2, north]
+      - select: 5
+      - place: [0, -1, 1, up]
+      - wait: 20
+      - probe: assembled
+        blocks: [[-2, 0, 0], [5, 3, 3]]
+        entities: [{type: "minecraft:minecart", round: 0.5}]
+      - stand: [-2.5, 0, 2.5, -90, 0]
+      - walk: {dir: forward, ticks: 30}
+      - wait: 100
+      - probe: rolled and drilled
+        blocks: [[-2, 0, 0], [6, 3, 3]]
+        entities: [{type: "minecraft:minecart", round: 1}, {type: "minecraft:item", positions: false}]
+        window: 40
