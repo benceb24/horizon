@@ -70,7 +70,16 @@ pub fn on_use(
         })
         .collect();
     let mut changed = false;
+    // `FunnelBlock.onWrenched`: a funnel switches between extracting and collecting.
+    let funnel = name.ends_with("_funnel");
     for (k, v) in pairs.iter_mut() {
+        if funnel {
+            if k == "extracting" {
+                *v = if v == "true" { "false" } else { "true" }.to_owned();
+                changed = true;
+            }
+            continue;
+        }
         match k.as_str() {
             "facing" => {
                 if let Some(d) = Dir::parse(v) {

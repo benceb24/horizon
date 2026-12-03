@@ -154,7 +154,15 @@ impl Kinetics {
         let redstone = self.redstone.lock().unwrap().remove(level.dimension_id());
         for pos in redstone.into_iter().flatten() {
             let id = level.block(&*host, pos).map(|b| b.id(&*host));
-            if !matches!(id.as_deref(), Some("create:clutch" | "create:gearshift")) {
+            if !matches!(
+                id.as_deref(),
+                Some(
+                    "create:clutch"
+                        | "create:gearshift"
+                        | "create:andesite_funnel"
+                        | "create:brass_funnel"
+                )
+            ) {
                 continue;
             }
             // `AbstractEncasedShaftBlock`/`ClutchBlock.neighborChanged`: `powered` follows

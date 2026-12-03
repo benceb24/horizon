@@ -122,6 +122,28 @@ impl BlockEntityPart for ChuteEntity {
     }
 }
 
+/// The funnel's block entity: extracting from or collecting into the inventory behind it.
+struct FunnelEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for FunnelEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for FunnelEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        if !logistics::funnel::tick(host, level, event.pos, &mut event.entity.nbt) {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
 /// The basin's and the blaze burner's block entity.
 struct BasinEntity {
     kinetics: Arc<Kinetics>,
@@ -143,7 +165,11 @@ impl BlockPart for CreateBlock {
         if event.predicted || !matches!(level, LevelSide::Server(_)) {
             return;
         }
-        if matches!(self.path, "clutch" | "gearshift") && event.state == event.new {
+        if matches!(
+            self.path,
+            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+        ) && event.state == event.new
+        {
             // `getStateForPlacement`: placed powered when it has a signal.
             self.wheels.redstone_changed(
                 event.dimension.key().id(),
@@ -175,7 +201,10 @@ impl BlockPart for CreateBlock {
         _level: &mut dyn mod_api::LevelTicksHost,
         event: &mut mod_api::NeighborChangedEvent,
     ) {
-        if matches!(self.path, "clutch" | "gearshift") {
+        if matches!(
+            self.path,
+            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+        ) {
             self.wheels.redstone_changed(
                 event.dimension.key().id(),
                 [event.pos.x, event.pos.y, event.pos.z],
@@ -679,6 +708,15 @@ impl Hooks for Mod {
             attached.is_ok(),
             "the chute part attaches once: {attached:?}"
         );
+        let funnels = registrar
+            .block_entity_type("funnel")
+            .blocks(&["andesite_funnel", "brass_funnel"])
+            .build();
+        let attached = registrar.block_entity_part(&funnels, FunnelEntity);
+        debug_assert!(
+            attached.is_ok(),
+            "the funnel part attaches once: {attached:?}"
+        );
         let chute = registrar.block_key("create:chute");
         registrar.block_container(&chute, logistics::chute::container());
         let millstone = registrar.block_key("create:millstone");
@@ -690,6 +728,8 @@ impl Hooks for Mod {
         paths.push("blaze_burner");
         paths.push("water_wheel_structure");
         paths.push("chute");
+        paths.push("andesite_funnel");
+        paths.push("brass_funnel");
         for (path, _) in placement::DECLARED {
             if !paths.contains(path) {
                 paths.push(path);

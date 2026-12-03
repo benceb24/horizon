@@ -59,6 +59,9 @@ pub enum Rule {
     LargeWheel,
     /// `facing` down.
     Down,
+    /// `FunnelBlock`: facing away from the face it is placed on (the player's look), extracting
+    /// unless sneaking.
+    Funnel,
     /// `BlazeBurnerBlock`: placed from its item with the blaze in it (smouldering), facing the
     /// player.
     BlazeBurner,
@@ -92,6 +95,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "blaze_burner" => Rule::BlazeBurner,
         // `ChuteBlock`: straight down (diagonal chutes aren't ported).
         "chute" => Rule::Down,
+        "andesite_funnel" | "brass_funnel" => Rule::Funnel,
         "mechanical_press" => Rule::HorizontalKinetic,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
@@ -254,6 +258,10 @@ pub fn place(
         }
         Rule::Gearbox => set.push(("axis", "y")),
         Rule::Down => set.push(("facing", "down")),
+        Rule::Funnel => {
+            set.push(("facing", looking.opposite().name()));
+            set.push(("extracting", if sneaking { "false" } else { "true" }));
+        }
         Rule::BlazeBurner => {
             set.push(("blaze", "smouldering"));
             set.push(("facing", horizontal_looking(ctx.yaw).opposite().name()));
