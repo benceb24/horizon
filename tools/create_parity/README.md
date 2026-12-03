@@ -58,6 +58,7 @@ probes) and refreshes the generated half of REPORT.md (`run.py report` does only
   - `belt` (`axis`, `length`): items on a belt with their distance from the start;
   - `block` + `is`: the first of the listed block states the block matches (`execute if block`);
   - `nbt` + `key`: one field, named per side.
+  - `entity` + `key` (`type`, `r`): one field of each entity of a type near a block (`Rotation.0`).
 
 Coordinates are `@(dx,dy,dz)` (or `#(dx,dy,dz)` inside NBT int arrays), relative to the scene origin
 `0 -60 0`, the first air layer of the flat world. The area around it is cleared before every scenario.

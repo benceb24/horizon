@@ -12,6 +12,7 @@ pub mod handler;
 pub mod hose;
 pub mod open_end;
 pub mod pipes;
+pub mod reactions;
 pub mod spout;
 pub mod steam;
 pub mod tank;

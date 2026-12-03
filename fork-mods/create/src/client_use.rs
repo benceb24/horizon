@@ -56,6 +56,13 @@ pub fn answer(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -
         "deployer" if held != Some("create:wrench") && deployer_front(host, level, click) => success,
         // `ArmBlock.useItemOn`: holding something, it hands it over.
         "mechanical_arm" if holds_item(host, level, click.pos) => success,
+        // `BlazeBurnerBlock.useItemOn`: flint and steel lights an empty burner.
+        "blaze_burner"
+            if level.block_property(host, click.pos, "blaze").as_deref() == Some("none")
+                && held == Some("minecraft:flint_and_steel") =>
+        {
+            success
+        }
         // `BlazeBurnerBlock.useItemOn`: fuel it takes (`tryInsert` answers on both sides).
         "blaze_burner"
             if level.block_property(host, click.pos, "blaze").as_deref() != Some("none")

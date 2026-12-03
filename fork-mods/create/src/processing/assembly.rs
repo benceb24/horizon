@@ -28,7 +28,7 @@ pub struct Sequenced {
     pub sequence: Vec<Recipe>,
 }
 
-fn parse(id: &str, json: &Value) -> Option<Sequenced> {
+pub(crate) fn parse(id: &str, json: &Value) -> Option<Sequenced> {
     // The ingredient parses as a one-ingredient recipe would.
     let one = mod_api::serde_json::json!({"type": "x", "ingredients": [json.get("ingredient")?]});
     let ingredient = recipes::parse(id, &one)?.ingredients.into_iter().next()?;

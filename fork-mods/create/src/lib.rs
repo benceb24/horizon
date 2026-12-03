@@ -26,6 +26,7 @@ pub mod processing;
 pub mod recipes;
 pub mod render;
 pub mod render_logistics;
+pub mod viewer;
 pub mod wrench;
 
 use kinetics::kinds::{Generator, KINETIC_BLOCKS};
@@ -1675,6 +1676,7 @@ impl BlockEntityPart for KineticEntity {
         render_logistics::draw_filters(host, event);
         render_logistics::draw_saw_items(host, event);
         render_logistics::draw_crafter_items(host, event);
+        render_logistics::draw_crafter_parts(host, &self.models, event);
     }
 }
 
@@ -2293,6 +2295,22 @@ impl Hooks for Mod {
         if logistics::filter_screen::take_close() {
             host.mod_screen_close("create");
         }
+        viewer::client_tick(host);
+    }
+
+    /// The turntable turning the local player's view (`TurntableHandler`).
+    fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut mod_api::RenderFramePreEvent) {
+        let ticks = event.elapsed.as_secs_f32() * 20.0;
+        kinetics::turntable::client_frame(host, ticks, event.world_partial_tick);
+    }
+
+    fn recipes_received(&self, _host: &mut dyn ClientHost, _event: &mut mod_api::RecipesReceivedEvent<'_>) {
+        viewer::recipes_received();
+    }
+
+    /// The recipe viewer's panel (`viewer`).
+    fn panel_event(&self, host: &mut dyn ClientHost, event: &mut mod_api::PanelEventEvent<'_>) {
+        viewer::panel_event(host, event.mod_id, event.event);
     }
 
     /// The goggles' overlay (`GoggleOverlayRenderer`).
@@ -2395,6 +2413,15 @@ impl Hooks for Mod {
         mod_api::Flow::Continue
     }
 
+    /// Lava meeting honey or chocolate (`fluids::reactions`).
+    fn fluid_tick(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::FluidTickEvent<'_>) -> mod_api::Flow {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if fluids::reactions::lava_tick(level, event.dimension.key().id(), pos, event.fluid) {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
     fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
         let HostSide::Server(host) = host else { return };
         if !event.level.in_place(&*host) {
@@ -2413,6 +2440,7 @@ impl Hooks for Mod {
         contraptions::gantry::tick_level(host, event.level);
         contraptions::interact::tick(host);
         contraptions::glue_view::tick(host, event.level, &GLUE);
+        fluids::reactions::apply(host, event.level);
         let level = event.level;
         // Parts removed where this level no longer has one: their structures split.
         let gone = |host: &dyn Host, pos: [i32; 3], ids: &[&str]| {

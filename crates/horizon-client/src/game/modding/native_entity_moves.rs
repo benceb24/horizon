@@ -159,6 +159,15 @@ impl Game<'_> {
                 });
                 true
             }
+            // Armor stands, dropped items and the other simulated kinds keep their own
+            // rotation (`Entity::set_rotation`), as `/rotate` turns them.
+            Target::Stand(_) | Target::Item(_) | Target::Orb(_) | Target::Boat(_) | Target::Cart(_) => {
+                let Some(h) = self.native_walk_entity(entity.id()) else {
+                    return false;
+                };
+                with_entity_mut!(self, h, e => e.set_rotation([yaw, pitch]));
+                true
+            }
             _ => false,
         }
     }
