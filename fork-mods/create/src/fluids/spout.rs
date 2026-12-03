@@ -35,10 +35,20 @@ pub fn fluid_matches(host: &dyn Host, ingredient: &FluidIngredient, stack: &Flui
     let Some(id) = fluid_id(host, stack) else {
         return false;
     };
-    match ingredient.fluid.strip_prefix('#') {
+    let fluid = match ingredient.fluid.strip_prefix('#') {
         Some(tag) => host.fluid_in_tag(&id, tag).unwrap_or(false),
         None => super::still_id(&ingredient.fluid) == super::still_id(&id),
-    }
+    };
+    // `neoforge:components`: the stack's potion is the one asked for.
+    fluid
+        && ingredient.potion.as_deref().is_none_or(|want| {
+            let potion = stack
+                .components
+                .as_deref()
+                .and_then(|c| c.as_nbt().get(&"minecraft:potion_contents".into()).cloned());
+            matches!(potion, Some(Tag::Compound(c))
+                if matches!(c.get(&"potion".into()), Some(Tag::String(p)) if p.to_string_lossy() == want))
+        })
 }
 
 /// What filling `item` takes of `fluid` and gives: Create's `create:filling` recipes first
