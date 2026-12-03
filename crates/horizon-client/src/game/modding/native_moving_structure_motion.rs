@@ -183,7 +183,8 @@ impl Game<'_> {
     /// Before the window's player moves: carried by each structure it stood on since the last
     /// tick, pushed out of any that moved into it.
     pub(in crate::game) fn carry_local_player(&mut self) {
-        if self.moving_structures.held.is_empty() {
+        let leaving = std::mem::take(&mut self.moving_structures.leaving);
+        if self.moving_structures.held.is_empty() && leaving.is_empty() {
             return;
         }
         let level = self.dim.key();
@@ -192,7 +193,12 @@ impl Game<'_> {
         if let Some(player) = self.player.as_ref() {
             let bounds = bounds_of(player.bounds());
             let feet = DVec3::new(player.position.x, player.position.y, player.position.z);
-            for (_, body) in self.moving_structures.in_level(level, true) {
+            let bodies = self
+                .moving_structures
+                .in_level(level, true)
+                .map(|(_, b)| b)
+                .chain(leaving.iter().filter(|b| b.level == level));
+            for body in bodies {
                 if stands_on(body, body.carried, &bounds)
                     && let Some((by, turn)) = carry(body, body.carried, body.pose, feet)
                 {

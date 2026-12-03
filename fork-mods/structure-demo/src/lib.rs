@@ -9,6 +9,8 @@
 //! - `/structdemo slide <pos> <ticks>` builds the same, slides it a tenth of a block east each
 //!   tick by setting its pose every tick (as a piston drives Create's), and puts it back.
 //! - `/structdemo status` says where each structure of the level is.
+//! - `/structdemo stop` puts back every demo structure of the level at once, also those a save
+//!   brought back (found by `level_structures` and their kind).
 use std::sync::Mutex;
 
 use mod_api::{
@@ -105,6 +107,7 @@ impl Hooks for Mod {
             mod_api::Command::new("structdemo spin <pos:block_pos> <ticks:integer>"),
             mod_api::Command::new("structdemo slide <pos:block_pos> <ticks:integer>"),
             mod_api::Command::new("structdemo status"),
+            mod_api::Command::new("structdemo stop"),
         ]);
     }
 
@@ -141,6 +144,24 @@ impl Hooks for Mod {
                             p[2],
                             info.pose.rotation.map(|v| (v * 1000.0).round() / 1000.0),
                         ),
+                    );
+                }
+            }
+            return Flow::Cancel;
+        }
+        if verb == "stop" {
+            // Every demo structure of the level, also those a save brought back.
+            self.jobs.lock().unwrap().retain(|j| j.level != level);
+            for id in host.level_structures(level) {
+                if host
+                    .structure_info(id)
+                    .is_some_and(|i| i.kind == "structdemo:floor")
+                {
+                    let _ = host.set_structure_motion(id, StructureMotion::default());
+                    let result = host.disassemble_structure(id);
+                    say(
+                        host,
+                        format!("structdemo: #{} stopped: {result:?}", id.raw()),
                     );
                 }
             }

@@ -13,6 +13,8 @@ and its test in a real game. A WebAssembly mod against this checkout's mod API.
 - `/structdemo slide <pos> <ticks>`: the same floor, slid a tenth of a block east every tick by a pose
   the mod sets each tick (`set_structure_pose`), then put back: 30 ticks moves it three blocks east.
 - `/structdemo status`: the level's structures and where they are.
+- `/structdemo stop`: puts back every demo structure of the level now, also one a save brought
+  back still spinning (found again with `level_structures` and its kind).
 
 The result of each disassembly is broadcast in chat: `structdemo: #1 put back at [x, y, z], turns
 [0, 1, 0], 11 placed, 0 dropped`.

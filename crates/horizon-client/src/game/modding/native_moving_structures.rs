@@ -235,10 +235,14 @@ pub(crate) struct MovingStructures {
     loaded: bool,
     /// Whether the server's structures changed since they were saved.
     dirty: bool,
-    /// Disassembled ones whose clients have to be told: number and the connections told of it.
-    removed: Vec<(u64, BTreeSet<u32>)>,
+    /// Disassembled ones whose clients have to be told: number, the connections told of it, and
+    /// the pose it was put back at (snapped to the grid), so what stood on it lands with it.
+    removed: Vec<(u64, BTreeSet<u32>, Pose)>,
     /// A client's copies, by number.
     pub(crate) held: BTreeMap<u64, Body>,
+    /// A client's copies its server removed since its last tick: they carry what stood on them
+    /// one last time, to where they were put back, and are not drawn.
+    pub(crate) leaving: Vec<Body>,
 }
 
 impl MovingStructures {
@@ -708,7 +712,19 @@ impl Game<'_> {
         let Some(body) = self.moving_structures.bodies.remove(&id.raw()) else {
             return Err(Refused::Unknown);
         };
-        self.moving_structures.removed.push((id.raw(), body.seen));
+        // The pose it lands at: the snapped turn, the anchor's centre on its block's.
+        let landed = Pose {
+            rotation: snapped,
+            position: DVec3::new(
+                f64::from(anchor[0]),
+                f64::from(anchor[1]),
+                f64::from(anchor[2]),
+            ) + DVec3::splat(0.5)
+                - snapped * (DVec3::splat(0.5) - body.pivot),
+        };
+        self.moving_structures
+            .removed
+            .push((id.raw(), body.seen, landed));
         self.moving_structures.dirty = true;
         use horizon_world::level::flags as f;
         let dimension = self.dim.id();
@@ -1004,9 +1020,11 @@ impl Game<'_> {
         }
         let mut outbox: BTreeMap<u32, (Vec<StructureForm>, Vec<(u64, PoseForm)>, Vec<u64>)> =
             BTreeMap::new();
-        for (id, seen) in structures.removed.drain(..) {
+        for (id, seen, landed) in structures.removed.drain(..) {
             for conn in seen {
-                outbox.entry(conn).or_default().2.push(id);
+                let out = outbox.entry(conn).or_default();
+                out.1.push((id, landed.form()));
+                out.2.push(id);
             }
         }
         let guests: Vec<(u32, &horizon_client::lan::guest::Guest)> =
@@ -1086,7 +1104,9 @@ impl Game<'_> {
             }
             Message::Remove(ids) => {
                 for id in ids {
-                    self.moving_structures.held.remove(&id);
+                    if let Some(body) = self.moving_structures.held.remove(&id) {
+                        self.moving_structures.leaving.push(body);
+                    }
                 }
             }
         }
