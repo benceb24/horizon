@@ -1,0 +1,388 @@
+{
+ "feature": "belts",
+ "scenarios": [
+  {
+   "name": "belt_carries_item",
+   "what": "5-block belt (16 rpm) carries an iron ingot from its start onto a depot past its end.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,-2) create:creative_motor[facing=south]",
+    "setblock @(2,0,-1) create:shaft[axis=z]",
+    "setblock @(7,0,0) create:depot"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "belt items +20",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5,
+     "tol": 0.15
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "belt items +40",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5,
+     "tol": 0.15
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "belt items +60",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5,
+     "tol": 0.15
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "depot after",
+     "contents": [
+      7,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "belt speed",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "belt_no_depot_rolls_off",
+   "what": "Belt with nothing past its end: the item leaves the belt.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,-2) create:creative_motor[facing=south]",
+    "setblock @(2,0,-1) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 250
+    },
+    {
+     "probe": "on belt",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5
+    },
+    {
+     "probe": "past the end",
+     "items": [
+      8,
+      0,
+      0
+     ],
+     "r": 2.5
+    }
+   ]
+  },
+  {
+   "name": "belt_reversed",
+   "what": "Motor on the other side reverses the belt: the item moves to the start.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,2) create:creative_motor[facing=north]",
+    "setblock @(2,0,1) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(5.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "belt items +30",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5,
+     "tol": 0.15
+    },
+    {
+     "probe": "belt speed",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "belt_press",
+   "what": "Press over the middle of a belt presses each ingot passing under it; results ride on to a depot.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,-2) create:creative_motor[facing=south]",
+    "setblock @(2,0,-1) create:shaft[axis=z]",
+    "setblock @(7,0,0) create:depot",
+    "setblock @(2,2,0) create:creative_motor[facing=east]",
+    "setblock @(3,2,0) create:shaft[axis=x]",
+    "setblock @(4,2,0) create:mechanical_press[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:2}}"
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "belt +100",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5,
+     "tol": 0.15
+    },
+    {
+     "tick": 200
+    },
+    {
+     "probe": "depot +300",
+     "contents": [
+      7,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 300
+    },
+    {
+     "probe": "depot +600",
+     "contents": [
+      7,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "belt_speed_64",
+   "what": "Belt at 64 rpm: item travel per tick.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,-1) create:shaft[axis=z]"
+   ],
+   "oracle": [
+    "setblock @(2,0,-2) create:creative_motor[facing=south]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(2,0,-2) create:creative_motor[facing=south]{MotorSpeed:64}"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "belt items +20",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 5,
+     "tol": 0.15
+    }
+   ]
+  },
+  {
+   "name": "belt_break_middle",
+   "what": "Breaking one middle belt block: Create removes the whole belt and drops the belt and shafts at its ends.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,-2) create:creative_motor[facing=south]",
+    "setblock @(2,0,-1) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "setblock @(4,0,0) minecraft:air destroy"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "start block",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:belt",
+      "create:shaft",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "end block",
+     "block": [
+      6,
+      0,
+      0
+     ],
+     "is": [
+      "create:belt",
+      "create:shaft",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block next to break",
+     "block": [
+      5,
+      0,
+      0
+     ],
+     "is": [
+      "create:belt",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drops",
+     "items": [
+      4,
+      0,
+      0
+     ],
+     "r": 4
+    }
+   ]
+  },
+  {
+   "name": "belt_kinetics",
+   "what": "The belt joins the network: speed at both pulleys and the middle, stress.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(2,0,0)],Length:5,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=horizontal,part=middle]{Controller:[I;#(2,0,0)],Length:5,Index:3}",
+    "setblock @(6,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(2,0,0)],Length:5,Index:4}",
+    "setblock @(2,0,-2) create:creative_motor[facing=south]",
+    "setblock @(2,0,-1) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "start",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "middle",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "end",
+     "kinetic": [
+      6,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

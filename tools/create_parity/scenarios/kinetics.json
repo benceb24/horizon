@@ -1,0 +1,1388 @@
+{
+ "feature": "kinetics",
+ "scenarios": [
+  {
+   "name": "motor_line_east",
+   "what": "Creative motor facing east drives four x shafts.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "motor",
+     "kinetic": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft 1",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft 4",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "shaft 4 later",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_line_west",
+   "what": "Motor facing west: the speed's sign follows the facing's axis direction.",
+   "setup": [
+    "setblock @(5,0,0) create:creative_motor[facing=west]",
+    "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "motor",
+     "kinetic": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft 1",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_up",
+   "what": "Motor facing up drives a vertical shaft column.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=up]",
+    "fill @(0,1,0) @(0,3,0) create:shaft[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "shaft top",
+     "kinetic": [
+      0,
+      3,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_down",
+   "what": "Motor facing down.",
+   "setup": [
+    "setblock @(0,4,0) create:creative_motor[facing=down]",
+    "fill @(0,1,0) @(0,3,0) create:shaft[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "shaft bottom",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_south",
+   "what": "Motor facing south drives z shafts.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=south]",
+    "fill @(0,0,1) @(0,0,3) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "shaft 3",
+     "kinetic": [
+      0,
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_north",
+   "what": "Motor facing north drives z shafts.",
+   "setup": [
+    "setblock @(0,0,4) create:creative_motor[facing=north]",
+    "fill @(0,0,1) @(0,0,3) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "shaft 1",
+     "kinetic": [
+      0,
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_speed_64",
+   "what": "Motor set to 64 rpm through its block entity (Create: ScrollValue; port: MotorSpeed).",
+   "setup": [
+    "fill @(1,0,0) @(3,0,0) create:shaft[axis=x]"
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:64}"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "motor",
+     "kinetic": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft 3",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "motor_speed_negative",
+   "what": "Motor set to -128 rpm.",
+   "setup": [
+    "fill @(1,0,0) @(3,0,0) create:shaft[axis=x]"
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:-128}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:-128}"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "shaft 3",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "shaft_wrong_axis",
+   "what": "A z shaft next to an east motor isn't connected.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=z]",
+    "setblock @(2,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "z shaft",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "x shaft beyond",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cogwheel_mesh",
+   "what": "Small cogwheels meshing side by side turn the other way; a shaft through a cog keeps its speed.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:cogwheel[axis=x]",
+    "setblock @(2,1,0) create:cogwheel[axis=x]",
+    "setblock @(2,1,1) create:cogwheel[axis=x]",
+    "setblock @(3,1,1) create:shaft[axis=x]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "driven cog",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "cog above",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "cog beside that",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "shaft off 3rd cog",
+     "kinetic": [
+      3,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "shaft through 1st cog",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cogwheel_vertical",
+   "what": "Cogwheels on a vertical axis.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=up]",
+    "setblock @(0,1,0) create:shaft[axis=y]",
+    "setblock @(0,2,0) create:cogwheel[axis=y]",
+    "setblock @(1,2,0) create:cogwheel[axis=y]",
+    "setblock @(1,2,1) create:cogwheel[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "cog 1",
+     "kinetic": [
+      0,
+      2,
+      0
+     ]
+    },
+    {
+     "probe": "cog 2",
+     "kinetic": [
+      1,
+      2,
+      0
+     ]
+    },
+    {
+     "probe": "cog 3",
+     "kinetic": [
+      1,
+      2,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "small_to_large",
+   "what": "Small cog driving a large cog diagonally (half speed).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:cogwheel[axis=x]",
+    "setblock @(2,1,1) create:large_cogwheel[axis=x]",
+    "setblock @(3,1,1) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "large cog",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "shaft off large",
+     "kinetic": [
+      3,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "large_to_small",
+   "what": "Large cog driving a small cog diagonally (double speed).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:large_cogwheel[axis=x]",
+    "setblock @(2,1,1) create:cogwheel[axis=x]",
+    "setblock @(3,1,1) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "small cog",
+     "kinetic": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "probe": "shaft off small",
+     "kinetic": [
+      3,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "large_to_large",
+   "what": "Two large cogs at right angles (x and z axes), on both diagonals.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:large_cogwheel[axis=x]",
+    "setblock @(3,0,1) create:large_cogwheel[axis=z]",
+    "setblock @(3,0,3) create:shaft[axis=z]",
+    "setblock @(3,0,2) create:shaft[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "z large cog",
+     "kinetic": [
+      3,
+      0,
+      1
+     ]
+    },
+    {
+     "probe": "shaft off it",
+     "kinetic": [
+      3,
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "name": "large_to_large_other_diagonal",
+   "what": "Large cogs at right angles, the other diagonal (sign check).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:large_cogwheel[axis=x]",
+    "setblock @(3,0,-1) create:large_cogwheel[axis=z]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "z large cog",
+     "kinetic": [
+      3,
+      0,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gearbox_axis_y",
+   "what": "Gearbox (axis y) fed along x: straight through reverses, the corners turn.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:gearbox[axis=y]",
+    "setblock @(3,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,-1) create:shaft[axis=z]",
+    "setblock @(2,1,0) create:shaft[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "gearbox",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "out east",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "out south",
+     "kinetic": [
+      2,
+      0,
+      1
+     ]
+    },
+    {
+     "probe": "out north",
+     "kinetic": [
+      2,
+      0,
+      -1
+     ]
+    },
+    {
+     "probe": "shaft on gearbox axis",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gearbox_axis_z",
+   "what": "Gearbox (axis z) fed along x: outputs east, up and down.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:gearbox[axis=z]",
+    "setblock @(3,0,0) create:shaft[axis=x]",
+    "setblock @(2,1,0) create:shaft[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "out east",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "out up",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "clutch",
+   "what": "Clutch passes rotation unpowered and cuts it when powered (redstone block), then reconnects.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:clutch[axis=x]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "after, unpowered",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:redstone_block"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "clutch state powered",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:clutch[powered=true]",
+      "create:clutch[powered=false]"
+     ]
+    },
+    {
+     "probe": "after, powered",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "before, powered",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "after, unpowered again",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gearshift",
+   "what": "Gearshift passes rotation unpowered and reverses it when powered.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:gearshift[axis=x]",
+    "setblock @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "after, unpowered",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:redstone_block"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "gearshift state",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:gearshift[powered=true]",
+      "create:gearshift[powered=false]"
+     ]
+    },
+    {
+     "probe": "after, powered",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,1,0) minecraft:air"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "after, unpowered again",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "encased_shaft",
+   "what": "Andesite encased shaft passes rotation like a shaft.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:andesite_encased_shaft[axis=x]",
+    "setblock @(2,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "encased",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft after",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "encased_cogwheel",
+   "what": "Encased cogwheel with a shaft side, meshing with an encased cog next to it.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:andesite_encased_cogwheel[axis=x,bottom_shaft=true]",
+    "setblock @(2,1,0) create:andesite_encased_cogwheel[axis=x]",
+    "setblock @(2,0,1) create:cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "encased cog",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "encased cog above",
+     "kinetic": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "open cog beside",
+     "kinetic": [
+      2,
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "stress_presses",
+   "what": "Stress of three presses on a 16 rpm motor (Create: 8 su/rpm each).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:mechanical_press[facing=east]",
+    "setblock @(3,0,0) create:mechanical_press[facing=east]",
+    "setblock @(4,0,0) create:mechanical_press[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "motor",
+     "kinetic": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "last press",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "stress_machines",
+   "what": "Stress of a millstone, mixers and a fan, each on its own motor; the mixer is driven only as a cogwheel in Create.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=up]",
+    "setblock @(0,1,0) create:millstone",
+    "setblock @(3,1,0) create:creative_motor[facing=down]",
+    "setblock @(3,0,0) create:mechanical_mixer",
+    "setblock @(6,0,0) create:creative_motor[facing=east]",
+    "setblock @(7,0,0) create:encased_fan[facing=east]",
+    "setblock @(10,0,0) create:creative_motor[facing=east]",
+    "setblock @(11,0,0) create:shaft[axis=x]",
+    "setblock @(12,0,0) create:mechanical_press[facing=east]",
+    "setblock @(14,0,0) create:mechanical_mixer",
+    "setblock @(15,0,0) create:cogwheel[axis=y]",
+    "setblock @(15,1,0) create:creative_motor[facing=down]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "millstone",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "mixer under a motor (no shaft in Create)",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "mixer meshed with a y cog",
+     "kinetic": [
+      14,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "fan",
+     "kinetic": [
+      7,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "press",
+     "kinetic": [
+      12,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water_wheel_falling_water",
+   "what": "Water wheel (axis x) with water falling past its north side.",
+   "setup": [
+    "setblock @(0,1,0) create:water_wheel[facing=east]",
+    "setblock @(1,1,0) create:shaft[axis=x]",
+    "setblock @(0,2,-1) minecraft:water"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "shaft",
+     "kinetic": [
+      1,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel later",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water_wheel_other_side",
+   "what": "Same wheel with the water on the south side (direction check).",
+   "setup": [
+    "setblock @(0,1,0) create:water_wheel[facing=east]",
+    "setblock @(1,1,0) create:shaft[axis=x]",
+    "setblock @(0,2,1) minecraft:water"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel later",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water_wheel_still_water",
+   "what": "A water source block beside the wheel (no flow) turns nothing.",
+   "setup": [
+    "setblock @(0,0,0) create:water_wheel[facing=east]",
+    "setblock @(0,0,-1) minecraft:stone",
+    "setblock @(-1,0,-1) minecraft:stone",
+    "setblock @(1,0,-1) minecraft:stone",
+    "setblock @(0,0,-2) minecraft:stone",
+    "setblock @(0,-1,-1) minecraft:water",
+    "setblock @(0,0,-1) minecraft:air"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel",
+     "kinetic": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water_wheel_overstress",
+   "what": "Water wheel against five presses (5 x 8 su/rpm x 8 rpm = 320 su > 256 su): overstressed.",
+   "setup": [
+    "setblock @(0,1,0) create:water_wheel[facing=east]",
+    "fill @(1,1,0) @(5,1,0) create:mechanical_press[facing=east]",
+    "setblock @(0,2,-1) minecraft:water"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "last press",
+     "kinetic": [
+      5,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "last press later",
+     "kinetic": [
+      5,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water_wheel_at_capacity",
+   "what": "Water wheel against four presses (256 su of 256): runs.",
+   "setup": [
+    "setblock @(0,1,0) create:water_wheel[facing=east]",
+    "fill @(1,1,0) @(4,1,0) create:mechanical_press[facing=east]",
+    "setblock @(0,2,-1) minecraft:water"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "wheel",
+     "kinetic": [
+      0,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "last press",
+     "kinetic": [
+      4,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "large_water_wheel_place",
+   "what": "setblock of a large water wheel: Create adds its 3x3 structure blocks.",
+   "setup": [
+    "setblock @(0,2,0) create:large_water_wheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "block above",
+     "block": [
+      0,
+      3,
+      0
+     ],
+     "is": [
+      "create:water_wheel_structure",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block below",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:water_wheel_structure",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "block diagonal",
+     "block": [
+      0,
+      3,
+      1
+     ],
+     "is": [
+      "create:water_wheel_structure",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "overspeed_breaks",
+   "what": "A 256 rpm motor through large->small cogs (512 rpm): Create breaks the fast block.",
+   "setup": [
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:large_cogwheel[axis=x]",
+    "setblock @(2,1,1) create:cogwheel[axis=x]"
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:256}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:256}"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "small cog",
+     "block": [
+      2,
+      1,
+      1
+     ],
+     "is": [
+      "create:cogwheel",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "large cog",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:large_cogwheel",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      1,
+      1
+     ],
+     "r": 2.5
+    }
+   ]
+  },
+  {
+   "name": "opposed_motors_break",
+   "what": "Two motors facing each other on one shaft line (+16 against -16).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "fill @(1,0,0) @(3,0,0) create:shaft[axis=x]",
+    "setblock @(4,0,0) create:creative_motor[facing=west]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "shaft 1",
+     "block": [
+      1,
+      0,
+      0
+     ],
+     "is": [
+      "create:shaft",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "shaft 2",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:shaft",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "shaft 3",
+     "block": [
+      3,
+      0,
+      0
+     ],
+     "is": [
+      "create:shaft",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "motor east",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "create:creative_motor",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "motor west",
+     "block": [
+      4,
+      0,
+      0
+     ],
+     "is": [
+      "create:creative_motor",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 3
+    }
+   ]
+  },
+  {
+   "name": "gear_loop_conflict",
+   "what": "Four cogs in a square: an odd loop can't turn consistently.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(2,0,0) create:cogwheel[axis=x]",
+    "setblock @(2,1,0) create:cogwheel[axis=x]",
+    "setblock @(2,1,1) create:cogwheel[axis=x]",
+    "setblock @(2,0,1) create:large_cogwheel[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "cog a",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:cogwheel",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cog b",
+     "block": [
+      2,
+      1,
+      0
+     ],
+     "is": [
+      "create:cogwheel",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "cog c",
+     "block": [
+      2,
+      1,
+      1
+     ],
+     "is": [
+      "create:cogwheel",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "large d",
+     "block": [
+      2,
+      0,
+      1
+     ],
+     "is": [
+      "create:large_cogwheel",
+      "minecraft:air"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "remove_and_replace_shaft",
+   "what": "Removing a middle shaft stops what's behind it; putting it back restarts it.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "end, connected",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,0,0) minecraft:air"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "end, cut",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "front, cut",
+     "kinetic": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(2,0,0) create:shaft[axis=x]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "end, reconnected",
+     "kinetic": [
+      4,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "remove_motor",
+   "what": "Removing the source stops the network.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "fill @(1,0,0) @(3,0,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "setblock @(0,0,0) minecraft:air"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "shaft 3",
+     "kinetic": [
+      3,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hand_crank_by_nbt",
+   "what": "A crank set turning through NBT (InUse). Create only starts a crank from a player's click, so the oracle stays still; shows what the port does with the same data.",
+   "setup": [
+    "setblock @(0,0,0) create:hand_crank[facing=up]{InUse:10}",
+    "fill @(0,-1,0) @(0,-1,0) create:shaft[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "probe": "crank",
+     "kinetic": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

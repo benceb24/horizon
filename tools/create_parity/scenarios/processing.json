@@ -1,0 +1,1735 @@
+{
+ "feature": "processing",
+ "scenarios": [
+  {
+   "name": "press_depot_one_ingot",
+   "what": "Press over a depot (16 rpm) with one iron ingot: when the sheet appears. Oracle: ingot dropped on the depot; port: put into the depot slot (`item replace`), see depot_accepts_dropped_item.",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]"
+   ],
+   "oracle": [
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+   ],
+   "horizon": [
+    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 1"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @40",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @80",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @100",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @120",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "depot @160",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "press",
+     "kinetic": [
+      2,
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "press_depot_three_ingots",
+   "what": "Press over a depot with a stack of three ingots: one per cycle or all at once.",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]"
+   ],
+   "oracle": [
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:3}}"
+   ],
+   "horizon": [
+    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 3"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "depot @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "depot @100",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "depot @140",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "depot @200",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "depot @260",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "depot @320",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "depot @400",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "press_depot_64rpm",
+   "what": "Press at 64 rpm: a shorter cycle.",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]"
+   ],
+   "oracle": [
+    "setblock @(0,2,0) create:creative_motor[facing=east]{ScrollValue:64}",
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:2}}"
+   ],
+   "horizon": [
+    "setblock @(0,2,0) create:creative_motor[facing=east]{MotorSpeed:64}",
+    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 2"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "probe": "depot @10",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "depot @20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "depot @30",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "depot @40",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot @80",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "press_depot_no_recipe",
+   "what": "Dirt on a pressed depot: no recipe, the press stays idle.",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]"
+   ],
+   "oracle": [
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:dirt\",count:1}}"
+   ],
+   "horizon": [
+    "item replace block @(2,0,0) container.0 with minecraft:dirt 1"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "press running",
+     "nbt": [
+      2,
+      2,
+      0
+     ],
+     "key": {
+      "oracle": "Running",
+      "horizon": "Running"
+     }
+    }
+   ]
+  },
+  {
+   "name": "press_depot_sugar_cane",
+   "what": "Pressing sugar cane into paper (a vanilla item recipe).",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]"
+   ],
+   "oracle": [
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:sugar_cane\",count:2}}"
+   ],
+   "horizon": [
+    "item replace block @(2,0,0) container.0 with minecraft:sugar_cane 2"
+   ],
+   "steps": [
+    {
+     "tick": 100
+    },
+    {
+     "probe": "depot @100",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "depot @200",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "depot @300",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "press_world_item",
+   "what": "Press over an iron ingot lying on the ground two blocks below.",
+   "setup": [
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]",
+    "summon item @(2.5,0.1,0.5) {Item:{id:\"minecraft:iron_ingot\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "ground items @40",
+     "items": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "ground items @80",
+     "items": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "ground items @120",
+     "items": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "ground items @200",
+     "items": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "ground items @300",
+     "items": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "press_world_item_one_below",
+   "what": "An ingot on a block right under the press (one block below): out of reach in Create?",
+   "setup": [
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]",
+    "setblock @(2,0,0) minecraft:stone",
+    "summon item @(2.5,1.1,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items on stone @100",
+     "items": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items on stone @200",
+     "items": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compacting_snow_to_ice",
+   "what": "Press over a basin compacts nine snow blocks into ice.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:snow_block\",count:9}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "basin @20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "basin @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "basin @100",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "basin @140",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "basin @200",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "basin @300",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compacting_not_enough",
+   "what": "Eight snow blocks: not enough for the recipe.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(0,2,0) create:creative_motor[facing=east]",
+    "setblock @(1,2,0) create:shaft[axis=x]",
+    "setblock @(2,2,0) create:mechanical_press[facing=east]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:snow_block\",count:8}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mixing_below_medium_speed",
+   "what": "Mixer at 16 rpm: below Create's minimum (medium, 30 rpm) for the mixer, so nothing mixes.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:andesite\",count:2}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:iron_nugget\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "mixer",
+     "kinetic": [
+      2,
+      2,
+      0
+     ]
+    }
+   ],
+   "oracle": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]"
+   ],
+   "horizon": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]"
+   ]
+  },
+  {
+   "name": "mixing_andesite_alloy",
+   "what": "Mixer over a basin: andesite + iron nugget -> andesite alloy. The mixer is a cogwheel in Create (no shaft): a y cogwheel beside it drives it. Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:andesite\",count:2}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:iron_nugget\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "basin @20",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "basin @40",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "basin @60",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "basin @80",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "basin @100",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "basin @140",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "basin @200",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "basin @300",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "mixer",
+     "kinetic": [
+      2,
+      2,
+      0
+     ]
+    }
+   ],
+   "oracle": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+   ]
+  },
+  {
+   "name": "mixing_brass_unheated",
+   "what": "Copper + zinc without heat: brass needs a heated basin, nothing happens. Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "setblock @(3,2,0) create:cogwheel[axis=y]",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:copper_ingot\",count:1}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"create:zinc_ingot\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ],
+   "oracle": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(3,3,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+   ]
+  },
+  {
+   "name": "mixing_brass_heated",
+   "what": "Copper + zinc over a kindled blaze burner -> 2 brass. Burner lit through NBT (Create: blaze=kindled + burnTimeRemaining; port: BurnTime). Motor at 64 rpm: Create's mixer needs at least medium speed (30 rpm).",
+   "setup": [
+    "setblock @(2,1,0) create:basin",
+    "setblock @(2,3,0) create:mechanical_mixer",
+    "setblock @(3,3,0) create:cogwheel[axis=y]",
+    "summon item @(2.5,2.2,0.5) {Item:{id:\"minecraft:copper_ingot\",count:2}}",
+    "summon item @(2.5,2.2,0.5) {Item:{id:\"create:zinc_ingot\",count:2}}"
+   ],
+   "oracle": [
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}",
+    "setblock @(3,4,0) create:creative_motor[facing=down]{ScrollValue:64}"
+   ],
+   "horizon": [
+    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}",
+    "setblock @(3,4,0) create:creative_motor[facing=down]{MotorSpeed:64}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "basin @40",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "basin @100",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "basin @200",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "basin @300",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "burner",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": {
+      "oracle": "burnTimeRemaining",
+      "horizon": "BurnTime"
+     }
+    }
+   ]
+  },
+  {
+   "name": "blaze_burner_states",
+   "what": "Blaze burner block states Create uses (blaze=none/smouldering/kindled/seething/fading) and whether a fueled burner ticks down.",
+   "setup": [],
+   "oracle": [
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
+   ],
+   "horizon": [
+    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "heat state",
+     "block": [
+      2,
+      0,
+      0
+     ],
+     "is": [
+      "create:blaze_burner[blaze=kindled]",
+      "create:blaze_burner[blaze=seething]",
+      "create:blaze_burner[blaze=smouldering]",
+      "create:blaze_burner"
+     ]
+    },
+    {
+     "probe": "burn time left",
+     "nbt": [
+      2,
+      0,
+      0
+     ],
+     "key": {
+      "oracle": "burnTimeRemaining",
+      "horizon": "BurnTime"
+     }
+    }
+   ]
+  },
+  {
+   "name": "mixing_unpowered",
+   "what": "Mixer with no rotation: nothing mixes.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "setblock @(2,2,0) create:mechanical_mixer",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:andesite\",count:1}}",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:iron_nugget\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "millstone_cobblestone",
+   "what": "Millstone at 16 rpm: cobblestone -> gravel (processing_time 250).",
+   "setup": [
+    "setblock @(2,0,0) create:creative_motor[facing=up]",
+    "setblock @(2,1,0) create:millstone",
+    "summon item @(2.5,2.1,0.5) {Item:{id:\"minecraft:cobblestone\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "millstone @20",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "millstone @100",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "millstone @200",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "millstone @260",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "millstone @300",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "millstone @400",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 120
+    },
+    {
+     "probe": "millstone @520",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "millstone @600",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "millstone_128rpm",
+   "what": "Millstone at 128 rpm: faster milling.",
+   "setup": [
+    "setblock @(2,1,0) create:millstone",
+    "summon item @(2.5,2.1,0.5) {Item:{id:\"minecraft:cobblestone\",count:4}}"
+   ],
+   "oracle": [
+    "setblock @(2,0,0) create:creative_motor[facing=up]{ScrollValue:128}"
+   ],
+   "horizon": [
+    "setblock @(2,0,0) create:creative_motor[facing=up]{MotorSpeed:128}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "millstone @20",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "millstone @40",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "millstone @60",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "millstone @80",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "millstone @120",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "millstone @160",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "millstone_wheat_chance",
+   "what": "Millstone: wheat -> flour with chance outputs (counts may differ by RNG).",
+   "setup": [
+    "setblock @(2,0,0) create:creative_motor[facing=up]",
+    "setblock @(2,1,0) create:millstone",
+    "summon item @(2.5,2.1,0.5) {Item:{id:\"minecraft:wheat\",count:8}}"
+   ],
+   "steps": [
+    {
+     "tick": 1200
+    },
+    {
+     "probe": "millstone",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "millstone_unpowered",
+   "what": "Millstone with no rotation picks items up but doesn't mill.",
+   "setup": [
+    "setblock @(2,1,0) create:millstone",
+    "summon item @(2.5,2.1,0.5) {Item:{id:\"minecraft:cobblestone\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "millstone",
+     "contents": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "left on top",
+     "items": [
+      2,
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "depot_accepts_dropped_item",
+   "what": "An item dropped onto an empty depot goes into it (Create: DepotBlock.updateEntityAfterFallOn).",
+   "setup": [
+    "setblock @(2,0,0) create:depot",
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:3}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "item entities",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 1.5
+    }
+   ]
+  },
+  {
+   "name": "basin_accepts_thrown_items",
+   "what": "Items thrown into a basin go in.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:andesite\",count:5}}"
+   ],
+   "steps": [
+    {
+     "tick": 30
+    },
+    {
+     "probe": "basin",
+     "contents": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "item entities",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 1.5
+    }
+   ]
+  },
+  {
+   "name": "depot_break_drops_contents",
+   "what": "Breaking a depot drops the depot and what it holds.",
+   "setup": [
+    "setblock @(2,0,0) create:depot"
+   ],
+   "oracle": [
+    "summon item @(2.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:5}}"
+   ],
+   "horizon": [
+    "item replace block @(2,0,0) container.0 with minecraft:iron_ingot 5"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "cmd": "setblock @(2,0,0) minecraft:air destroy"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "basin_break_drops_contents",
+   "what": "Breaking a basin drops the basin and its items.",
+   "setup": [
+    "setblock @(2,0,0) create:basin",
+    "summon item @(2.5,1.2,0.5) {Item:{id:\"minecraft:andesite\",count:5}}"
+   ],
+   "steps": [
+    {
+     "tick": 30
+    },
+    {
+     "cmd": "setblock @(2,0,0) minecraft:air destroy"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "probe": "drops",
+     "items": [
+      2,
+      0,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "fan_washing_wool",
+   "what": "Fan through water: red wool -> white wool (create:splashing).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,0,0) minecraft:water",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:red_wool\",count:4}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "items near the stream @60",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items near the stream @160",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "items near the stream @320",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_washing_magma",
+   "what": "Fan through water: magma block -> obsidian.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,0,0) minecraft:water",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:magma_block\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "items near the stream @60",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items near the stream @160",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "items near the stream @320",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_smoking_beef",
+   "what": "Fan through a lit campfire: raw beef -> cooked beef.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,0,0) minecraft:campfire[lit=true]",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:beef\",count:3}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "items near the stream @60",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items near the stream @160",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "items near the stream @320",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_blasting_raw_iron",
+   "what": "Fan through a kindled blaze burner: raw iron -> iron ingot.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:raw_iron\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "items near the stream @60",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items near the stream @160",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "items near the stream @320",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ],
+   "oracle": [
+    "setblock @(2,0,0) create:blaze_burner[blaze=kindled]{fuelLevel:1,burnTimeRemaining:10000}"
+   ],
+   "horizon": [
+    "setblock @(2,0,0) create:blaze_burner{BurnTime:10000}"
+   ]
+  },
+  {
+   "name": "fan_blasting_lava_beef",
+   "what": "Fan through lava (in a stone trough): raw beef with blasting (food).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,0,1) minecraft:stone",
+    "setblock @(2,0,-1) minecraft:stone",
+    "setblock @(3,-1,0) minecraft:stone",
+    "setblock @(3,0,0) minecraft:air",
+    "setblock @(2,0,0) minecraft:lava",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:beef\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "items near the stream @60",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items near the stream @160",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "items near the stream @320",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_haunting_potato",
+   "what": "Fan through soul fire: potato -> poisonous potato.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,-1,0) minecraft:soul_sand",
+    "setblock @(2,0,0) minecraft:soul_fire",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:potato\",count:2}}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "items near the stream @60",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "items near the stream @160",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 160
+    },
+    {
+     "probe": "items near the stream @320",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_no_catalyst_push",
+   "what": "Fan with nothing in front: items are only pushed (Create pushes entities in the air current).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:stone\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "items near the stream @20",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "tick": 20
+    },
+    {
+     "probe": "items near the stream @40",
+     "items": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "where",
+     "positions": [
+      5,
+      0,
+      0
+     ],
+     "r": 8,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_out_of_reach",
+   "what": "Campfire catalyst, beef 8 blocks out (16 rpm reach is about 4): not processed.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,0,0) minecraft:campfire[lit=true]",
+    "summon item @(9.5,0.1,0.5) {Item:{id:\"minecraft:beef\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "items far out",
+     "items": [
+      9,
+      0,
+      0
+     ],
+     "r": 3
+    }
+   ]
+  },
+  {
+   "name": "fan_reversed_pull",
+   "what": "Fan at -16 rpm pulls air: items in front of the campfire still smoked?",
+   "setup": [
+    "setblock @(1,0,0) create:encased_fan[facing=east]",
+    "setblock @(2,0,0) minecraft:campfire[lit=true]",
+    "summon item @(4.5,0.1,0.5) {Item:{id:\"minecraft:beef\",count:1}}"
+   ],
+   "oracle": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:-16}"
+   ],
+   "horizon": [
+    "setblock @(0,0,0) create:creative_motor[facing=east]{MotorSpeed:-16}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "items",
+     "items": [
+      3,
+      0,
+      0
+     ],
+     "r": 4
+    },
+    {
+     "probe": "where",
+     "positions": [
+      3,
+      0,
+      0
+     ],
+     "r": 6,
+     "tol": 0.6
+    }
+   ]
+  },
+  {
+   "name": "fan_vertical_up",
+   "what": "Fan facing up blows items upward through a campfire? (catalyst below the items).",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=up]",
+    "setblock @(0,1,0) create:encased_fan[facing=up]",
+    "setblock @(0,2,0) minecraft:water",
+    "setblock @(1,3,0) minecraft:stone",
+    "setblock @(0,3,0) minecraft:air",
+    "summon item @(0.5,4.5,0.5) {Item:{id:\"minecraft:red_wool\",count:1}}"
+   ],
+   "steps": [
+    {
+     "tick": 200
+    },
+    {
+     "probe": "items around",
+     "items": [
+      0,
+      4,
+      0
+     ],
+     "r": 6
+    }
+   ]
+  }
+ ]
+}
