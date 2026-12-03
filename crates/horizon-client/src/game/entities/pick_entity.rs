@@ -80,7 +80,7 @@ impl Game<'_> {
     /// game's targeting ray, reach and occlusion. None without a client world
     /// or on a miss. Entity hits carry this client level's epoch. Unlike
     /// view_hit, this never traces distant terrain.
-    pub(super) fn crosshair_target(&self) -> Option<CrosshairTarget> {
+    pub(in crate::game) fn crosshair_target(&self) -> Option<CrosshairTarget> {
         use crate::game::api_values::TryIntoApi;
         if !self.native_window() || self.title.is_some() {
             return None;

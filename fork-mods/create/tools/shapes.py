@@ -166,6 +166,10 @@ SHAPES = {
                                               [2, 4, 0, 14, 11, 5.8], [2, 6, 0, 14, 9, 7.8]])),
     "belt": fixed([[0, 0, 0, 16, 13, 16]]),
     "chute": fixed([[1, 8, 1, 15, 16, 15], [2, 0, 2, 14, 8, 14]]),
+    # `SawBlock.getShape`: `CASING_12PX` (items dropped on an upward saw rest at 12 px).
+    "mechanical_saw": table("facing", directional([[0, 0, 0, 16, 12, 16]])),
+    # `CrushingWheelControllerBlock`: the default full outline (the crosshair takes the gap).
+    "crushing_wheel_controller": fixed([[0, 0, 0, 16, 16, 16]]),
     "smart_chute": fixed([[1, 8, 1, 15, 16, 15], [2, 0, 2, 14, 8, 14]]),
 }
 
@@ -233,6 +237,8 @@ COLLISION = {
     # (Create gives players `CART_ASSEMBLER_PLAYER_COLLISION` and others a full block; the engine
     # has one collision shape for every entity, and carts must pass).
     "cart_assembler": table("shape", {"north_south": [], "east_west": []}),
+    # `CRUSHING_WHEEL_CONTROLLER_COLLISION`: items wait on it while the wheels crush a stack.
+    "crushing_wheel_controller": table("facing", directional([[0, 0, 0, 16, 13, 16]], base="down")),
     "basin": fixed([[0, 2, 0, 16, 5, 16], [0, 5, 0, 16, 13, 2], [0, 5, 14, 16, 13, 16], [0, 5, 2, 2, 13, 14],
                     [14, 5, 2, 16, 13, 14], [2, 0, 2, 14, 2, 14]]),
 }

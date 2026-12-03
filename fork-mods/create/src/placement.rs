@@ -45,8 +45,15 @@ pub enum Rule {
     Gearbox,
     /// `HandCrankBlock`: on the clicked face, or towards the shaft beside it.
     Crank,
-    /// `DirectionalKineticBlock`: away from the shaft beside it, or from the player's look.
+    /// `DirectionalKineticBlock`: away from the shaft beside it, or from the player's look
+    /// (along it when sneaking).
     Directional,
+    /// `PumpBlock`: as `Directional`, then (unless sneaking) towards the fluid connection nearest
+    /// that facing when it lies on another axis.
+    Pump,
+    /// `GantryShaftBlock`: as `Directional`, then lined up with a gantry shaft behind it or the
+    /// one clicked when their axes agree (reversed when sneaking).
+    GantryShaft,
     /// `CreativeMotorBlock`: towards the shaft beside it.
     Motor,
     /// `MechanicalPressBlock`: along the shaft beside it, or from the player.
@@ -147,6 +154,8 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
             Rule::Directional
         }
         "gantry_carriage" => Rule::DirectionalAxis,
+        "mechanical_pump" => Rule::Pump,
+        "gantry_shaft" => Rule::GantryShaft,
         "mechanical_harvester" | "mechanical_plough" => Rule::AttachedActor,
         "rope_pulley" => Rule::HorizontalAxisKinetic,
         "rotation_speed_controller" => Rule::SpeedController,
@@ -215,6 +224,43 @@ fn preferred_axis(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
 
 fn preferred_facing(level: &dyn LevelHost, pos: [i32; 3], horizontal: bool) -> Option<Dir> {
     preferred_of(&shaft_sides(level, pos, horizontal))
+}
+
+/// `DirectionalKineticBlock.getStateForPlacement`: away from the shaft beside it unless
+/// sneaking, else from the look (along it when sneaking).
+fn directional(level: &dyn LevelHost, pos: [i32; 3], sneaking: bool, looking: Dir) -> Dir {
+    match preferred_facing(level, pos, false) {
+        Some(p) if !sneaking => p.opposite(),
+        _ if sneaking => looking,
+        _ => looking.opposite(),
+    }
+}
+
+/// `FluidPipeBlock.canConnectTo` from placement (no block entity access): a pipe or pump open
+/// towards `pos - side`, a fluid tank or another block with a fluid handler, a cauldron or a hive.
+fn fluid_connects(level: &dyn LevelHost, at: [i32; 3], side: Dir) -> bool {
+    let Some(state) = level.block_state(at) else { return false };
+    let Some(id) = level.state_block(state) else { return false };
+    if crate::fluids::tank::is_tank(id)
+        || matches!(
+            id,
+            "create:basin"
+                | "create:item_drain"
+                | "create:spout"
+                | "create:hose_pulley"
+                | "minecraft:cauldron"
+                | "minecraft:lava_cauldron"
+                | "minecraft:water_cauldron"
+        )
+        || level.state_property(state, "honey_level").is_some()
+    {
+        return true;
+    }
+    let property = |name: &str| level.state_property(state, name).map(str::to_owned);
+    crate::fluids::pipes::describe(id, &property).is_some_and(|pipe| {
+        pipe.pipe
+            || crate::fluids::parse_dir(side.opposite().name()).is_some_and(|dir| pipe.open_at(dir))
+    })
 }
 
 /// The chute blocks (`AbstractChuteBlock.isChute`).
@@ -480,11 +526,50 @@ pub fn place(
             set.push(("facing", facing.name()));
         }
         Rule::Directional => {
-            let facing = match preferred_facing(level, pos, false) {
-                Some(p) if !sneaking => p.opposite(),
-                _ if sneaking => looking,
-                _ => looking.opposite(),
+            set.push(("facing", directional(level, pos, sneaking, looking).name()));
+        }
+        Rule::Pump => {
+            let mut facing = directional(level, pos, sneaking, looking);
+            let target = if sneaking { looking } else { looking.opposite() };
+            // The connection nearest the target direction; the last of equals in
+            // `Iterate.directions` order.
+            let mut prefer: Option<Dir> = None;
+            let mut best = f64::MAX;
+            for side in Dir::ALL {
+                if !fluid_connects(level, add(pos, side.normal()), side) {
+                    continue;
+                }
+                let [ax, ay, az] = side.normal();
+                let [bx, by, bz] = target.normal();
+                let dist = f64::from((ax - bx).pow(2) + (ay - by).pow(2) + (az - bz).pow(2)).sqrt();
+                if dist <= best {
+                    best = dist;
+                    prefer = Some(side);
+                }
+            }
+            if let Some(p) = prefer
+                && p.axis() != target.axis()
+                && !sneaking
+            {
+                facing = p;
+            }
+            set.push(("facing", facing.name()));
+        }
+        Rule::GantryShaft => {
+            let mut facing = directional(level, pos, sneaking, looking);
+            let gantry = |at: [i32; 3]| {
+                level
+                    .block_state(at)
+                    .filter(|&s| level.state_block(s) == Some("create:gantry_shaft"))
             };
+            let other = gantry(add(pos, facing.opposite().normal()))
+                .or_else(|| gantry(add(pos, face.opposite().normal())));
+            if let Some(other) = other
+                && let Some(f) = level.state_property(other, "facing").and_then(Dir::parse)
+                && f.axis() == facing.axis()
+            {
+                facing = if sneaking { f.opposite() } else { f };
+            }
             set.push(("facing", facing.name()));
         }
         Rule::SpeedController

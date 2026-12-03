@@ -248,7 +248,8 @@ class Horizon(Player):
         if not isinstance(out, dict):
             return str(out)
         b = out.get('block')
-        if isinstance(b, dict):
+        # An entity in front of the block (`kind`) is what the crosshair rests on.
+        if isinstance(b, dict) and out.get('kind') != 'entity':
             pos = b['pos']
             return f"{pos[0]} {pos[1]} {pos[2]} {b.get('face', '?')}"
         if out.get('entity'):
@@ -537,8 +538,10 @@ class Run:
         snap = self.p.snapshot(box, cmds, bool(st.get('inventory')))
         value = {}
         if box:
+            # Create's crushing wheel controller is an `air()` block: Java's read skips it (`isAir`).
             value['blocks'] = {','.join(str(c - o) for c, o in zip(pos, pl.origin)): normal_state(s)
-                               for pos, s in snap['blocks'].items()}
+                               for pos, s in snap['blocks'].items()
+                               if not s.startswith('create:crushing_wheel_controller')}
         for (kind, i), out in zip(keys, snap['outs']):
             if kind == 'be':
                 spec = st['be'][i]
@@ -550,6 +553,10 @@ class Run:
             else:
                 spec = st['entities'][i]
                 ents = snbt.find_all(out) if out else []
+                if spec['type'] == GLUE and self.p.name == 'horizon':
+                    # The port keeps glued areas in the world's mod data, not as entities.
+                    box = spec.get('box', [AREA[0], AREA[1]])
+                    ents = horizon_glue(pl.at(box[0]), [c + 1 for c in pl.at(box[1])])
                 value[f'entities {spec["type"]}'] = entity_list(ents, spec, pl)
         if st.get('inventory'):
             value['inventory'] = inventory_counts(snap['inventory'], st['inventory'])
@@ -603,8 +610,31 @@ def dig(nbt, path):
     return nbt
 
 
+GLUE = 'create:super_glue'
+
+
+def horizon_glue(lo, hi):
+    """The port's glued areas (`horizon-mod-data/create/glue.txt`: `dimension x1 y1 z1 x2 y2 z2`, corners
+    inclusive) touching the box `lo`..`hi`, as `SuperGlueEntity` saves itself: `Pos` the box's bottom centre,
+    `From`/`To` its corners relative to it."""
+    path = WORK / 'horizon' / 'saves' / WORLD / 'horizon-mod-data' / 'create' / 'glue.txt'
+    out = []
+    for line in (path.read_text().splitlines() if path.exists() else []):
+        parts = line.split()
+        if len(parts) != 7 or parts[0] != 'minecraft:overworld':
+            continue
+        a = [int(v) for v in parts[1:4]]
+        b = [int(v) + 1 for v in parts[4:7]]
+        if not all(a[k] < hi[k] and b[k] > lo[k] for k in range(3)):
+            continue
+        pos = [(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2]
+        out.append({'Pos': pos, 'From': [a[k] - pos[k] for k in range(3)], 'To': [b[k] - pos[k] for k in range(3)]})
+    return out
+
+
 def entity_list(ents, spec, pl):
-    """Sorted [item or type, count, x, y, z] (positions relative to the origin, rounded to `round`)."""
+    """Sorted [item or type, count, x, y, z] (positions relative to the origin, rounded to `round`); a glue
+    area also gets its box's corners (`From`, `To`), relative to the origin."""
     step = float(spec.get('round', 0.5))
     out = []
     for e in ents:
@@ -614,6 +644,9 @@ def entity_list(ents, spec, pl):
         row = [what, count]
         if spec.get('positions', True) and 'Pos' in e:
             row += [round((float(e['Pos'][k]) - pl.origin[k]) / step) * step for k in range(3)]
+            if 'From' in e and 'To' in e:
+                row += [round((float(e['Pos'][k]) + float(e[c][k]) - pl.origin[k]) / step) * step
+                        for c in ('From', 'To') for k in range(3)]
         out.append(row)
     if not spec.get('positions', True):
         merged = {}

@@ -913,11 +913,13 @@ impl Game<'_> {
             if !air {
                 self.with_level(|b, level, ticks| b.destroy_block(level, ticks, at, true));
             }
+            // Create's flags (67): neighbours and their shapes are updated as it lands (farmland
+            // under a placed block turns to dirt).
             self.native_set_block(
                 dimension,
                 pos,
                 state,
-                f::UPDATE_CLIENTS | f::UPDATE_KNOWN_SHAPE | f::UPDATE_MOVE_BY_PISTON,
+                f::UPDATE_NEIGHBORS | f::UPDATE_CLIENTS | f::UPDATE_MOVE_BY_PISTON,
             );
             if let Some(mut nbt) = carried.nbt {
                 nbt.insert("x".into(), Tag::Int(pos[0]));

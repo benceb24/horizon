@@ -172,7 +172,9 @@ turning). Mark it `draft: true` with the reason until they do. Things that bit:
 - Mixing needs 30 rpm (a creative motor gives 16): a large cogwheel diagonal to the mixer doubles it.
 - Items reach a basin, belt or crusher only by falling onto it (right-clicking a basin or belt with items does
   nothing): stand in the basin, or on a block edge above, and drop; a dropped item that stays near the
-  player is picked up again after 2 s. Belts move items towards their controller end whatever the `facing`.
+  player is picked up again after 2 s. Where items wait their turn (a belt takes the next one only once the last has
+  moved a block, a crusher one stack at a time), drop from out of pickup reach: else the result is a race
+  between the 2 s pickup, item merging and the machine, on Java as well. Belts move items towards their controller end whatever the `facing`.
 - Only glued (or chassis-held) blocks ride a cart contraption besides the block above the assembler; a cart
   assembler is placed by clicking a rail with it. Killing a contraption entity puts its blocks back, so
   `prepare` kills entities before clearing.

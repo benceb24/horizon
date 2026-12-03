@@ -182,7 +182,7 @@ impl Game<'_> {
         mod_api::__private::enchantment_keys()
     }
     /// The canonical entity type id retained by the load-owned slot.
-    pub(super) fn entity_type_key_id(&self, key: EntityTypeKey) -> String {
+    pub(in crate::game) fn entity_type_key_id(&self, key: EntityTypeKey) -> String {
         mod_api::__private::entity_type_key_id(key).expect("invalid entity type key slot")
     }
     /// The canonical menu type id retained by the load-owned slot.

@@ -818,7 +818,7 @@ impl BlockPart for CreateBlock {
         }
         if matches!(
             self.path,
-            "item_vault" | "fluid_tank" | "creative_fluid_tank"
+            "item_vault" | "fluid_tank" | "creative_fluid_tank" | "crushing_wheel"
         ) && !event.moved
         {
             REMOVED_AT.lock().unwrap().push((
@@ -2694,6 +2694,10 @@ impl Hooks for Mod {
             mine
         };
         for (_, path, pos) in at {
+            if path == "crushing_wheel" {
+                processing::crusher::removed(host, level, pos);
+                continue;
+            }
             let kept_tank = REMOVED_TANK_DATA
                 .lock()
                 .unwrap()
