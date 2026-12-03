@@ -90,21 +90,65 @@ pub fn controller_of(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<Part>
 
 /// The `FLUIDS` handler of the tank at `pos`: its controller's one tank, a block's capacity per
 /// part of the structure.
-pub fn handler(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<NbtTanks> {
+pub fn handler(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: Pos,
+) -> Option<Box<dyn mod_api::ResourceHandler<mod_api::FluidResource>>> {
     let kind = kind_at(host, level, pos)?;
     let c = controller_of(host, level, pos)?;
-    Some(NbtTanks {
+    if crate::kinetics::world::block_data(host, level, c.pos)
+        .as_ref()
+        .and_then(super::boiler::data)
+        .is_some()
+    {
+        return Some(Box::new(super::boiler::Intake { level, pos: c.pos }));
+    }
+    Some(Box::new(NbtTanks {
         level,
         at: c.pos,
         key: FLUIDS,
         capacities: vec![capacity(c.width, c.height)],
         access: vec![BOTH],
         creative: kind == "create:creative_fluid_tank",
-    })
+    }))
 }
 
 pub fn capacity(width: i32, height: i32) -> u32 {
     (width * width * height) as u32 * PER_BLOCK
+}
+
+/// Predicts whether a vanilla bucket click will be handled by the tank on the server.
+pub fn uses_bucket(host: &dyn Host, level: LevelRef, pos: Pos, bucket: &str) -> bool {
+    let Some(part) = controller_of(host, level, pos) else {
+        return false;
+    };
+    if crate::kinetics::world::block_data(host, level, part.pos)
+        .as_ref()
+        .and_then(super::boiler::data)
+        .is_some()
+    {
+        return bucket == "minecraft:water_bucket";
+    }
+    if bucket == "minecraft:bucket" {
+        return part.fluid.is_some_and(|fluid| {
+            fluid.amount >= super::BUCKET
+                && super::fluid_id(host, &fluid).is_some_and(|id| host.fluid_bucket(&id).is_some())
+        });
+    }
+    let id = match bucket {
+        "minecraft:water_bucket" => "minecraft:water",
+        "minecraft:lava_bucket" => "minecraft:lava",
+        _ => return false,
+    };
+    if kind_at(host, level, pos).as_deref() == Some("create:creative_fluid_tank") {
+        return true;
+    }
+    let room = |used| capacity(part.width, part.height).saturating_sub(used) >= super::BUCKET;
+    part.fluid.as_ref().map_or_else(
+        || room(0),
+        |held| room(held.amount) && held.key() == host.fluid_key(id) && !held.has_components(),
+    )
 }
 
 fn write(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, data: Compound) {

@@ -49,6 +49,7 @@ pub enum Generator {
     },
     /// `WindmillBearingBlockEntity`: 1 rpm per 8 sails (1 to 16) while assembled.
     Windmill,
+    Steam,
 }
 
 /// Which renderer draws the block's turning parts.
@@ -81,6 +82,7 @@ pub enum Look {
     Piston,
     /// A rope pulley: its shaft turns; rope and magnet are drawn while it moves.
     Pulley,
+    HosePulley,
     /// `EncasedCogRenderer`: the cog (no shaft) turns inside the casing, with shaft halves on
     /// the faces that have a shaft.
     EncasedCog,
@@ -214,6 +216,7 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "mechanical_piston",
     "sticky_mechanical_piston",
     "rope_pulley",
+    "hose_pulley",
     "mechanical_arm",
     "deployer",
 ];
@@ -228,6 +231,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         "shaft" | "powered_shaft" => {
             let a = axis()?;
             Desc {
+                generator: if block == "powered_shaft" { Generator::Steam } else { Generator::None },
                 look: Look::Whole,
                 ..Desc::new(a, both(a))
             }
@@ -523,6 +527,14 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 impact: 4.0,
                 look: Look::Pulley,
                 ..Desc::new(a, both(a))
+            }
+        }
+        "hose_pulley" => {
+            let shaft = crate::fluids::hose::clock(facing()?);
+            Desc {
+                impact: 4.0,
+                look: Look::HosePulley,
+                ..Desc::new(shaft.axis(), shaft.bit())
             }
         }
         "speedometer" | "stressometer" => {

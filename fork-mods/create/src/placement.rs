@@ -77,6 +77,9 @@ pub enum Rule {
     /// `DirectionalAxisKineticBlock`: facing away from the player's look, the shaft across it
     /// lined up with a shaft beside it (`axis_along_first`); a saw also sets `flipped`.
     DirectionalAxis,
+    SteamEngine,
+    HosePulley,
+    SmartPipe,
 }
 
 pub fn declared(path: &str) -> Option<Placement> {
@@ -116,6 +119,9 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "mechanical_saw" | "deployer" | "mechanical_piston" | "sticky_mechanical_piston" => {
             Rule::DirectionalAxis
         }
+        "steam_engine" => Rule::SteamEngine,
+        "hose_pulley" => Rule::HosePulley,
+        "smart_fluid_pipe" => Rule::SmartPipe,
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         _ => Rule::Generic(declared?),
@@ -203,6 +209,64 @@ pub fn place(
     let looking = Dir::nearest_looking(ctx.yaw, ctx.pitch);
     let mut set: Vec<(&str, &str)> = Vec::new();
     match rule {
+        Rule::SmartPipe => {
+            let mut connection = None;
+            for side in Dir::ALL {
+                let at = add(pos, side.normal());
+                let Some(state) = level.block_state(at) else { continue };
+                let Some(id) = level.state_block(state) else { continue };
+                let property = |name: &str| level.state_property(state, name).map(str::to_owned);
+                let opens_toward = crate::fluids::pipes::describe(id, &property).is_some_and(|pipe| {
+                    pipe.pipe || crate::fluids::parse_dir(side.opposite().name()).is_some_and(|dir| pipe.open_at(dir))
+                });
+                if opens_toward || crate::fluids::tank::is_tank(id) {
+                    if connection.is_some_and(|axis| axis != side.axis()) {
+                        connection = None;
+                        break;
+                    }
+                    connection = Some(side.axis());
+                }
+            }
+            let (attachment, facing) = match connection {
+                Some(Axis::Y) => ("wall", horizontal_looking(ctx.yaw).opposite()),
+                Some(axis) => {
+                    let [x, _, z] = looking.normal();
+                    let facing = match axis {
+                        Axis::X => Dir::of(axis, x <= 0),
+                        _ => Dir::of(axis, z <= 0),
+                    };
+                    (if face == Dir::Down { "ceiling" } else { "floor" }, facing)
+                }
+                None => match face {
+                    Dir::Up => ("floor", horizontal_looking(ctx.yaw)),
+                    Dir::Down => ("ceiling", horizontal_looking(ctx.yaw)),
+                    side => ("wall", side),
+                },
+            };
+            set.push(("face", attachment));
+            set.push(("facing", facing.name()));
+        }
+        Rule::HosePulley => {
+            let facing = preferred_facing(level, pos, true)
+                .map(|shaft| crate::fluids::hose::clock(shaft).opposite())
+                .unwrap_or_else(|| horizontal_looking(ctx.yaw).opposite());
+            set.push(("facing", facing.name()));
+        }
+        Rule::SteamEngine => {
+            let support = add(pos, face.opposite().normal());
+            if level.block_state(support).and_then(|state| level.state_block(state))
+                .is_none_or(|id| !crate::fluids::tank::is_tank(id))
+            {
+                return Some(None);
+            }
+            let (attachment, facing) = match face {
+                Dir::Up => ("floor", horizontal_looking(ctx.yaw)),
+                Dir::Down => ("ceiling", horizontal_looking(ctx.yaw)),
+                side => ("wall", side),
+            };
+            set.push(("face", attachment));
+            set.push(("facing", facing.name()));
+        }
         Rule::Pillar => {
             let preferred = preferred_axis(level, pos);
             let axis = match preferred {

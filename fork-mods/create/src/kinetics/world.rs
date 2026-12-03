@@ -389,6 +389,13 @@ impl Kinetics {
         }
         let state = level.block_state(host, pos)?;
         let mut desc = self.desc(host, state)?;
+        let nbt = (desc.generator != Generator::None)
+            .then(|| block_data(host, level, pos).unwrap_or_default());
+        if desc.generator == Generator::Steam
+            && let Some(nbt) = &nbt
+        {
+            desc.capacity = get_f32(nbt, crate::fluids::steam::CAPACITY);
+        }
         if let Some(chain) = desc.chain.as_mut()
             && chain.adjustable
         {
@@ -397,10 +404,10 @@ impl Kinetics {
         }
         let generated = match desc.generator {
             Generator::None => 0.0,
-            _ => generated_speed(&desc, &block_data(host, level, pos).unwrap_or_default()),
+            _ => generated_speed(&desc, nbt.as_ref()?),
         };
         let driven = matches!(desc.generator, Generator::Motor { .. })
-            && get_bool(&block_data(host, level, pos).unwrap_or_default(), DRIVEN);
+            && nbt.as_ref().is_some_and(|nbt| get_bool(nbt, DRIVEN));
         Some(Node {
             desc,
             generated,
@@ -590,6 +597,7 @@ pub fn block_data(host: &dyn mod_api::Host, level: LevelRef, pos: Pos) -> Option
 pub fn generated_speed(desc: &Desc, nbt: &Compound) -> f32 {
     match desc.generator {
         Generator::None => 0.0,
+        Generator::Steam => get_f32(nbt, crate::fluids::steam::RPM),
         Generator::Crank { facing, rpm } => {
             if get_i32(nbt, IN_USE) == 0 {
                 return 0.0;

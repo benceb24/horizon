@@ -27,7 +27,17 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 38] = [
+const PARTS: [(&str, &str, Dir); 48] = [
+    ("boiler_gauge", "create:block/steam_engine/gauge", Dir::East),
+    ("boiler_dial", "create:block/steam_engine/gauge_dial", Dir::East),
+    ("steam_piston", "create:block/steam_engine/piston", Dir::Up),
+    ("steam_linkage", "create:block/steam_engine/linkage", Dir::Up),
+    ("steam_connector", "create:block/steam_engine/shaft_connector", Dir::Up),
+    ("hose_coil", "create:block/hose_pulley/hose_coil", Dir::East),
+    ("hose", "create:block/hose_pulley/rope", Dir::Up),
+    ("hose_half", "create:block/hose_pulley/rope_half", Dir::Up),
+    ("hose_end", "create:block/hose_pulley/pulley_magnet", Dir::Up),
+    ("hose_end_half", "create:block/hose_pulley/rope_half_magnet", Dir::Up),
     ("saw_h_active", "create:block/mechanical_saw/blade_horizontal_active", Dir::South),
     ("saw_h_reversed", "create:block/mechanical_saw/blade_horizontal_reversed", Dir::South),
     ("saw_h_inactive", "create:block/mechanical_saw/blade_horizontal_inactive", Dir::South),
@@ -742,6 +752,37 @@ pub fn draw(
                 return;
             }
         }
+        Look::HosePulley => {
+            if let Some(coil) = models.get("hose_coil", Dir::of(axis, true)) {
+                spin_kinetic(draw);
+                let _ = draw.terrain_model(coil, TerrainModelOptions::default());
+                draw.still();
+            }
+            let extension = get_f32(nbt, crate::fluids::hose::OFFSET).max(0.0);
+            if extension == 0.0 {
+                if let Some(end) = models.get("hose_end_half", Dir::Up) {
+                    let _ = draw.terrain_model(end, TerrainModelOptions::default());
+                }
+            } else {
+                if let Some(hose) = models.get("hose", Dir::Up) {
+                    for segment in 1..=extension.floor() as i32 {
+                        draw.push();
+                        draw.translate([0.0, -(segment as f32), 0.0]);
+                        let _ = draw.terrain_model(hose, TerrainModelOptions::default());
+                        draw.pop();
+                    }
+                }
+                if let Some(half) = models.get("hose_half", Dir::Up) {
+                    let _ = draw.terrain_model(half, TerrainModelOptions::default());
+                }
+                if let Some(end) = models.get("hose_end", Dir::Up) {
+                    draw.push();
+                    draw.translate([0.0, -extension, 0.0]);
+                    let _ = draw.terrain_model(end, TerrainModelOptions::default());
+                    draw.pop();
+                }
+            }
+        }
         Look::Pulley => {
             if let Some(shaft) = host.block_state_id(&format!("create:shaft[axis={}]", axis.name()))
             {
@@ -1038,6 +1079,7 @@ pub fn draw_depot(
 /// the hull, as high as it is full.
 pub fn draw_tank(
     host: &dyn mod_api::ClientHost,
+    models: &Models,
     pos: [i32; 3],
     nbt: &Compound,
     draw: &mut dyn BlockEntityDrawContext,
@@ -1045,6 +1087,10 @@ pub fn draw_tank(
     let part = crate::fluids::tank::read_part(host, pos, nbt);
     draw.keep();
     if !part.is_controller() {
+        return;
+    }
+    if let Some(boiler) = crate::fluids::boiler::data(nbt) {
+        draw_boiler(host, models, &part, crate::fluids::boiler::gauge(boiler, &part), draw);
         return;
     }
     let Some(fluid) = part.fluid.clone() else {
@@ -1061,6 +1107,113 @@ pub fn draw_tank(
     let w = part.width as f32;
     let bounds = [hull, hull, hull, w - hull, hull + puddle + filled, w - hull];
     let _ = draw.fluid_box(&fluid, bounds, mod_api::FluidBoxOptions::new(true, 0.0));
+}
+
+fn draw_boiler(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    part: &crate::fluids::tank::Part,
+    pressure: f32,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    let Some(level) = host.level(host.dimension()) else { return };
+    let (Some(gauge), Some(dial)) = (models.get("boiler_gauge", Dir::East), models.get("boiler_dial", Dir::East)) else {
+        return;
+    };
+    let half = part.width as f32 * 0.5;
+    for (face, yaw, edge) in [
+        (Dir::East, 0.0, [part.width, 0, part.width / 2]),
+        (Dir::North, 90.0, [part.width / 2, 0, -1]),
+        (Dir::West, 180.0, [-1, 0, part.width / 2]),
+        (Dir::South, 270.0, [part.width / 2, 0, part.width]),
+    ] {
+        let at = crate::kinetics::geometry::add(part.pos, edge);
+        if level.block(host, at).is_some_and(|b| b.id(host) == "create:steam_engine")
+            || crate::fluids::pipes::solid_face(host, level, at, crate::fluids::parse_dir(face.opposite().name()).unwrap())
+        {
+            continue;
+        }
+        crate::render_logistics::front_light(host, part.pos, face, draw);
+        draw.push();
+        draw.translate([half, 0.5, half]);
+        draw.rotate_about(Axis::Y.unit(), yaw, [0.0; 3]);
+        draw.translate([half - 0.875, -0.5, -0.5]);
+        let _ = draw.terrain_model(gauge, TerrainModelOptions::default());
+        draw.rotate_about(Axis::X.unit(), 90.0 - 145.0 * pressure, [0.0, 0.375, 0.5]);
+        let _ = draw.terrain_model(dial, TerrainModelOptions::default());
+        draw.pop();
+    }
+}
+
+pub fn draw_steam_engine(
+    host: &dyn mod_api::ClientHost,
+    models: &Models,
+    pos: [i32; 3],
+    draw: &mut dyn BlockEntityDrawContext,
+) {
+    use crate::kinetics::geometry::add;
+    let Some(level) = host.level(host.dimension()) else { return };
+    let Some((normal, _)) = crate::fluids::steam::attachment(host, level, pos) else { return };
+    let step = normal.normal();
+    let shaft = add(add(pos, step), step);
+    let Some(state) = level.block_state(host, shaft) else { return };
+    if level.block(host, shaft).is_none_or(|b| b.id(host) != "create:powered_shaft") {
+        return;
+    }
+    let Some(desc) = describe_state(host, state) else { return };
+    if normal.axis() == desc.axis {
+        return;
+    }
+    let speed = crate::kinetics::world::block_data(host, level, shaft)
+        .map_or(0.0, |nbt| get_f32(&nbt, SPEED));
+    let turns = (draw.animation_time() * f64::from(degrees_per_tick(speed))
+        + f64::from(rotation_offset(&desc, desc.axis, shaft))).rem_euclid(360.0);
+    let mut angle = (turns as f32).to_radians();
+    if (desc.axis != Axis::Y && ((normal.axis() == Axis::X) != normal.positive()))
+        || (desc.axis == Axis::X && normal == Dir::Down)
+    {
+        angle = -angle;
+    }
+    let (sin, cos) = angle.sin_cos();
+    let throw = 0.375;
+    let rod = 0.875_f32;
+    let slide = throw * sin - (rod.powi(2) - (throw * cos).powi(2)).sqrt();
+    let tilt = (throw * cos / rod).asin().to_degrees();
+    let yaw = match normal {
+        Dir::East => -270.0,
+        Dir::West => -90.0,
+        Dir::North => 180.0,
+        _ => 0.0,
+    };
+    let pitch = match normal {
+        Dir::Up => 0.0,
+        Dir::Down => 180.0,
+        _ => 90.0,
+    };
+    let sideways = (normal.axis() != Axis::Y && desc.axis == Axis::Y)
+        || (normal.axis() == Axis::Y && desc.axis == Axis::Z);
+    let center = [0.5; 3];
+    crate::render_logistics::front_light(host, pos, normal, draw);
+    draw.push();
+    draw.rotate_about(Axis::Y.unit(), yaw, center);
+    draw.rotate_about(Axis::X.unit(), pitch, center);
+    if sideways {
+        draw.rotate_about(Axis::Y.unit(), -90.0, center);
+    }
+    for (part, height, pivot, rotation) in [
+        ("steam_piston", 1.25 + slide, center, 0.0),
+        ("steam_linkage", 2.25 + slide, [0.5, 0.25, 0.5], tilt),
+        ("steam_connector", 2.0, center, -angle.to_degrees() - 90.0),
+    ] {
+        if let Some(model) = models.get(part, Dir::Up) {
+            draw.push();
+            draw.translate([0.0, height, 0.0]);
+            draw.rotate_about(Axis::X.unit(), rotation, pivot);
+            let _ = draw.terrain_model(model, TerrainModelOptions::default());
+            draw.pop();
+        }
+    }
+    draw.pop();
 }
 
 /// `SpoutRenderer`'s fluid: the tank inside the spout's body.
