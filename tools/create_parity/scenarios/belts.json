@@ -405,6 +405,265 @@
      ]
     }
    ]
+  },
+  {
+   "name": "belt_upward_carries",
+   "what": "A short horizontal belt feeds a 4-long upward belt (16 rpm): the item rides up and leaves the top.",
+   "setup": [
+    "setblock @(0,0,0) create:belt[facing=east,slope=horizontal,part=start]{Controller:[I;#(0,0,0)],Length:2,Index:0,IsController:1b}",
+    "setblock @(1,0,0) create:belt[facing=east,slope=horizontal,part=end]{Controller:[I;#(0,0,0)],Length:2,Index:1}",
+    "setblock @(2,0,0) create:belt[facing=east,slope=upward,part=start]{Controller:[I;#(2,0,0)],Length:4,Index:0,IsController:1b}",
+    "setblock @(3,1,0) create:belt[facing=east,slope=upward,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:1}",
+    "setblock @(4,2,0) create:belt[facing=east,slope=upward,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:2}",
+    "setblock @(5,3,0) create:belt[facing=east,slope=upward,part=end]{Controller:[I;#(2,0,0)],Length:4,Index:3}",
+    "setblock @(0,0,1) create:shaft[axis=z]",
+    "setblock @(0,0,2) create:creative_motor[facing=north]",
+    "setblock @(2,0,1) create:shaft[axis=z]",
+    "setblock @(2,0,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(0.5,0.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "feeder +60",
+     "belt": [
+      0,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 2,
+     "tol": 0.15
+    },
+    {
+     "probe": "slope +60",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 4,
+     "tol": 0.15
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "slope +100",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 4,
+     "tol": 0.15
+    },
+    {
+     "probe": "speed at the top",
+     "kinetic": [
+      5,
+      3,
+      0
+     ]
+    },
+    {
+     "tick": 120
+    },
+    {
+     "probe": "slope +220",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "x",
+     "length": 4,
+     "tol": 0.15
+    },
+    {
+     "probe": "items around",
+     "positions": [
+      5,
+      1,
+      0
+     ],
+     "r": 6,
+     "tol": 0.8
+    }
+   ]
+  },
+  {
+   "name": "belt_downward_depot",
+   "what": "Downward belt hands an item at its foot to a depot.",
+   "setup": [
+    "setblock @(2,3,0) create:belt[facing=east,slope=downward,part=start]{Controller:[I;#(2,3,0)],Length:4,Index:0,IsController:1b}",
+    "setblock @(3,2,0) create:belt[facing=east,slope=downward,part=middle]{Controller:[I;#(2,3,0)],Length:4,Index:1}",
+    "setblock @(4,1,0) create:belt[facing=east,slope=downward,part=middle]{Controller:[I;#(2,3,0)],Length:4,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=downward,part=end]{Controller:[I;#(2,3,0)],Length:4,Index:3}",
+    "setblock @(6,0,0) create:depot",
+    "setblock @(2,3,1) create:shaft[axis=z]",
+    "setblock @(2,3,2) create:creative_motor[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 3
+    },
+    {
+     "cmd": "summon item @(2.5,3.9,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "belt items +30",
+     "belt": [
+      2,
+      3,
+      0
+     ],
+     "axis": "x",
+     "length": 4,
+     "tol": 0.15
+    },
+    {
+     "tick": 150
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      6,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "belt after",
+     "belt": [
+      2,
+      3,
+      0
+     ],
+     "axis": "x",
+     "length": 4
+    }
+   ]
+  },
+  {
+   "name": "belt_vertical_kinetics",
+   "what": "Vertical belt: driven at its bottom pulley, turns its top pulley and a shaft on it; an item dropped on it stays an entity.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=south,slope=vertical,part=start]{Controller:[I;#(2,0,0)],Length:4,Index:0,IsController:1b}",
+    "setblock @(2,1,0) create:belt[facing=south,slope=vertical,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:1}",
+    "setblock @(2,2,0) create:belt[facing=south,slope=vertical,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:2}",
+    "setblock @(2,3,0) create:belt[facing=south,slope=vertical,part=end]{Controller:[I;#(2,0,0)],Length:4,Index:3}",
+    "setblock @(1,0,0) create:shaft[axis=x]",
+    "setblock @(0,0,0) create:creative_motor[facing=east]",
+    "setblock @(3,3,0) create:shaft[axis=x]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "bottom",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "top",
+     "kinetic": [
+      2,
+      3,
+      0
+     ]
+    },
+    {
+     "probe": "shaft on top",
+     "kinetic": [
+      3,
+      3,
+      0
+     ]
+    },
+    {
+     "cmd": "summon item @(2.5,4.5,0.5) {Item:{id:\"minecraft:iron_ingot\",count:1}}"
+    },
+    {
+     "tick": 40
+    },
+    {
+     "probe": "belt inventory",
+     "belt": [
+      2,
+      0,
+      0
+     ],
+     "axis": "y",
+     "length": 4
+    },
+    {
+     "probe": "item",
+     "items": [
+      2,
+      3,
+      0
+     ],
+     "r": 2
+    }
+   ]
+  },
+  {
+   "name": "belt_sideways_kinetics",
+   "what": "Sideways belt on vertical shafts: driven at one pulley, the other turns.",
+   "setup": [
+    "setblock @(2,0,0) create:belt[facing=east,slope=sideways,part=start]{Controller:[I;#(2,0,0)],Length:4,Index:0,IsController:1b}",
+    "setblock @(3,0,0) create:belt[facing=east,slope=sideways,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:1}",
+    "setblock @(4,0,0) create:belt[facing=east,slope=sideways,part=middle]{Controller:[I;#(2,0,0)],Length:4,Index:2}",
+    "setblock @(5,0,0) create:belt[facing=east,slope=sideways,part=end]{Controller:[I;#(2,0,0)],Length:4,Index:3}",
+    "setblock @(2,1,0) create:creative_motor[facing=down]",
+    "setblock @(5,1,0) create:shaft[axis=y]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "start",
+     "kinetic": [
+      2,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "end",
+     "kinetic": [
+      5,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "shaft on end",
+     "kinetic": [
+      5,
+      1,
+      0
+     ]
+    }
+   ]
   }
  ]
 }

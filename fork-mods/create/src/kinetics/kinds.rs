@@ -94,8 +94,8 @@ pub struct Desc {
     /// Stress units per rpm this generator gives (`BlockStressValues.getCapacity`).
     pub capacity: f32,
     pub look: Look,
-    /// A belt part's facing: its parts turn together.
-    pub belt: Option<Dir>,
+    /// A belt part's step to the next part (`nextSegmentPosition`): its parts turn together.
+    pub belt: Option<[i32; 3]>,
 }
 
 impl Desc {
@@ -396,15 +396,23 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
         "belt" => {
             // `BeltBlock`: the pulleys at its ends turn across its facing.
             let f = facing()?;
-            let a = if f.axis() == Axis::X {
+            let slope = crate::logistics::belt::Slope::parse(&prop("slope").unwrap_or_default());
+            let a = if slope == crate::logistics::belt::Slope::Sideways {
+                Axis::Y
+            } else if f.axis() == Axis::X {
                 Axis::Z
             } else {
                 Axis::X
             };
             let pulley = prop("part").is_some_and(|p| p != "middle");
+            let chain = if slope == crate::logistics::belt::Slope::Sideways {
+                crate::logistics::belt::step(f, crate::logistics::belt::Slope::Horizontal)
+            } else {
+                crate::logistics::belt::step(f, slope)
+            };
             Desc {
                 look: Look::Belt,
-                belt: Some(f),
+                belt: Some(chain),
                 ..Desc::new(a, if pulley { both(a) } else { 0 })
             }
         }

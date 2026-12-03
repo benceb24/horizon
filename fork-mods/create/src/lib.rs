@@ -434,7 +434,12 @@ impl BlockPart for CreateBlock {
         }
         if matches!(
             self.path,
-            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+            "clutch"
+                | "gearshift"
+                | "andesite_funnel"
+                | "brass_funnel"
+                | "andesite_belt_funnel"
+                | "brass_belt_funnel"
         ) && event.state == event.new
         {
             // `getStateForPlacement`: placed powered when it has a signal.
@@ -498,7 +503,12 @@ impl BlockPart for CreateBlock {
     ) {
         if matches!(
             self.path,
-            "clutch" | "gearshift" | "andesite_funnel" | "brass_funnel"
+            "clutch"
+                | "gearshift"
+                | "andesite_funnel"
+                | "brass_funnel"
+                | "andesite_belt_funnel"
+                | "brass_belt_funnel"
         ) {
             self.wheels.redstone_changed(
                 event.dimension.key().id(),
@@ -730,19 +740,8 @@ impl BlockEntityPart for KineticEntity {
                     return;
                 }
                 let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
-                let facing = level
-                    .block_property(&*host, pos, "facing")
-                    .and_then(|f| kinetics::geometry::Dir::parse(&f))
-                    .unwrap_or(kinetics::geometry::Dir::North);
-                if logistics::belt::tick(
-                    host,
-                    &self.book,
-                    level,
-                    pos,
-                    facing,
-                    speed,
-                    &mut event.entity.nbt,
-                ) {
+                if logistics::belt::tick(host, &self.book, level, pos, speed, &mut event.entity.nbt)
+                {
                     *event.reply = mod_api::BlockEntityTickReply::default();
                     self.kinetics.sync(level.dimension_id(), pos);
                 }
@@ -1139,7 +1138,12 @@ impl Hooks for Mod {
         );
         let funnels = registrar
             .block_entity_type("funnel")
-            .blocks(&["andesite_funnel", "brass_funnel"])
+            .blocks(&[
+                "andesite_funnel",
+                "brass_funnel",
+                "andesite_belt_funnel",
+                "brass_belt_funnel",
+            ])
             .build();
         let attached = registrar.block_entity_part(&funnels, FunnelEntity);
         debug_assert!(
@@ -1260,6 +1264,8 @@ impl Hooks for Mod {
         paths.push("chute");
         paths.push("andesite_funnel");
         paths.push("brass_funnel");
+        paths.push("andesite_belt_funnel");
+        paths.push("brass_belt_funnel");
         for p in [
             "fluid_pipe",
             "encased_fluid_pipe",
