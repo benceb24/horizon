@@ -21,6 +21,7 @@ pub mod placement;
 pub mod processing;
 pub mod recipes;
 pub mod render;
+pub mod wrench;
 
 use kinetics::kinds::{Generator, KINETIC_BLOCKS};
 use kinetics::world::{self as kw, Kinetics};
@@ -95,6 +96,9 @@ impl BlockPart for CreateBlock {
         host: &mut dyn ServerHost,
         event: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
+        if let Some(result) = wrench::on_use(host, event.click) {
+            return Some(result);
+        }
         match self.path {
             "depot" => processing::depot::on_use(host, event.click),
             "basin" => processing::basin::on_use(host, event.click),

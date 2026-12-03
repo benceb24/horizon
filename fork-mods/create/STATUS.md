@@ -120,3 +120,10 @@ aren't pushed out of a basin's side (only taken by hand or hopper).
 Gaps of slice 4: sloped and vertical belts, belts carrying entities other than items, belt
 casings, items placed on belts by hand, funnels, chutes, tunnels, the mechanical arm and the
 deployer.
+
+## Tools
+
+- Wrench (`src/wrench.rs`): a click on a Create block with a placement rule (kinetic blocks, the
+  machines, the blocks with a declared facing/axis) turns it about the clicked face's axis, as
+  `IWrenchable.onWrenched` (facings clockwise, axes to the third axis). Checked: a gearbox turned
+  from axis y to z. Sneak-wrench pickup isn't ported (the click carries no sneak flag).
