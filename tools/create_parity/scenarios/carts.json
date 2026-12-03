@@ -1,0 +1,416 @@
+{
+ "feature": "carts",
+ "scenarios": [
+  {
+   "name": "cart_assembles_and_turns",
+   "what": "A cart running east over a powered regular cart assembler takes the furnace on it; an unpowered regular assembler at x=8 pointing the other way (backwards) puts it down there, turned half round.",
+   "setup": [
+    "kill @e[type=minecraft:minecart]",
+    "fill @(-2,0,-1) @(16,3,1) minecraft:air",
+    "fill @(-1,0,0) @(14,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(8,0,0) create:cart_assembler[shape=east_west,rail_type=regular,backwards=true]",
+    "setblock @(0,1,0) minecraft:furnace[facing=north]",
+    "summon minecraft:minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 2
+    },
+    {
+     "probe": "furnace taken",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:furnace[facing=north]",
+      "minecraft:furnace[facing=south]",
+      "minecraft:furnace[facing=east]",
+      "minecraft:furnace[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "start empty",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:furnace[facing=north]",
+      "minecraft:furnace[facing=south]",
+      "minecraft:furnace[facing=east]",
+      "minecraft:furnace[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "put down at x=8",
+     "block": [
+      8,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:furnace[facing=north]",
+      "minecraft:furnace[facing=south]",
+      "minecraft:furnace[facing=east]",
+      "minecraft:furnace[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "nothing at x=9",
+     "block": [
+      9,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:furnace[facing=north]",
+      "minecraft:furnace[facing=south]",
+      "minecraft:furnace[facing=east]",
+      "minecraft:furnace[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "nothing at x=7",
+     "block": [
+      7,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:furnace[facing=north]",
+      "minecraft:furnace[facing=south]",
+      "minecraft:furnace[facing=east]",
+      "minecraft:furnace[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "kill @e[type=minecraft:minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,0,-1) @(16,3,1) minecraft:air"
+    }
+   ]
+  },
+  {
+   "name": "cart_brakes_and_puts_down",
+   "what": "The same cart reaching an unpowered powered-rail assembler (DISASSEMBLE_BRAKE) at x=6: an andesite casing with a torch on it is put down there.",
+   "setup": [
+    "kill @e[type=minecraft:minecart]",
+    "fill @(-2,0,-1) @(16,3,1) minecraft:air",
+    "fill @(-1,0,0) @(14,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(6,0,0) create:cart_assembler[shape=east_west,rail_type=powered_rail]",
+    "setblock @(0,1,0) create:andesite_casing",
+    "setblock @(0,2,0) minecraft:torch",
+    "summon minecraft:minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 80
+    },
+    {
+     "probe": "casing at x=6",
+     "block": [
+      6,
+      1,
+      0
+     ],
+     "is": [
+      "create:andesite_casing",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "torch at x=6",
+     "block": [
+      6,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:torch",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "nothing left at start",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:andesite_casing",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "kill @e[type=minecraft:minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,0,-1) @(16,3,1) minecraft:air"
+    }
+   ]
+  },
+  {
+   "name": "cart_drill_breaks_on_the_way",
+   "what": "Both assemblers point east (backwards): a cart carries planks, slime on them and an east-facing drill stuck to the slime, facing the way it runs; stone stands in the drill's way at x=4: the drill breaks it (the cart waits), and the contraption is put down at x=10.",
+   "setup": [
+    "kill @e[type=minecraft:minecart]",
+    "fill @(-2,0,-1) @(16,3,1) minecraft:air",
+    "fill @(-1,0,0) @(14,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular,backwards=true]",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(10,0,0) create:cart_assembler[shape=east_west,rail_type=regular,backwards=true]",
+    "setblock @(0,1,0) minecraft:oak_planks",
+    "setblock @(0,2,0) minecraft:slime_block",
+    "setblock @(1,2,0) create:mechanical_drill[facing=east]",
+    "setblock @(4,2,0) minecraft:stone",
+    "summon minecraft:minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "stone in the way",
+     "block": [
+      4,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks at x=10",
+     "block": [
+      10,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "slime at x=10",
+     "block": [
+      10,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:slime_block",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drill at x=11",
+     "block": [
+      11,
+      2,
+      0
+     ],
+     "is": [
+      "create:mechanical_drill[facing=east]",
+      "create:mechanical_drill[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "kill @e[type=minecraft:minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,0,-1) @(16,3,1) minecraft:air"
+    }
+   ]
+  },
+  {
+   "name": "cart_drill_trails_behind",
+   "what": "The same, but both assemblers point west (the default): the contraption turns half round to face west while the cart runs east, so the drill trails and the stone stays; put down unturned at x=10.",
+   "setup": [
+    "kill @e[type=minecraft:minecart]",
+    "fill @(-2,0,-1) @(16,3,1) minecraft:air",
+    "fill @(-1,0,0) @(14,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(10,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,1,0) minecraft:oak_planks",
+    "setblock @(0,2,0) minecraft:slime_block",
+    "setblock @(1,2,0) create:mechanical_drill[facing=east]",
+    "setblock @(4,2,0) minecraft:stone",
+    "summon minecraft:minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "stone in the way",
+     "block": [
+      4,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks at x=10",
+     "block": [
+      10,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "slime at x=10",
+     "block": [
+      10,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:slime_block",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drill at x=11",
+     "block": [
+      11,
+      2,
+      0
+     ],
+     "is": [
+      "create:mechanical_drill[facing=east]",
+      "create:mechanical_drill[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "kill @e[type=minecraft:minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,0,-1) @(16,3,1) minecraft:air"
+    }
+   ]
+  },
+  {
+   "name": "cart_rotation_locked",
+   "what": "As cart_drill_trails_behind, but the first assembler's movement mode is rotation locked (ScrollValue 2): the contraption keeps its turn, the drill leads and breaks the stone.",
+   "setup": [
+    "kill @e[type=minecraft:minecart]",
+    "fill @(-2,0,-1) @(16,3,1) minecraft:air",
+    "fill @(-1,0,0) @(14,0,0) minecraft:rail[shape=east_west]",
+    "setblock @(0,0,0) create:cart_assembler[shape=east_west,rail_type=regular]{ScrollValue:2}",
+    "setblock @(0,0,1) minecraft:redstone_block",
+    "setblock @(10,0,0) create:cart_assembler[shape=east_west,rail_type=regular]",
+    "setblock @(0,1,0) minecraft:oak_planks",
+    "setblock @(0,2,0) minecraft:slime_block",
+    "setblock @(1,2,0) create:mechanical_drill[facing=east]",
+    "setblock @(4,2,0) minecraft:stone",
+    "summon minecraft:minecart @(0.5,0,0.5) {Motion:[0.3d,0.0d,0.0d]}"
+   ],
+   "steps": [
+    {
+     "tick": 300
+    },
+    {
+     "probe": "stone in the way",
+     "block": [
+      4,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:stone",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "planks at x=10",
+     "block": [
+      10,
+      1,
+      0
+     ],
+     "is": [
+      "minecraft:oak_planks",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "slime at x=10",
+     "block": [
+      10,
+      2,
+      0
+     ],
+     "is": [
+      "minecraft:slime_block",
+      "minecraft:air"
+     ]
+    },
+    {
+     "probe": "drill at x=11",
+     "block": [
+      11,
+      2,
+      0
+     ],
+     "is": [
+      "create:mechanical_drill[facing=east]",
+      "create:mechanical_drill[facing=west]",
+      "minecraft:air"
+     ]
+    },
+    {
+     "cmd": "kill @e[type=minecraft:minecart]"
+    },
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "fill @(-2,0,-1) @(16,3,1) minecraft:air"
+    }
+   ]
+  }
+ ]
+}

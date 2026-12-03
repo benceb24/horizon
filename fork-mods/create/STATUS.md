@@ -2,7 +2,7 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression`, `t3/create-machine-visibility`, `t3/create-cart-contraptions` (this file's current state). Each slice ends built, checked and committed.
 
 ## Machine visibility round (`t3/create-machine-visibility`)
 
@@ -42,6 +42,46 @@ arrow drawing. Harness: `scenarios/machines.json` (gauges, turntable entities, l
 an `entity` probe; full run 185 of 187 match (`mixing_timing` within its sample, `turntable_item`
 above). The Horizon server's mod tripped the 100 ms budget once under machine load (load ~9) in
 the full run; the 28 scenarios after it were rerun on a restarted server.
+
+
+## Cart contraptions round (`t3/create-cart-contraptions`)
+
+- **Deployers on contraptions place again.** The cause was the engine: a fake player's body (its
+  feet 1.62 below the eye the API takes) stood in the cell a down-facing deployer places into,
+  and the engine counted it in `isUnobstructed`. A Java `FakePlayer` is in no entity list; now
+  the acting fake's body neither obstructs nor presses plates. Standing down-facing deployers had
+  the same bug. Harness `deployer_piston_paves` matches.
+- **Cart assemblers and minecart contraptions** (`contraptions/cart.rs`): the engine now takes a
+  mod block in `#minecraft:rails` with a rail `shape` as track, and its `minecart_pass` part
+  sees the carts. At most every 8 ticks the assembler acts on the cart by rail type and power
+  (`getActionForCart`): assemble, disassemble, accelerate to 0.4 (away from a solid side, or the
+  controller rail's way), brake to the centre. The blocks on top (never the assembler) become a
+  `create:cart` structure seated on the cart (`set_structure_vehicle`: the cart slows as a
+  ridden one and takes no rider), following it each tick, turned towards the way it runs
+  (`updateOrientation`: 12° a tick, projected on the rail) by its movement mode (rotate, rotate
+  but pause actors while turning, rotation locked: the assembler's value box, Create's icons).
+  Actors work and stall the cart. It is put down turned to the assembler's arrow, or where it is
+  when its cart is gone. Placing the assembler item on a straight rail builds it on that rail
+  (`backwards` from the look), a rail item swaps the type; the assembler's outline is
+  `CART_ASSEMBLER`, it has no collision (Create keeps one for players; the engine has one shape).
+  The assembler that took a contraption draws its actors' parts (drill heads) while it is drawn.
+  Clients draw a seated structure where they draw its cart (a remote cart lags ~3 ticks).
+- Not yet: minecart coupling, furnace carts burning the contraption's fuel, the cart's own
+  inventory as contraption storage, the minecart contraption item (wrench pickup), activator
+  rails ejecting the contraption, players riding seats on carts, chests drawn on any moving
+  structure (block-entity-rendered blocks aren't meshed: carried chests are invisible).
+- **In game** (single player, real clicks, `ingame.py carts deployer_down`, all pass): a player
+  builds two assemblers by right-clicking a powered rail and a plain rail with the assembler item,
+  places planks on one and a redstone block beside it, and puts a minecart on a powered rail: the
+  cart takes the planks, speeds off and puts them down on the other assembler. Looked at in
+  screenshots: the carried blocks ride on the cart (after the draw fix), a leading drill's head
+  turns and the cart waits at stone with its crack showing. A down-facing deployer given
+  cobblestone by a click on its front places it; a piston-carried one paved a row (screenshot).
+  Not checked in game: the value box mode switch, rail-type swap by click, braking assemblers.
+- Harness (`scenarios/carts.json`, 5 scenes, all matching Create): a powered regular assembler
+  takes a furnace and a backwards one puts it down turned half round; a powered-rail assembler
+  brakes and puts down a casing with a torch; a leading drill breaks stone (the cart waits); a
+  trailing drill doesn't; rotation locked keeps the drill leading.
 
 ## Survival progression round (`t3/create-survival-progression`)
 
@@ -141,7 +181,7 @@ active, where Java's inactive boiler already has none / shows the gauge.
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block
 states, block entity data and items; its visual pass puts a Java client and a Horizon client side by
-side. Latest functional run: 180 of 182 compared scenarios match (the moving deployer differs, see Contraptions) (`mixing_timing` is within one 4-tick
+side. Latest functional run (`t3/create-cart-contraptions`): 193 of 195 compared scenarios match (`deployer_sandpaper_polish` differs: the deployer polishes once and its paper is gone; `mixing_timing` is within one 4-tick
 sample), the sloped belt, belt funnel, tunnel, spout-over-belt, piston, bearing and rope pulley
 scenarios included. Player actions (wrench, crank, placement, sneaking) were checked in an offscreen game through
 `horizon-ctl` (hold `shift` with `key shift down`: `interact --sneak` clicks before the server hears the
@@ -413,8 +453,8 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 - Deployers on contraptions (`DeployerMovementBehaviour`): take an item their filter lets
   through from the inventories, use or punch through the shared `logistics::deployer::act`,
   stall while breaking, keep what they hold when the contraption stops, pole and hand drawn on
-  the structure. Open: on a moving deployer the use places nothing yet (harness
-  `deployer_piston_paves` mismatches: it takes cobblestone but doesn't pave).
+  the structure. A moving deployer paves (harness `deployer_piston_paves` matches since the
+  engine's fake player stopped obstructing its own placement).
 - Clockwork bearings (`contraptions/clockwork.rs`): hour hand (front block and what it holds)
   and minute hand (from the first block past the hour hand's straight run), turning to the day
   time at `|rpm| * 0.3` (hours at half) by `ClockHands` (hours first, minutes first, 24-hour

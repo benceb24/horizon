@@ -396,7 +396,7 @@ shearing when no part answers. Entity parts are native-only, so wasm mods do not
 | `isFlexibleRail(state, level, pos)` | **Covered** | Server `BlockPart::rail_flexible` (`hooks/rail_flexible.rs`), read into `RailState`'s straightness. |
 | `isValidRailShape(shape)` | **Covered** | Server `BlockPart::rail_valid_shape` (`hooks/rail_valid_shape.rs`), with the rail's state, asked before `RailState` writes a shape; a refused shape keeps the current one. It starts false for a value the rail's `shape` property lacks, as NeoForge's default answers. |
 
-A minecart now treats any block in `#minecraft:rails` built on `BaseRailBlock` as track (`BaseRailBlock.isRail`), where it used to accept only the four vanilla rail names.
+A minecart now treats any block in `#minecraft:rails` built on `BaseRailBlock` as track (`BaseRailBlock.isRail`), where it used to accept only the four vanilla rail names. A mod block (whose behaviour is its template's, so no class says it extends `BaseRailBlock`) is track too when it is in `#minecraft:rails` and has a `shape` property holding a rail shape: Create's cart assembler, whose `minecart_pass` part sees the carts running over it. (Diverges from upstream: no class check for mod blocks.)
 
 ## Container loot results
 

@@ -83,6 +83,19 @@ pub trait MovingStructuresServerHost {
         nbt: Option<Compound>,
     ) -> Result<(), MovingStructureError>;
     /// Side: server.
+    /// Seats structure `id` on `vehicle` (None: it gets off): the vehicle then counts as ridden,
+    /// as Create's contraption entity riding a minecart makes it (`isVehicle`): a cart slows as
+    /// a ridden one does and takes no other rider. The structure doesn't move with it: the mod
+    /// still sets its pose. Not saved with the world (the mod seats it again after a load); it
+    /// ends with the structure. `Unknown` for an unknown id or a stale vehicle handle,
+    /// `Unavailable` off a server.
+    #[access(WorldOnly)]
+    fn set_structure_vehicle(
+        &mut self,
+        id: MovingStructureId,
+        vehicle: Option<EntityRef>,
+    ) -> Result<(), MovingStructureError>;
+    /// Side: server.
     /// What the server knows of structure `id`, or None for an unknown id and off a server.
     #[access(WorldOnly)]
     fn structure_info(&self, id: MovingStructureId) -> Option<MovingStructureInfo>;

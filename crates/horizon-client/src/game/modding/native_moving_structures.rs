@@ -224,6 +224,10 @@ impl Body {
     }
 }
 
+/// The key of a structure's synced data naming the entity (by id) it rides
+/// (`set_structure_vehicle`): clients draw it at that entity.
+pub(crate) const VEHICLE_KEY: &str = "HorizonVehicle";
+
 /// The server's structures and a client's copies.
 #[derive(Default)]
 pub(crate) struct MovingStructures {
@@ -243,6 +247,9 @@ pub(crate) struct MovingStructures {
     /// A client's copies its server removed since its last tick: they carry what stood on them
     /// one last time, to where they were put back, and are not drawn.
     pub(crate) leaving: Vec<Body>,
+    /// The server's: the entity (by id) each seated structure rides (`set_structure_vehicle`),
+    /// by the structure's number. Not saved.
+    pub(crate) vehicles: BTreeMap<u64, u32>,
 }
 
 impl MovingStructures {
@@ -943,6 +950,51 @@ impl Game<'_> {
         Ok(())
     }
 
+    /// `ServerHost::set_structure_vehicle`.
+    pub(super) fn set_structure_vehicle(
+        &mut self,
+        id: MovingStructureId,
+        vehicle: Option<mod_api::EntityRef>,
+    ) -> Result<(), Refused> {
+        if !self.is_logical_server() {
+            return Err(Refused::Unavailable);
+        }
+        self.moving_structures_ready();
+        if !self.moving_structures.bodies.contains_key(&id.raw()) {
+            return Err(Refused::Unknown);
+        }
+        match vehicle {
+            Some(v) => {
+                if self.native_lifecycle.epoch() != Some(v.epoch()) {
+                    return Err(Refused::Unknown);
+                }
+                let old = self.moving_structures.vehicles.insert(id.raw(), v.id());
+                if old != Some(v.id())
+                    && let Some(body) = self.moving_structures.bodies.get_mut(&id.raw())
+                {
+                    body.form_dirty = true;
+                }
+            }
+            None => {
+                if self.moving_structures.vehicles.remove(&id.raw()).is_some()
+                    && let Some(body) = self.moving_structures.bodies.get_mut(&id.raw())
+                {
+                    body.form_dirty = true;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a moving structure rides the entity `entity` (`set_structure_vehicle`).
+    pub(in crate::game) fn structure_rides(&self, entity: u32) -> bool {
+        let s = &self.moving_structures;
+        !s.vehicles.is_empty()
+            && s.vehicles
+                .iter()
+                .any(|(id, e)| *e == entity && s.bodies.contains_key(id))
+    }
+
     /// `ServerHost::set_structure_block_entity`.
     pub(super) fn set_structure_block_entity(
         &mut self,
@@ -1015,7 +1067,16 @@ impl Game<'_> {
         self.moving_structures
             .held
             .iter()
-            .filter_map(|(id, b)| b.info(*id))
+            .filter_map(|(id, b)| {
+                let mut info = b.info(*id)?;
+                // Seated on a minecart: where the window draws the cart, as the blocks are drawn.
+                if let Some(Tag::Int(v)) = b.data.get(&VEHICLE_KEY.into())
+                    && let Some(at) = self.cart_drawn_position(*v as u32, 1.0)
+                {
+                    info.pose.position = at.to_array();
+                }
+                Some(info)
+            })
             .collect()
     }
 
@@ -1085,6 +1146,7 @@ impl Game<'_> {
         }
         let guests: Vec<(u32, &horizon_client::lan::guest::Guest)> =
             host.hub.guests.iter().map(|g| (g.conn, g)).collect();
+        let vehicles = &structures.vehicles;
         for (&id, body) in structures.bodies.iter_mut() {
             let Some(dimension) = mod_api::__private::dimension_id(body.level) else {
                 continue;
@@ -1102,7 +1164,14 @@ impl Game<'_> {
                 let told = body.seen.contains(&conn);
                 let out = outbox.entry(conn).or_default();
                 if near && (!told || form_dirty) {
-                    if let Some(form) = body.form(id) {
+                    if let Some(mut form) = body.form(id) {
+                        // The entity it rides, for the client to draw it where it draws that
+                        // entity (a minecart's drawn position lags its server one).
+                        if let (Some(v), Tag::Compound(data)) =
+                            (vehicles.get(&id), &mut form.data)
+                        {
+                            data.insert(VEHICLE_KEY.into(), Tag::Int(*v as i32));
+                        }
                         out.0.push(form);
                         body.seen.insert(conn);
                     }

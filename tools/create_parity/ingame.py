@@ -594,11 +594,91 @@ def check_viewer():
     return out
 
 
+def check_carts():
+    """Cart assemblers placed by clicking rails, a cart placed on a powered rail: the cart picks up
+    the planks a player put on the first assembler, carries them and puts them down at the second."""
+    x, z = 280, 0
+    arena(x, z)
+    r = z + 4
+
+    def click_rail(bx):
+        # A rail's outline is two pixels high: aim at its middle and right-click as a player does
+        # (`interact` looks for a visible full face).
+        ctl('look-at', bx + 0.5, Y + 0.06, r + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    cmd(f'fill {x + 2} {Y} {r} {x + 14} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 15} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    cmd(f'setblock {x + 3} {Y} {r} minecraft:powered_rail[shape=east_west]')
+    ctl('tp', x + 3.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 3)
+    wait_ticks(4)
+    first = block(x + 3, Y, r)
+    hold('minecraft:redstone_block', 4)
+    ctl('tp', x + 3.5, Y, z + 1.5)
+    time.sleep(1)
+    ctl('place', x + 3, Y, r - 1)
+    hold('minecraft:oak_planks', 4)
+    ctl('place', x + 3, Y + 1, r)
+    wait_ticks(4)
+    on_top = block(x + 3, Y + 1, r)
+    ctl('tp', x + 12.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 12)
+    wait_ticks(4)
+    second = block(x + 12, Y, r)
+    ctl('tp', x + 2.5, Y, z + 2.8)
+    time.sleep(1)
+    hold('minecraft:minecart', 1)
+    click_rail(x + 2)
+    ctl('tp', x + 7.5, Y + 1, z - 1.5)
+    ctl('look-at', x + 7.5, Y + 1, r)
+    shots = []
+    for i in range(3):
+        wait_ticks(4)
+        shot = WORK / f'cart_{i}.png'
+        ctl('screenshot', str(shot))
+        shots.append(str(shot))
+    wait_ticks(120)
+    left = block(x + 3, Y + 1, r)
+    put = block(x + 12, Y + 1, r)
+    return [('the assembler used on a powered rail becomes a powered-rail assembler', 'cart_assembler' in first and 'rail_type=powered_rail' in first, first),
+            ('the assembler used on a plain rail becomes a regular one', 'cart_assembler' in second and 'rail_type=regular' in second, second),
+            ('planks placed on the assembler', 'oak_planks' in on_top, on_top),
+            ('the cart took the planks off the first assembler', 'air' in left, left),
+            ('the cart put them down on the second assembler', 'oak_planks' in put, put),
+            ('screenshots of the cart carrying them (look at them)', all(Path(p).exists() for p in shots), ' '.join(shots))]
+
+
+def check_deployer_down():
+    """A down-facing deployer given cobblestone by a click on its front places it on the floor
+    (its fake player used to stand in that cell and block the placement)."""
+    x, z = 300, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y + 2} {z + 4} create:deployer[facing=down,axis_along_first=false]{{Mode:"USE"}}')
+    cmd(f'setblock {x + 4} {Y + 2} {z + 5} create:creative_motor[facing=north]{{ScrollValue:64}}')
+    ctl('tp', x + 4.5, Y, z + 2.6)
+    time.sleep(1)
+    hold('minecraft:cobblestone', 8)
+    ctl('interact', x + 4, Y + 2, z + 4, 'down')
+    wait_ticks(80)
+    placed = block(x + 4, Y, z + 4)
+    return [('the deployer places the cobblestone under it', 'cobblestone' in placed, placed)]
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
           'turntable': check_turntable, 'gauge': check_gauge, 'burner_flint': check_burner_flint,
-          'sandpaper_copper': check_sandpaper_copper, 'lava_honey': check_lava_honey, 'viewer': check_viewer}
+          'sandpaper_copper': check_sandpaper_copper, 'lava_honey': check_lava_honey, 'viewer': check_viewer,
+          'carts': check_carts, 'deployer_down': check_deployer_down}
 
 
 def main():

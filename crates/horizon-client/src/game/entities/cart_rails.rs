@@ -20,10 +20,21 @@ impl Game<'_> {
             .block_tags
             .get("minecraft:rails")
             .is_some_and(|rails| rails.contains(&*name));
-        if !tagged || !self.res.behaviours().data(state).is(Class::BaseRail) {
+        if !tagged {
             return None;
         }
         let s = self.pack.assets.registry.state(state)?;
+        // A mod block in `#minecraft:rails` with a rail `shape` property is a rail too (Create's
+        // cart assembler and controller rail extend `BaseRailBlock`; a mod block's behaviour is
+        // its template's, so the class can't say it).
+        if !self.res.behaviours().data(state).is(Class::BaseRail)
+            && !s
+                .properties
+                .get("shape")
+                .is_some_and(|v| horizon_world::level::RailShape::parse(v).name() == v)
+        {
+            return None;
+        }
         let text = s.properties.get("shape").map_or("", String::as_str);
         let powered = s.properties.get("powered").is_some_and(|v| v == "true");
         let shape = self.cart_rail_direction(cart, state, BlockPos::new(x, y, z), text);

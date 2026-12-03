@@ -230,6 +230,12 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, which: u8, si
             ])
         }
         ("rope_pulley", 0) => (side == Dir::Up).then(|| sided(voxel(8.0, 8.0, 15.5), side)),
+        // `CartAssemblerValueBoxTransform`: the two sides across the rail.
+        ("cart_assembler", 0) => {
+            let ns = prop(host, level, pos, "shape").as_deref() == Some("north_south");
+            (side.axis() != Axis::Y && (side.axis() == Axis::X) == ns)
+                .then(|| sided(voxel(8.0, 7.0, 17.5), side))
+        }
         // `CenteredSideValueBoxTransform`: the middle of every face.
         ("linear_chassis" | "secondary_linear_chassis" | "radial_chassis", 0) => {
             Some(sided(voxel(8.0, 8.0, 15.5), side))
@@ -365,6 +371,7 @@ pub fn kinds(id: &str) -> &'static [Kind] {
         "create:linear_chassis" | "create:secondary_linear_chassis" | "create:radial_chassis" => {
             &[Kind::Range]
         }
+        "create:cart_assembler" => &[Kind::Option(3)],
         _ => &[],
     }
 }
@@ -495,6 +502,12 @@ const ROTATE_MODES: &[&str] = &[
     "create.contraptions.movement_mode.rotate_never_place",
 ];
 
+const CART_MODES: &[&str] = &[
+    "create.contraptions.cart_movement_mode.rotate",
+    "create.contraptions.cart_movement_mode.rotate_paused",
+    "create.contraptions.cart_movement_mode.rotation_locked",
+];
+
 const CLOCK_HANDS: &[&str] = &[
     "create.contraptions.clockwork.hour_first",
     "create.contraptions.clockwork.minute_first",
@@ -542,6 +555,9 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
                 ),
                 "create:mechanical_bearing" => {
                     ("create.contraptions.movement_mode", ROTATE_MODES, [96.0, 16.0])
+                }
+                "create:cart_assembler" => {
+                    ("create.contraptions.cart_movement_mode", CART_MODES, [192.0, 16.0])
                 }
                 "create:clockwork_bearing" => {
                     ("create.contraptions.clockwork.clock_hands", CLOCK_HANDS, [80.0, 80.0])

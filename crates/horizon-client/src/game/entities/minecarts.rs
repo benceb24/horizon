@@ -242,7 +242,10 @@ impl Game<'_> {
     /// sits in it. `getSlowdownFactor` (0.997) and the 0.75 speed scale key on
     /// this, not on who rides.
     fn cart_is_vehicle(&self, id: u32) -> bool {
-        self.riding == Some(id) || self.ridden_by_guest(id) || self.mob_rides(id)
+        self.riding == Some(id)
+            || self.ridden_by_guest(id)
+            || self.mob_rides(id)
+            || self.structure_rides(id)
     }
     /// `OldMinecartBehavior.moveAlongTrack`.
     fn move_along_track(
@@ -1801,7 +1804,7 @@ impl Game<'_> {
                 // isVehicle: a mob already sits in it. A player in another
                 // vehicle may board: `Entity.startRiding` leaves the old one.
                 let has_mob = !self.seated_passengers(id).is_empty();
-                if sneaking || self.ridden_by_guest(id) || has_mob {
+                if sneaking || self.ridden_by_guest(id) || has_mob || self.structure_rides(id) {
                     return false;
                 }
                 self.start_riding_target(
@@ -2095,6 +2098,19 @@ impl Game<'_> {
             // MinecartSpawner.getDefaultDisplayBlockState.
             CartKind::Spawner => registry.default_state("minecraft:spawner"),
         }
+    }
+    /// Where the cart `id` is drawn `alpha` of the way through the tick (`cart_geometry`'s
+    /// position): what a moving structure riding it is drawn on.
+    pub(in crate::game) fn cart_drawn_position(&self, id: u32, alpha: f64) -> Option<glam::DVec3> {
+        let c = self.carts.iter().find(|c| c.id == id)?;
+        if let Some((p, _, _)) = self.remote_minecart_lerp(c.id, alpha as f32) {
+            return Some(glam::DVec3::new(p[0], p[1], p[2]));
+        }
+        Some(glam::DVec3::new(
+            c.previous.x + (c.position.x - c.previous.x) * alpha,
+            c.previous.y + (c.position.y - c.previous.y) * alpha,
+            c.previous.z + (c.position.z - c.previous.z) * alpha,
+        ))
     }
     /// `AbstractMinecartRenderer` (old render): on the rail between the
     /// front and back points, pitched on slopes, with the display block.

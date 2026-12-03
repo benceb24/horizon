@@ -282,7 +282,9 @@ DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "s
                      # `BeltFunnelBlock` registers `SHAPE` RETRACTED.
                      "andesite_belt_funnel": {"shape": "retracted"}, "brass_belt_funnel": {"shape": "retracted"},
                      # `ChainDriveBlock` registers `PART` NONE.
-                     "encased_chain_drive": {"part": "none"}, "adjustable_chain_gearshift": {"part": "none"}}
+                     "encased_chain_drive": {"part": "none"}, "adjustable_chain_gearshift": {"part": "none"},
+                     # `CartAssemblerBlock` registers `RAIL_TYPE` POWERED_RAIL.
+                     "cart_assembler": {"rail_type": "powered_rail"}}
 
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {

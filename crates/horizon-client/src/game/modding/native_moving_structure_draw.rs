@@ -113,7 +113,14 @@ impl Game<'_> {
         }
         let generation = self.pack.render.generation;
         for (_, body) in structures.in_level(self.dim.key(), true) {
-            let pose = body.shown.lerp(body.pose, alpha.clamp(0.0, 1.0));
+            let mut pose = body.shown.lerp(body.pose, alpha.clamp(0.0, 1.0));
+            // Seated on a minecart: where the cart is drawn (its client lerp lags the server).
+            if let Some(horizon_core::nbt::Tag::Int(v)) =
+                body.data.get(&super::native_moving_structures::VEHICLE_KEY.into())
+                && let Some(at) = self.cart_drawn_position(*v as u32, alpha)
+            {
+                pose.position = at;
+            }
             {
                 let mut mesh = body.mesh.borrow_mut();
                 if mesh.as_ref().is_none_or(|m| m.generation != generation) {
