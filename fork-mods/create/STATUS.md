@@ -65,11 +65,18 @@ Everything else is built on the existing API.
 
 - Horizontal belts: connector, items carried as item entities, pressing on belts, depot hand-over,
   eject at the end, the whole belt removed when one part breaks (shafts back at the pulleys).
+- Chutes, straight down (`logistics/chute.rs`): gravity speed, take up to 16 from an inventory above
+  or an item falling in, pass to the inventory or empty chute below or drop out; item drawn falling.
+- Funnels on inventories (`logistics/funnel.rs`): extracting (1 item per 8 ticks, dropped in front,
+  blocked while one lies there) or collecting (items entering the front); redstone pauses them; the
+  wrench switches the mode. Checked in the game (chest, chutes, chest; funnel on a chest's side and
+  top; redstone).
+- Inventories are reached through the item capability (`logistics/inventory.rs`).
 
 ## Not done yet (next)
 
-- Logistics: vertical/sloped belts, belt casings and tunnels, chutes, funnels, mechanical arm,
-  deployer, item vaults, filters.
+- Logistics: vertical/sloped belts, belt casings and tunnels, diagonal and fan-driven chutes, smart
+  chutes, belt funnels, filters, mechanical arm, deployer, item vaults.
 - Fluids: chocolate/honey, tanks, pipes, pumps, spouts, item drains, basin fluids.
 - Processing: saws; mixers running shapeless crafting; basin side outputs.
 - Power: steam engine; valve handles turn like cranks (not by a set angle).
