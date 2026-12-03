@@ -541,12 +541,25 @@ pub fn act(
         let _ = level.set_break_progress(host, crack, clicked, (progress * 10.0) as i32 - 1);
         return;
     }
+    // `DeployerHandler.activate` ray-traces through an empty cell: the use lands on the face of
+    // the block beyond it (a deployer facing the ground places on it).
+    let beyond = add(clicked, f, 1);
+    let target = if !solid
+        && level.block_state(&*host, beyond).is_some_and(|s| {
+            level
+                .block_shape(&*host, s, beyond, mod_api::BlockShapeKind::Outline)
+                .is_some_and(|b| !b.is_empty())
+        }) {
+        beyond
+    } else {
+        clicked
+    };
     let hit = BlockHit::new(point, face, false);
     match player.perform_action_scoped(
         host,
         PlayerAction::UseOn {
             hand: Hand::Main,
-            pos: clicked,
+            pos: target,
             hit,
         },
         setup.clone(),

@@ -578,7 +578,10 @@ fn deployer_act(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, pos: [i
         changed: false,
         sync: Vec::new(),
     };
-    let key = deployer_key(ctx.sid, a.local);
+    // The fake player is keyed by where the deployer is now (a key outside the build height is
+    // refused).
+    let key = center.map(|v| v.floor() as i32);
+    let _ = deployer_key;
     let mut data = std::mem::take(&mut a.data);
     deployer::act(host, ctx.level, center, f, pos, key, &mut data, &mut out);
     // `tryDisposeOfExcess`: what the fake player got goes into the contraption's inventories.

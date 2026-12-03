@@ -59,6 +59,11 @@ fn link(nbt: &Compound) -> Option<MovingStructureId> {
 pub fn tick(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut Compound) -> (bool, bool) {
     let mut changed = false;
     let mut sync = false;
+    if nbt.get(&TIMER.into()).is_none() {
+        nbt.insert(TIMER.into(), Tag::Int(0));
+        nbt.insert(DISTANCE.into(), f32_tag(0.0));
+        changed = true;
+    }
     let powered = level.has_neighbor_signal(host, pos);
     if powered != get_bool(nbt, POWERED) {
         nbt.insert(POWERED.into(), bool_tag(powered));
