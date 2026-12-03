@@ -57,6 +57,11 @@ KEEP_ASSETS = [
 KEEP_DATA = [
     "data/create/recipe", "data/create/loot_table", "data/create/tags", "data/create/advancement",
     "data/create/damage_type", "data/minecraft/tags", "data/c/tags",
+    # Zinc ore generates through its NeoForge biome modifier (`neoforge:add_features`, which the
+    # game reads). The striated stone layers use Create's own `create:layered_ore` feature: left out.
+    "data/create/worldgen/feature/zinc_ore.json",
+    "data/create/worldgen/placed_feature/zinc_ore.json",
+    "data/create/neoforge/biome_modifier/zinc_ore.json",
 ]
 # Recipe folders of Create's own recipe types: kept as data, read by the port's code.
 CREATE_RECIPE_TYPES = [
@@ -695,6 +700,24 @@ def main():
     (tabs / "palettes.json").write_text(json.dumps(
         {"title": "itemGroup.create.palettes", "icon": "create:polished_cut_ochrum",
          "items": [f"create:{n}" for n in palette]}, indent=1) + "\n")
+
+    # 26.3's ore feature names its states as strings and splits stone from deepslate by height
+    # (`height_specific_ore_replaceables`): zinc ore takes vanilla iron ore's targets, with Create's
+    # vein size (12).
+    iron = json.loads((args.resources / "data/minecraft/worldgen/feature/ore_iron.json").read_text())
+    zinc = json.loads(json.dumps(iron).replace("minecraft:deepslate_iron_ore", "create:deepslate_zinc_ore")
+                      .replace("minecraft:iron_ore", "create:zinc_ore"))
+    zinc["size"] = 12
+    (data / "create" / "worldgen" / "feature" / "zinc_ore.json").write_text(json.dumps(zinc, indent=1) + "\n")
+
+    # `create:config_filter` (Create's config switch for its ores) becomes vanilla's biome filter.
+    for placed in (data / "create" / "worldgen" / "placed_feature").glob("*.json"):
+        feature = json.loads(placed.read_text())
+        for modifier in feature.get("placement", []):
+            if modifier.get("type") == "create:config_filter":
+                modifier.clear()
+                modifier["type"] = "minecraft:biome"
+        placed.write_text(json.dumps(feature, indent=1) + "\n")
 
     write_convention_tags(data)
     write_placement_table(data)

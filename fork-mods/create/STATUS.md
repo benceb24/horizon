@@ -93,3 +93,12 @@ Gaps of slice 3: fluids in basins (recipes with fluid ingredients or results don
 spouts, item drains, tanks or pipes), mixers don't run shapeless crafting recipes, crushing wheels
 are not ported, the blaze in the burner isn't drawn, outputs
 aren't pushed out of a basin's side (only taken by hand or hopper).
+
+## World generation (done)
+
+- Zinc ore and deepslate zinc ore generate in the overworld through Create's NeoForge biome
+  modifier (`neoforge:add_features`, read by the game). The feature is rewritten for 26.3 at
+  prepare time (vanilla iron ore's height-split targets with Create's vein size 12, and Create's
+  `create:config_filter` placement replaced by `minecraft:biome`). Checked: 253 zinc ore and 441
+  deepslate zinc ore in a 48x130x48 sample of a new world. The striated stone layers (asurine,
+  crimsite, ochrum, veridium...) use Create's own `create:layered_ore` feature and don't generate.
