@@ -11,6 +11,10 @@
 //! frame holds it before the tone curve; the made frame's light goes through the frame's
 //! own passes, the tone curve, the HUD's layer and `Hdr::present`, as the real frame's
 //! does (`Renderer::draw_generated`).
+//!
+//! Under a shaders/ pack (OptiFine/Iris format) the pack's `final` draws the world onto the
+//! frame generation's world image instead of the frame, and its `depthtex0` is the depth
+//! (`pack_depth`); the frame is the swapchain's 8-bit one there, so HDR output is not in play.
 
 mod fake_display;
 #[cfg(test)]
@@ -18,6 +22,7 @@ mod hdr_tests;
 mod interpolation;
 pub(in crate::gfx) mod motion;
 mod optical_flow;
+mod pack_depth;
 
 use super::external;
 use glam::{DMat4, DVec3, Mat4};
@@ -60,6 +65,13 @@ pub(super) fn native_pack_allowed() -> bool {
         .get_or_init(|| std::env::var("HORIZON_FRAMEGEN_NATIVE_PACK").map_or(true, |v| v != "0"))
 }
 
+/// Frame generation with a shaders/ pack, unless `HORIZON_FRAMEGEN_SHADERS_PACK=0`.
+pub(super) fn shaders_pack_allowed() -> bool {
+    static ALLOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALLOWED
+        .get_or_init(|| std::env::var("HORIZON_FRAMEGEN_SHADERS_PACK").map_or(true, |v| v != "0"))
+}
+
 pub struct FrameGen {
     pub on: bool,
     /// The refusal reason last logged, so a standing one logs once, not per frame.
@@ -89,6 +101,10 @@ pub struct FrameGen {
     offscreen_generated: Option<wgpu::Texture>,
     /// Motion vectors for what moves on its own, made on the first frame.
     motion: Option<motion::ObjectMotion>,
+    /// A shaders/ pack's depth as the interpolation's, made on the first such frame.
+    pack_depth: Option<pack_depth::PackDepth>,
+    /// What drew the last frame's world (`picture`).
+    picture: Option<Picture>,
     /// Real frames and made ones handed to the screen since `shown_since`, and the share
     /// of real frames that had a made frame over the last half second (the F3 screen's),
     /// `None` while off.
@@ -124,12 +140,24 @@ struct Gpu {
     reset: bool,
 }
 
+/// What draws a frame's world (`FrameGen::picture`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Picture {
+    /// Horizon's own passes, or a native pack inside them.
+    Engine,
+    /// A shaders/ pack's passes, in this dimension.
+    ShadersPack(i32),
+}
+
 /// This frame's camera, for the interpolation.
 pub struct Camera {
     /// The world's projection this frame (with TAA's jitter) and without the jitter.
     pub jittered: Mat4,
     pub view_proj: Mat4,
     pub depth: wgpu::TextureView,
+    /// `depth` is a shaders/ pack's `depthtex0`: GL's rows and window depth, the pack's hand
+    /// squeezed around the middle (`pack_depth`).
+    pub pack_depth: bool,
     pub render_size: [u32; 2],
     pub jitter: [f32; 2],
     /// This frame's unjittered clip space to the previous frame's, `None` without one.
@@ -156,6 +184,8 @@ impl FrameGen {
             hand_view: Mat4::IDENTITY,
             offscreen_generated: None,
             motion: None,
+            pack_depth: None,
+            picture: None,
             real: 0,
             made: 0,
             shown_since: Instant::now(),
@@ -180,7 +210,24 @@ impl FrameGen {
         self.gpu = None;
         self.offscreen_generated = None;
         self.motion = None;
+        self.pack_depth = None;
         self.no_room = true;
+    }
+
+    /// What draws this frame's world. A picture drawn otherwise than the last frame's (a
+    /// shaders/ pack on, off or in another dimension) is no frame to interpolate from: the
+    /// next made frame starts over, as after a reset.
+    pub fn picture(&mut self, picture: Picture) {
+        if self.picture.replace(picture) == Some(picture) {
+            return;
+        }
+        self.previous = None;
+        if let Some(motion) = &mut self.motion {
+            motion.reset();
+        }
+        if let Some(gpu) = &mut self.gpu {
+            gpu.reset = true;
+        }
     }
 
     /// Ends frame generation's frames and present thread: before the surface is
@@ -428,7 +475,20 @@ impl FrameGen {
             camera.view_proj,
             reproject * camera.view_proj,
         );
-        let object_motion = motion.draw(device, encoder, &camera.depth);
+        // A shaders/ pack's depth, turned into the depth the passes read; the pack's hand,
+        // drawn into its world, holds still on screen.
+        let depth = if camera.pack_depth {
+            let pack = (self.pack_depth).get_or_insert_with(|| pack_depth::PackDepth::new(device));
+            pack.convert(device, encoder, &camera.depth)
+        } else {
+            camera.depth.clone()
+        };
+        let object_motion = motion.draw(device, encoder, &depth);
+        if camera.pack_depth
+            && let Some(pack) = &mut self.pack_depth
+        {
+            pack.still(device, encoder, &camera.depth, &object_motion);
+        }
         gpu.flow
             .dispatch(device, queue, encoder, &gpu.world, peak, reset);
         gpu.interpolation.dispatch(
@@ -437,7 +497,7 @@ impl FrameGen {
             encoder,
             &interpolation::Inputs {
                 color: &gpu.world,
-                depth: &camera.depth,
+                depth: &depth,
                 render_size: camera.render_size,
                 jitter: camera.jitter,
                 reproject,
@@ -584,6 +644,8 @@ impl super::Renderer {
     /// pass into `generated`, so the two match in brightness, tone curve and HUD; then this
     /// frame's world takes the frame. Under `HORIZON_FRAMEGEN_DEBUG` it is the made frame's
     /// world again, so screenshots, drawn from HDR's targets, show the made frame too.
+    ///
+    /// `world_drawn`: a shaders/ pack's `final` already drew the world onto `FrameGen::world`.
     pub(super) fn draw_generated(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -591,6 +653,7 @@ impl super::Renderer {
         camera: &Camera,
         overlay: &super::Overlay,
         (view_target, target, generated): (&wgpu::TextureView, &wgpu::Texture, &wgpu::Texture),
+        world_drawn: bool,
     ) -> bool {
         let format = self.output.frame.format;
         let world = self.frame_gen.world(&self.device, &self.config, format);
@@ -620,7 +683,9 @@ impl super::Renderer {
                     .finish(&mut self.uploads, encoder, &fxaa, self.own_timing.as_mut());
                 Some(fxaa)
             });
-        if !native_tonemap {
+        // A shaders/ pack's picture is the world already: nothing to resolve onto it.
+        if world_drawn {
+        } else if !native_tonemap {
             let timing = self.own_timing.as_mut();
             self.world_post
                 .finish(&mut self.uploads, encoder, &world, timing);
