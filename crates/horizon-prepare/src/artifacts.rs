@@ -372,6 +372,61 @@ pub fn missing_library(
     })
 }
 
+/// Where Mojang serves the game's libraries: the only host [`fetch_missing_libraries`] downloads
+/// from.
+const LIBRARIES_HOST: &str = "https://libraries.minecraft.net/";
+
+/// Downloads every client library the version JSON at `manifest` lists for this OS that the
+/// folder `libraries` lacks (looked for as [`missing_library`] does) from its Mojang URL into
+/// `imported` (a version's [`Lock::directory`]), where the import keeps its copies and takes a
+/// checksum-valid one without reading the folder. Prism Launcher keeps some of its own builds
+/// instead (`lwjgl-freetype` 3.4.3-mojang-2.15.0.3 for the pinned 3.4.3), which the pinned
+/// version JSON doesn't name. Each body is checked against the JSON's sha1 before it is kept.
+/// Returns how many were downloaded; a library with no URL on Mojang's host, or one whose
+/// download fails or doesn't match, is an error naming it.
+pub fn fetch_missing_libraries(
+    libraries: &Path,
+    manifest: &Path,
+    imported: &Path,
+    fetch: &(dyn Fn(&str) -> Result<Vec<u8>, String> + Sync),
+    log: &dyn Fn(String),
+) -> Result<usize, String> {
+    let manifest = read_json(manifest)?;
+    let mut fetched = 0;
+    for (name, artifact) in client_library_artifacts(&manifest)? {
+        let (path, sha1) = artifact_fields(artifact)?;
+        let relative = safe_relative(path).ok_or("Unsafe library path")?;
+        let destination = imported.join("libraries/client").join(&relative);
+        if runs_without(name)
+            || library_in(libraries, name, &relative).is_file()
+            || (destination.is_file() && digest(&destination, "sha1").ok().as_deref() == Some(sha1))
+        {
+            continue;
+        }
+        let url = artifact
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|url| url.starts_with(LIBRARIES_HOST))
+            .ok_or_else(|| format!("{name} is missing and has no download from Mojang"))?;
+        let body = fetch(url).map_err(|e| format!("Downloading {name}: {e}"))?;
+        let actual = crate::hex(&<sha1::Sha1 as sha1::Digest>::digest(&body));
+        if actual != sha1 {
+            return Err(format!(
+                "Downloading {name}: its sha1 is {actual}, the version JSON says {sha1}"
+            ));
+        }
+        let parent = destination.parent().ok_or("Unsafe library path")?;
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        let partial = destination.with_extension("jar.partial");
+        fs::write(&partial, &body).map_err(|e| format!("{}: {e}", partial.display()))?;
+        fs::rename(&partial, &destination)
+            .map_err(|e| format!("{}: {e}", destination.display()))?;
+        log(format!("Downloaded {name} from Mojang ({url})"));
+        fetched += 1;
+    }
+    Ok(fetched)
+}
+
 /// A Maven name's path in a repository: `com.mojang:minecraft:26.3:client` is
 /// `com/mojang/minecraft/26.3/minecraft-26.3-client.jar`. Prism Launcher keeps a native's
 /// classifier in the artifact name (`org.lwjgl:lwjgl-freetype-natives-linux:3.4.3`), which this
@@ -2329,6 +2384,68 @@ mod tests {
         for name in ["the official launcher", "ATLauncher", "the CurseForge app"] {
             assert!(launchers.contains(&name), "{name}");
         }
+    }
+
+    /// A library the launcher folder lacks (Prism keeps its own `lwjgl-freetype` build) is
+    /// downloaded from Mojang into the import, checked against the version JSON's sha1, and the
+    /// folder then counts as complete; a library it has is never downloaded.
+    #[test]
+    fn missing_libraries_are_downloaded_into_the_import() {
+        let directory =
+            std::env::temp_dir().join(format!("horizon-fetch-libraries-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        let libraries = directory.join("prism/libraries");
+        let imported = directory.join("import");
+        let body = b"freetype bindings".to_vec();
+        let sha1 = crate::hex(&<sha1::Sha1 as sha1::Digest>::digest(&body));
+        let present = "org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3.jar";
+        fs::create_dir_all(libraries.join("org/lwjgl/lwjgl/3.4.3")).unwrap();
+        fs::write(libraries.join(present), b"lwjgl").unwrap();
+        let missing = "org/lwjgl/lwjgl-freetype/3.4.3/lwjgl-freetype-3.4.3.jar";
+        let library = |name: &str, path: &str, sha1: &str| {
+            format!(
+                r#"{{"name":"{name}","downloads":{{"artifact":{{"path":"{path}","sha1":"{sha1}","url":"https://libraries.minecraft.net/{path}"}}}}}}"#
+            )
+        };
+        let manifest = directory.join("9.9.json");
+        fs::write(
+            &manifest,
+            format!(
+                r#"{{"libraries":[{},{}]}}"#,
+                library("org.lwjgl:lwjgl:3.4.3", present, "0000"),
+                library("org.lwjgl:lwjgl-freetype:3.4.3", missing, &sha1)
+            ),
+        )
+        .unwrap();
+        assert!(missing_library(&libraries, &manifest, Some(&imported)).is_some());
+        let asked = std::sync::Mutex::new(Vec::new());
+        let fetch = |url: &str| {
+            asked.lock().unwrap().push(url.to_string());
+            Ok(body.clone())
+        };
+        let fetched =
+            fetch_missing_libraries(&libraries, &manifest, &imported, &fetch, &|_| {}).unwrap();
+        assert_eq!(fetched, 1);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [format!("https://libraries.minecraft.net/{missing}")]
+        );
+        assert_eq!(
+            fs::read(imported.join("libraries/client").join(missing)).unwrap(),
+            body
+        );
+        assert_eq!(
+            missing_library(&libraries, &manifest, Some(&imported)),
+            None
+        );
+        // A body that doesn't match the version JSON is refused and not kept.
+        fs::remove_dir_all(&imported).unwrap();
+        let wrong = |_: &str| Ok(b"something else".to_vec());
+        let error =
+            fetch_missing_libraries(&libraries, &manifest, &imported, &wrong, &|_| {}).unwrap_err();
+        assert!(error.contains("sha1"), "{error}");
+        assert!(!imported.join("libraries/client").join(missing).exists());
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]

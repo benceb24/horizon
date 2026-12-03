@@ -400,6 +400,27 @@ impl Targets {
     }
 }
 
+/// One dispatch: its stage's name, pipeline, bindings and workgroups.
+type Step<'a> = (
+    &'a str,
+    &'a wgpu::ComputePipeline,
+    &'a wgpu::BindGroup,
+    (u32, u32),
+);
+
+/// Whether F3 times each of FSR's stages as a pass of its own, rather than FSR as one pass: on
+/// macOS, where FSR runs far slower than elsewhere and the stage to blame is the question, or
+/// with `HORIZON_FSR_TIMING=stages`. A frame timed this way splits FSR's compute pass in one per
+/// stage; untimed frames keep the one pass.
+fn stage_timing() -> bool {
+    static STAGES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STAGES.get_or_init(|| match std::env::var("HORIZON_FSR_TIMING").as_deref() {
+        Ok("stages") => true,
+        Ok(_) => false,
+        Err(_) => cfg!(target_os = "macos"),
+    })
+}
+
 impl super::UpscalerBackend for Fsr {
     type Target = Targets;
 
@@ -598,43 +619,77 @@ impl super::UpscalerBackend for Fsr {
         let (rx, ry) = groups(t.render);
         let (ox, oy) = groups(t.output);
         let half = groups(t.render.map(|v| v / 2));
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("FSR 3.1 upscaler"),
-            timestamp_writes: timing.and_then(|t| t.compute_writes(self.name())),
-        });
-        let mut run = |pipeline: &wgpu::ComputePipeline, group: &wgpu::BindGroup, (x, y)| {
-            if x == 0 || y == 0 {
-                return;
-            }
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(x, y, 1);
-        };
+        // The dispatches in AMD's order, each with the name F3 times it under where stages are
+        // timed (`stage_timing`).
+        let mut steps: Vec<Step<'_>> = Vec::with_capacity(12);
         if let Some(autogen) = &autogen {
-            run(&p.autogen_reactive, autogen, (rx, ry));
+            steps.push(("reactive", &p.autogen_reactive, autogen, (rx, ry)));
         }
-        run(&p.prepare_inputs, &prepare, (rx, ry));
-        run(&p.luma_pyramid, &luma_pyramid, half);
+        steps.push(("inputs", &p.prepare_inputs, &prepare, (rx, ry)));
+        steps.push(("luma pyramid", &p.luma_pyramid, &luma_pyramid, half));
         for (level, (group, (_, size))) in pyramid.iter().zip(&t.spd_levels).enumerate() {
             let pipeline = if level == 0 {
                 &p.shading_change_pyramid_first
             } else {
                 &p.shading_change_pyramid
             };
-            run(pipeline, group, groups(*size));
+            steps.push(("shading pyramid", pipeline, group, groups(*size)));
         }
-        run(
+        steps.push((
+            "shading change",
             &p.shading_change,
             &shading_change,
             groups(t.shading_change_size),
-        );
-        run(&p.prepare_reactivity, &reactivity, (rx, ry));
-        run(&p.luma_instability, &instability, (rx, ry));
-        run(&p.accumulate, &accumulate, (ox, oy));
+        ));
+        steps.push(("reactivity", &p.prepare_reactivity, &reactivity, (rx, ry)));
+        steps.push((
+            "luma instability",
+            &p.luma_instability,
+            &instability,
+            (rx, ry),
+        ));
+        steps.push(("accumulate", &p.accumulate, &accumulate, (ox, oy)));
         if let Some(sharpen) = &sharpen {
-            run(&p.rcas, sharpen, (ox, oy));
+            steps.push(("RCAS", &p.rcas, sharpen, (ox, oy)));
         }
-        drop(pass);
+        let run = |pass: &mut wgpu::ComputePass<'_>, (_, pipeline, group, (x, y)): &Step<'_>| {
+            if *x == 0 || *y == 0 {
+                return;
+            }
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, *group, &[]);
+            pass.dispatch_workgroups(*x, *y, 1);
+        };
+        let staged = timing
+            .as_ref()
+            .is_some_and(|t| stage_timing() && t.recording());
+        match timing {
+            Some(timing) if staged => {
+                // A pass per stage, each timed: F3 lists `FSR 3.1 accumulate` and the others.
+                let mut i = 0;
+                while i < steps.len() {
+                    let name = steps[i].0;
+                    let label = format!("{} {name}", self.name());
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some(&label),
+                        timestamp_writes: timing.compute_writes(&label),
+                    });
+                    while i < steps.len() && steps[i].0 == name {
+                        run(&mut pass, &steps[i]);
+                        i += 1;
+                    }
+                }
+            }
+            timing => {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("FSR 3.1 upscaler"),
+                    timestamp_writes: timing.and_then(|t| t.compute_writes(self.name())),
+                });
+                for step in &steps {
+                    run(&mut pass, step);
+                }
+            }
+        }
         &t.show
     }
 }
@@ -754,7 +809,7 @@ mod tests {
             eprintln!("FSR 3.1 GPU skipped: TAA unsupported");
             return;
         }
-        if !post.set_fsr(&device, true) {
+        if !post.set_fsr(&device, &queue, true) {
             eprintln!("FSR 3.1 GPU skipped: FSR unsupported");
             return;
         }

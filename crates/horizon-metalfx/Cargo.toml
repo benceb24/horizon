@@ -1,0 +1,19 @@
+[package]
+name = "horizon-metalfx"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Apple's MetalFX upscalers under wgpu's Metal backend: the Objective-C calls the renderer, which forbids unsafe code, can't make itself"
+
+[lints]
+workspace = true
+
+# Empty elsewhere: MetalFX is Apple's.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+log = "0.4"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLCommandBuffer", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "metal"] }
