@@ -409,10 +409,16 @@ impl Kinetics {
         };
         let driven = matches!(desc.generator, Generator::Motor { .. })
             && nbt.as_ref().is_some_and(|nbt| get_bool(nbt, DRIVEN));
+        let target = if desc.controller {
+            controller_target(&block_data(host, level, pos).unwrap_or_default())
+        } else {
+            0.0
+        };
         Some(Node {
             desc,
             generated,
             driven,
+            target,
         })
     }
 
@@ -644,6 +650,15 @@ pub fn generated_speed(desc: &Desc, nbt: &Compound) -> f32 {
                 .unwrap_or(16.0);
             to_direction(set, facing)
         }
+    }
+}
+
+/// A rotation speed controller's set speed (`targetSpeed`: `ScrollValue`, 16 by default).
+pub fn controller_target(nbt: &Compound) -> f32 {
+    if nbt.get(&SCROLL_VALUE.into()).is_some() {
+        get_f32(nbt, SCROLL_VALUE)
+    } else {
+        16.0
     }
 }
 

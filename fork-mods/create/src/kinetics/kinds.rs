@@ -122,6 +122,9 @@ pub struct Desc {
     /// A gantry shaft (its facing, powered) or a carriage (its facing): a powered shaft passes
     /// rotation through the carriage's pinion (`propagateRotationTo`).
     pub gantry: Option<Gantry>,
+    /// A rotation speed controller (`SpeedControllerBlock`): it drives a large cogwheel above it
+    /// at its set speed instead of by a ratio (`RotationPropagator.isLargeCogToSpeedController`).
+    pub controller: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +168,7 @@ impl Desc {
             belt: None,
             chain: None,
             gantry: None,
+            controller: false,
         }
     }
 
@@ -252,6 +256,7 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "deployer",
     "fluid_valve",
     "mechanical_crafter",
+    "rotation_speed_controller",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -627,6 +632,16 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
             let f = facing()?;
             let a = gauge_axis(f, flag("axis_along_first"));
             Desc {
+                look: Look::ShaftHalves,
+                ..Desc::new(a, both(a))
+            }
+        }
+        // `SpeedControllerBlock` (`HorizontalAxisKineticBlock`): a shaft along its horizontal
+        // axis, no stress of its own; its renderer turns the shaft through it.
+        "rotation_speed_controller" => {
+            let a = axis()?;
+            Desc {
+                controller: true,
                 look: Look::ShaftHalves,
                 ..Desc::new(a, both(a))
             }
