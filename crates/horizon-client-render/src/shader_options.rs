@@ -24,6 +24,9 @@ pub struct ShaderOptions {
     pub changed: bool,
     /// The values the pack's file holds, as read or as last saved.
     saved: BTreeMap<String, String>,
+    /// Options the renderer overrides while it runs, at the values it runs them at: the pack's
+    /// own anti-aliasing while FSR 3.1 upscales it (`horizon_shaders::upscaler_overrides`).
+    pub forced: BTreeMap<String, String>,
 }
 
 impl ShaderOptions {
@@ -43,6 +46,7 @@ impl ShaderOptions {
             path: Vec::new(),
             changed: false,
             saved: BTreeMap::new(),
+            forced: BTreeMap::new(),
         };
         for (name, value) in chosen {
             out.set(&name, value);
@@ -239,6 +243,12 @@ impl ShaderOptions {
             let suffix = self.lang.get(&format!("suffix.{name}")).unwrap_or("");
             Text::legacy(&format!("{prefix}{text}{suffix}"))
         };
+        // The renderer runs it at another value: said beside the player's.
+        if self.forced.contains_key(name) {
+            let note = lang::get("horizon.shader_options.upscaler_off");
+            return Text::literal(format!("{} ({note})", shown.plain()))
+                .with_color(crate::text::GRAY);
+        }
         if self.chosen.contains_key(name) {
             shown.with_color(crate::text::YELLOW)
         } else {

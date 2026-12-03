@@ -43,11 +43,17 @@ fn no_pack_hdr_gain(layered: bool, pack: bool, world: bool) -> bool {
     layered && !pack && world
 }
 
-/// Whether the player's TAA may run this frame: not at the title, not under a `shaders/` pack
-/// (`shaders_pack`), and under a native one only where the renderer resolves its world
-/// (`Capabilities::engine_resolve`: no post chain, a frame of gamma light).
-fn taa_allowed(title: bool, shaders_pack: bool, executor: Option<external::Capabilities>) -> bool {
-    !title && !shaders_pack && executor.is_none_or(|c| c.engine_resolve)
+/// Whether the player's TAA may run this frame: not at the title, under a `shaders/` pack
+/// (`shaders_pack`) only as FSR 3.1 upscaling the pack's picture (`pack_fsr`:
+/// `world_post::Post::pack_fsr_wanted`), and under a native one only where the renderer
+/// resolves its world (`Capabilities::engine_resolve`: no post chain, a frame of gamma light).
+fn taa_allowed(
+    title: bool,
+    shaders_pack: bool,
+    pack_fsr: bool,
+    executor: Option<external::Capabilities>,
+) -> bool {
+    !title && (!shaders_pack || pack_fsr) && executor.is_none_or(|c| c.engine_resolve)
 }
 
 /// What TAA's history is drawn under this frame: a native pack's world frame (`pack`) is lit
@@ -2261,6 +2267,10 @@ pub struct Renderer {
     /// Whether far terrain was on when the `shaders/` pack was loaded with its far terrain
     /// programs (`DISTANT_HORIZONS`); `None` for a pack without them.
     pack_far_terrain: Option<bool>,
+    /// The `shaders/` pack running was loaded with its own anti-aliasing turned off for FSR
+    /// 3.1 (`Some(true)`) or as the player chose it (`Some(false)`); `None` for a pack with no
+    /// such options (`horizon_shaders::upscaler_overrides`).
+    pack_upscaled: Option<bool>,
     pub hud: HudRenderer,
     /// Vanilla's menu background blur, made on first use.
     menu_blur: Option<crate::menu_blur::MenuBlur>,
@@ -5392,6 +5402,7 @@ impl Renderer {
             shadow_translucent_scratch: Vec::new(),
             pack_lava_layers: Vec::new(),
             pack_far_terrain: None,
+            pack_upscaled: None,
             hud,
             menu_blur: None,
             post_effects: None,
@@ -7822,6 +7833,7 @@ impl Renderer {
         self.replace_executor(None);
         self.separate_ao = false;
         self.pack_far_terrain = None;
+        self.pack_upscaled = None;
     }
     /// The `shaders/` pack being loaded has far terrain programs (`dh_terrain`, `dh_water`):
     /// whether far terrain is on for it (`DISTANT_HORIZONS`). `None` for a pack without them.
@@ -7832,6 +7844,21 @@ impl Renderer {
     /// far terrain is turned on or off.
     pub fn pack_far_terrain(&self) -> Option<bool> {
         self.pack_far_terrain
+    }
+    /// Whether FSR 3.1 would upscale a `shaders/` pack with the settings as they are
+    /// (`world_post::Post::pack_fsr_wanted`): the pack is loaded with its own anti-aliasing off.
+    pub fn pack_fsr_wanted(&self) -> bool {
+        self.world_post.pack_fsr_wanted()
+    }
+    /// The `shaders/` pack being loaded has anti-aliasing options of its own: whether they were
+    /// turned off for FSR 3.1. `None` for a pack without them.
+    pub fn set_pack_upscaled(&mut self, on: Option<bool>) {
+        self.pack_upscaled = on;
+    }
+    /// What `set_pack_upscaled` last said: such a pack loads again when FSR 3.1 starts or
+    /// stops upscaling it.
+    pub fn pack_upscaled(&self) -> Option<bool> {
+        self.pack_upscaled
     }
     /// Sets whether shader pack terrain inputs pass vertex alpha to `hz_Color.a` (`separateAo=true`).
     pub fn set_separate_ao(&mut self, separate_ao: bool) {
@@ -9161,10 +9188,15 @@ impl Renderer {
         let pose = frame.bob * frame.spin;
         let view_proj = views.primary().view_proj(pose);
         laps.lap("r_acquire");
-        // TAA runs where the world post pass does, and where it resolves a native pack's world.
+        // TAA runs where the world post pass does, and where it resolves a native pack's world;
+        // under a `shaders/` pack only as FSR 3.1 upscaling its picture.
+        let shaders_pack = self.pack_post.as_ref().is_some_and(|p| p.1.is_some());
+        self.world_post
+            .set_shaders_pack(shaders_pack && !frame.title);
         let taa = taa_allowed(
             frame.title,
-            self.pack_post.as_ref().is_some_and(|p| p.1.is_some()),
+            shaders_pack,
+            self.world_post.pack_fsr_wanted(),
             self.executor,
         );
         let hdr_lighting = self.shader_pack_kind().is_none();
@@ -10639,7 +10671,8 @@ impl Renderer {
             );
         }
         // FSR 3.1's motion vectors for mobs and dropped items, as frame generation's.
-        if self.world_post.fsr_active() && !frame.title {
+        // Under a `shaders/` pack the pack draws the entities, not into the world's depth.
+        if self.world_post.fsr_active() && !frame.title && !self.world_post.pack_fsr_on() {
             self.world_post.track_entities(
                 &self.device,
                 &self.entity_atlas,
@@ -13238,18 +13271,32 @@ impl Renderer {
                 let format = self.output.frame.format;
                 self.frame_gen.world(&self.device, &self.config, format)
             });
-            // The Upscaling Sharpness: the pack draws onto a copy, sharpened onto its frame
-            // after it (`Post::pack_sharpen_target`).
             let picture_format = if fg_world.is_some() {
                 self.output.frame.format
             } else {
                 target_texture.format().remove_srgb_suffix()
             };
-            let sharpen_from = self.world_post.pack_sharpen_target(
-                &self.device,
-                [self.config.width, self.config.height],
-                picture_format,
-            );
+            // FSR 3.1: the pack draws its picture at the render size, with FSR's offset, and
+            // FSR rebuilds it onto the frame after it (`Post::resolve_pack`).
+            let fsr_picture = self
+                .world_post
+                .pack_fsr_target(&self.device, picture_format);
+            post.set_jitter(if fsr_picture.is_some() {
+                self.world_post.pack_jitter_clip()
+            } else {
+                [0.0; 2]
+            });
+            // The Upscaling Sharpness without FSR: the pack draws onto a copy, sharpened onto
+            // its frame after it (`Post::pack_sharpen_target`).
+            let sharpen_from = if fsr_picture.is_some() {
+                None
+            } else {
+                self.world_post.pack_sharpen_target(
+                    &self.device,
+                    [self.config.width, self.config.height],
+                    picture_format,
+                )
+            };
             let weather = match &self.hud.atlas_texture {
                 Some(atlas) if pack_draws_weather => self
                     .pack_weather
@@ -13385,13 +13432,19 @@ impl Renderer {
                 &mut encoder,
                 color,
                 depth,
-                (sharpen_from.as_ref())
+                (fsr_picture.as_ref())
+                    .or(sharpen_from.as_ref())
                     .or(fg_world.as_ref())
                     .unwrap_or(&view_target),
                 frame,
                 &frame.pack,
                 size,
-                [self.config.width, self.config.height],
+                // Under FSR the pack's picture stays at the render size.
+                if fsr_picture.is_some() {
+                    size
+                } else {
+                    [self.config.width, self.config.height]
+                },
                 pages,
                 &mut terrain,
             );
@@ -13404,6 +13457,28 @@ impl Renderer {
                     fg_world.as_ref().unwrap_or(&view_target),
                     self.own_timing.as_mut(),
                 );
+            }
+            let mut pack_jitter = [0.0; 2];
+            if drawn
+                && fsr_picture.is_some()
+                && let Some(depth) = post.depth()
+            {
+                let distant = post
+                    .distant_depth()
+                    .map(|d| (d, pack_uniforms::distant_planes(frame)));
+                let resolved = self.world_post.resolve_pack(
+                    &self.device,
+                    &mut self.uploads,
+                    &mut encoder,
+                    depth,
+                    distant,
+                    [pack_uniforms::PACK_NEAR, frame.depth_far],
+                    fg_world.as_ref().unwrap_or(&view_target),
+                    self.own_timing.as_mut(),
+                );
+                if resolved {
+                    pack_jitter = self.world_post.jitter_pixels();
+                }
             }
             let pack_depth = post.depth().cloned();
             self.pack_post = Some((dimension, Some(post)));
@@ -13423,13 +13498,18 @@ impl Renderer {
                 // known: its resolved picture is taken as unjittered, its depth's half-pixel
                 // shifts as noise. Its picture's own per-frame changes (noise, grain) reach
                 // the optical flow as any other change does.
+                // Under FSR the pack's depth has FSR's offset; its picture, FSR's output, has none.
                 let camera = frame_gen::Camera {
-                    jittered: view_proj,
+                    jittered: if pack_jitter == [0.0; 2] {
+                        view_proj
+                    } else {
+                        jittered
+                    },
                     view_proj,
                     render_size: [pack_depth.texture().width(), pack_depth.texture().height()],
                     depth: pack_depth,
                     pack_depth: true,
-                    jitter: [0.0; 2],
+                    jitter: pack_jitter,
                     reproject: self.frame_gen.camera_motion(view_proj, frame.camera),
                     near: NEAR_PLANE,
                     far: frame.depth_far,

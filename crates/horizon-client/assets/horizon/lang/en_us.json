@@ -322,6 +322,7 @@
   "horizon.mods.switch.registries": "adds blocks, items or other registry entries",
   "horizon.mods.switch.restart": "Restart the game to apply %s: they add blocks, items or world generation.",
   "horizon.shader_options.profile": "Profile",
+  "horizon.shader_options.upscaler_off": "off while FSR 3.1 upscales",
   "horizon.agent.copy_details": "Copy Connection Details",
   "horizon.multiplayer.join": "Join",
   "horizon.multiplayer.cancel_reconnecting": "Cancel Reconnecting",
