@@ -68,6 +68,8 @@ pub enum Look {
     Millstone,
     /// The mixer: its cog turns, its whisk dips into the basin and spins.
     Mixer,
+    /// The fan: its propeller turns.
+    Fan,
     /// Nothing turns where it can be seen.
     None,
 }
@@ -285,7 +287,7 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
             let f = facing()?;
             Desc {
                 impact: 2.0,
-                look: Look::None,
+                look: Look::Fan,
                 ..Desc::new(f.axis(), f.opposite().bit())
             }
         }

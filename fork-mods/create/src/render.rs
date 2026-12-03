@@ -26,7 +26,7 @@ pub struct Models {
 }
 
 /// The parts, each with the direction it points to in its own file.
-const PARTS: [(&str, &str, Dir); 7] = [
+const PARTS: [(&str, &str, Dir); 8] = [
     ("shaft_half", "create:block/shaft_half", Dir::South),
     ("crank_handle", "create:block/hand_crank/handle", Dir::North),
     (
@@ -54,6 +54,11 @@ const PARTS: [(&str, &str, Dir); 7] = [
         "create:block/cogwheel_shaftless",
         Dir::South,
     ),
+    (
+        "fan_propeller",
+        "create:block/encased_fan/propeller",
+        Dir::Up,
+    ),
 ];
 
 /// The blockstate quarter turns (x, y) that point a model drawn towards `from` towards `to`.
@@ -71,6 +76,15 @@ fn turns(from: Dir, to: Dir) -> [u8; 3] {
     };
     let (x, y) = match from {
         Dir::South => south(to),
+        // As the blockstates turn a model drawn facing up.
+        Dir::Up => match to {
+            Dir::Up => (0, 0),
+            Dir::Down => (2, 0),
+            Dir::North => (1, 0),
+            Dir::South => (1, 2),
+            Dir::West => (1, 3),
+            Dir::East => (1, 1),
+        },
         Dir::North => match to {
             Dir::Up => (3, 0),
             Dir::Down => (1, 0),
@@ -317,6 +331,21 @@ pub fn draw(
             draw.pop();
             if running {
                 return;
+            }
+        }
+        Look::Fan => {
+            let facing = prop("facing")
+                .and_then(|f| Dir::parse(&f))
+                .unwrap_or(Dir::Up);
+            if let Some(model) = models.get("fan_propeller", facing) {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
+            }
+            if let Some(model) = models.get("shaft_half", facing.opposite()) {
+                draw.spin(axis.unit(), pivot, degrees_per_tick(speed), phase);
+                let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                draw.still();
             }
         }
         Look::None => {}

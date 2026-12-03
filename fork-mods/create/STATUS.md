@@ -82,7 +82,14 @@ sneak flag); networks over 4096 blocks are solved in part; goggles' overlay is n
 - Checked in the game: andesite + iron nuggets -> andesite alloy; copper + zinc -> 2 brass with a
   fed burner, and nothing without one.
 
+- Encased fan bulk processing (`src/processing/fan.rs`): Create's air current (reach
+  `lerp(|rpm|/256, 3, 20)`, against the facing for negative speed, stopped by full blocks),
+  catalysts (water: washing; fire/lit campfire: smoking; lava/burning burner: blasting, else
+  smelting; soul fire/soul campfire: haunting), whole stacks converted after
+  `150*((count-1)/16+1)+1` ticks. Checked in the game: 3 raw beef -> cooked beef past a campfire,
+  2 crushed raw copper -> 18 copper nuggets in water. The fan doesn't push or pull entities yet.
+
 Gaps of slice 3: fluids in basins (recipes with fluid ingredients or results don't run; no
 spouts, item drains, tanks or pipes), mixers don't run shapeless crafting recipes, crushing wheels
-and the encased fan's bulk processing are not ported, the blaze in the burner isn't drawn, outputs
+are not ported, the blaze in the burner isn't drawn, outputs
 aren't pushed out of a basin's side (only taken by hand or hopper).

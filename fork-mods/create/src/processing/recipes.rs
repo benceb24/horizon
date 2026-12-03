@@ -97,6 +97,26 @@ use mod_api::serde_json;
 pub fn parse(id: &str, json: &Value) -> Option<Recipe> {
     let mut ingredients = Vec::new();
     let mut fluids = Vec::new();
+    if json.get("ingredients").is_none() {
+        // A vanilla cooking or stonecutting file: one `ingredient`, one `result`.
+        let ingredient = ingredient(json.get("ingredient")?)?;
+        let result = json.get("result")?;
+        let item = result.get("id").and_then(Value::as_str)?.to_owned();
+        let count = result.get("count").and_then(Value::as_u64).unwrap_or(1) as u32;
+        return Some(Recipe {
+            id: id.to_owned(),
+            ingredients: vec![ingredient],
+            fluids: Vec::new(),
+            results: vec![Output {
+                item,
+                count,
+                chance: 1.0,
+            }],
+            fluid_results: Vec::new(),
+            processing_time: 0,
+            heat: Heat::None,
+        });
+    }
     for v in json.get("ingredients")?.as_array()? {
         let is_fluid = v.get("amount").is_some()
             && (v.get("fluid").is_some()

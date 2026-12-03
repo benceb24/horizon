@@ -45,6 +45,7 @@ struct KineticEntity {
     kinetics: Arc<Kinetics>,
     models: Arc<render::Models>,
     book: Arc<processing::recipes::Book>,
+    fans: Arc<processing::fan::Timers>,
 }
 
 /// The depot's block entity: what clients receive and the items drawn on it.
@@ -143,6 +144,7 @@ impl BlockEntityPart for KineticEntity {
                 | "mechanical_press"
                 | "millstone"
                 | "mechanical_mixer"
+                | "encased_fan"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -170,6 +172,20 @@ impl BlockEntityPart for KineticEntity {
                 if !out.changed {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                 }
+                return;
+            }
+            kinetics::kinds::Look::Fan => {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+                let time = level.game_time(&*host).unwrap_or(0);
+                if time % processing::fan::STEP as i64 != 0 {
+                    return;
+                }
+                let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
+                let facing = level
+                    .block_property(&*host, pos, "facing")
+                    .and_then(|f| kinetics::geometry::Dir::parse(&f))
+                    .unwrap_or(kinetics::geometry::Dir::Up);
+                processing::fan::tick(host, &self.book, &self.fans, level, pos, facing, speed);
                 return;
             }
             kinetics::kinds::Look::Mixer => {
@@ -390,6 +406,7 @@ impl Hooks for Mod {
                 kinetics: Arc::clone(&self.kinetics),
                 models: Arc::clone(&self.models),
                 book: Arc::clone(&self.book),
+                fans: Arc::default(),
             },
         );
         debug_assert!(
