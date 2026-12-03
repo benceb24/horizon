@@ -135,6 +135,7 @@ impl Run {
                 jittered: Mat4::IDENTITY,
                 view_proj: Mat4::IDENTITY,
                 depth,
+                pack_depth: false,
                 render_size: SIZE,
                 jitter: [0.0; 2],
                 reproject: None,

@@ -4845,6 +4845,12 @@ impl PackPost {
         self.hand.is_some()
     }
 
+    /// `depthtex0` as the last `run` left it (every pass, translucent things and the hand
+    /// included), in GL's rows and window depth, at the render size; `None` before one.
+    pub fn depth(&self) -> Option<&wgpu::TextureView> {
+        self.targets.as_ref().map(|t| &t.depth)
+    }
+
     /// The clouds `set_clouds` gave for this frame, with `gbuffers_clouds`.
     fn draw_clouds(
         &mut self,
