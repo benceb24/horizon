@@ -7,7 +7,7 @@ Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-
 **How it is checked.** `tools/create_parity/` (see its README and REPORT) plays the same scenes on a
 NeoForge server with Create 6.0.10 and on a Horizon server with this port, over RCON, and diffs block
 states, block entity data and items; its visual pass puts a Java client and a Horizon client side by
-side. Latest functional run: 164 of 165 compared scenarios match (`mixing_timing` is within one 4-tick
+side. Latest functional run: 180 of 182 compared scenarios match (the moving deployer differs, see Contraptions) (`mixing_timing` is within one 4-tick
 sample), the sloped belt, belt funnel, tunnel, spout-over-belt, piston, bearing and rope pulley
 scenarios included. Player actions (wrench, crank, placement, sneaking) were checked in an offscreen game through
 `horizon-ctl` (hold `shift` with `key shift down`: `interact --sneak` clicks before the server hears the
@@ -236,7 +236,10 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 - Rope pulleys: lower and raise what hangs under the magnet, bare rope picks up the first block it
   reaches; rope and magnet put back at the end. Not yet: mirrored pulleys side by side.
 - Super glue: two clicks glue a box (24 blocks at most); glue travels with contraptions. Kept in
-  `horizon-mod-data/create/glue.txt`, not drawn yet.
+  `horizon-mod-data/create/glue.txt`; the server sends each level's areas to its players
+  (`create:glue_boxes`) and while super glue is held they are outlined, the one under the
+  crosshair brighter, and after a first click the box being chosen (`contraptions/glue_view.rs`).
+  Not checked in game yet.
 - Actors (`contraptions/actors.rs`): drills, saws, harvesters and ploughs work while a piston,
   pulley, bearing or gantry carries them, ticked as `AbstractContraptionEntity.tickActors` before
   their controller, on the pose it set the tick before: each keeps Create's `MovementContext`
@@ -255,10 +258,41 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   harvester blades on the moving structure from the controller's renderer; a bearing's top
   stops while an actor stalls it. In-game check (offscreen, real client): a piston pushed a
   drill through stone and cobblestone into its chest; a bearing's drill broke the stones around
-  it (crack overlay, drops) and the drill block turned with the slime. Open: a drill head stays
-  drawn where the drill stood before the bearing assembled, and the head drawn on the moving
-  drill wasn't clearly seen; the 1-tick-earlier harvester run was not seen again after the
-  disassembly fix.
+  it (crack overlay, drops) and the drill block turned with the slime. Round
+  `t3/create-contraptions` fixed what was left: the bearing's renderer kept (`keep()`) what it
+  drew, so heads stayed at the assembly pose; drill heads pointed the wrong way everywhere (the
+  head model points south, not up); a part drawn after `still()` took the spin before it (engine
+  fix). Checked in game: standing and moving drill heads point out of the drill's front.
+- Portable storage interfaces (`contraptions/psi.rs`, `PortableStorageInterfaceMovement`): a
+  moving interface reaching a standing one that faces it connects them (`Timer`, `Distance`,
+  `Powered`), the contraption stalls at it until nothing went through for 60 ticks, and the
+  standing interface's item handler is all the contraption's inventories
+  (`contraptions/storage.rs`). Drawn as `PortableStorageInterfaceRenderer` (middle and top out
+  by the distance). Harness: a hopper empties a carried chest as in Create. Not checked in game
+  (the in-game run was cut by the wasm budget, see below).
+- Carried inventories open on a player's use (`contraptions/interact.rs`): the client casts the
+  view against carried chests, barrels, shulker boxes, dispensers, droppers and hoppers and
+  sends `create:contraption_interact`; the server opens a chest menu and writes it back into
+  the structure (each tick while open, on close). Clicks are the mod's (`open_menu` moves
+  nothing): pick up, place, split, shift-move, number keys. Checked in game: an empty-hand use on
+  a chest on a stopped bearing opened it with its items; the click handling came after that check.
+- Deployers on contraptions (`DeployerMovementBehaviour`): take an item their filter lets
+  through from the inventories, use or punch through the shared `logistics::deployer::act`,
+  stall while breaking, keep what they hold when the contraption stops, pole and hand drawn on
+  the structure. Open: on a moving deployer the use places nothing yet (harness
+  `deployer_piston_paves` mismatches: it takes cobblestone but doesn't pave).
+- Clockwork bearings (`contraptions/clockwork.rs`): hour hand (front block and what it holds)
+  and minute hand (from the first block past the hour hand's straight run), turning to the day
+  time at `|rpm| * 0.3` (hours at half) by `ClockHands` (hours first, minutes first, 24-hour
+  dial), both put back unturned when the speed drops to 0; the top turns with the hour hand.
+  Harness and in game (player-placed, 7:30) match Create's angles.
+- Chassis (`contraptions/chassis.rs`): linear (joined chassis of the same kind and axis, the
+  line off each sticky end up to the range, and off a plain end the way a piston pushes) and
+  radial (blocks within the radius across the axis off each sticky side); slime balls or super
+  glue make faces sticky (all, when the clicked one already is), sneaking empty-handed clears;
+  range 1 to 16 (8) on the value box, with a wrench only. As in Create, every carried block now
+  pushes what is in front of it the way a piston moves (`forcedDirection`). Harness matches;
+  in game a player-placed linear chassis made sticky with a slime ball took its column.
 - Mechanical drill standing still (`processing/drill.rs`): `BlockBreakingKineticBlockEntity`
   with the lazy tick, the head drawn turning. Not yet: the cobblestone generator shortcut.
 - Movement modes (`ScrollValue`, the value box on the sides of pistons and bearings and the top
@@ -272,10 +306,13 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
   front and what sticks to them when the shaft starts turning and can carry it (start, middle or
   end part by direction), moves `clamp(-rpm / 512, ±0.49)` a tick along the shaft from the
   mod's level tick (the moving gantry belongs to no block entity), stops where the shaft ends,
-  is powered or stops turning, or when it would hit a block. Not yet: powered shafts passing
-  rotation through the pinion, the carriage's cog drawn turning.
-- Not yet: cart assemblers, clockwork bearings, chassis, seats, deployers and storage
-  interfaces as actors, opening a carried chest.
+  is powered or stops turning, or when it would hit a block. A powered shaft turns the carriage
+  through its pinion (`getGantryPinionModifier`); the carriage draws its shaft and its cogs
+  turning at half its speed (`GantryCarriageRenderer`; checked in game standing). Not yet: the
+  carriage's parts and its actors drawn while the gantry moves.
+- Not yet: cart assemblers and minecart contraptions (the assembler is no rail in the port: its
+  `rail_shape` property, `minecart_pass`, a structure following the cart), seats, fluid
+  interfaces, clockwork hands' actors on the minute hand.
 
 ## Not done yet (next)
 
@@ -284,4 +321,4 @@ neighbour in their plane) or glued to the start blocks; unmovable blocks (bedroc
 - Polish: connected textures for casings and windows (Horizon reads OptiFine CTM; Create's sheets
   would need converting at prepare time),
   belt texture scrolling, machine particles, goggles overlay, copper weathering, striated stone layers.
-- Contraptions: cart assemblers, clockwork bearings, chassis, seats (see Contraptions).
+- Contraptions: cart assemblers, seats (see Contraptions).
