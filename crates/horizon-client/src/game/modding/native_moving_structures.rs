@@ -496,6 +496,26 @@ impl Game<'_> {
         }
     }
 
+    /// Whether `state` has a collision box at `pos` (its shape with an empty context).
+    fn state_collides(&self, state: BlockStateId, pos: [i32; 3]) -> bool {
+        use horizon_client::collisions::SceneCollisions;
+        use horizon_core::position::BlockPos;
+        use horizon_world::collision_context::CollisionContext;
+        let mut scene = SceneCollisions {
+            world: &self.world,
+            binding: self.collision,
+            subject: None,
+        };
+        self.collision
+            .collision_shape_with_context(
+                &mut scene,
+                state,
+                BlockPos::new(pos[0], pos[1], pos[2]),
+                &CollisionContext::empty(false),
+            )
+            .is_ok_and(|shape| !shape.boxes().is_empty())
+    }
+
     /// The local collision boxes of `body`'s blocks, from their collision shapes with an empty
     /// context, each moved to its block.
     pub(super) fn moving_structure_shapes(&self, body: &mut Body) {
@@ -735,15 +755,25 @@ impl Game<'_> {
             let inside = self.world.loaded(pos[0], pos[2]) && self.world.shape.contains_y(pos[1]);
             let there = self.world.block(pos[0], pos[1], pos[2]);
             let facts = self.res.facts();
-            let free = inside && (facts.is_air(there) || facts.get(there).replaceable);
+            let air = facts.is_air(there);
+            let unbreakable = facts.get(there).hardness == -1.0;
             let at = horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-            if !free {
-                // Create's `addBlocksToWorld`: what can't be placed drops where it would go.
+            // Create's `addBlocksToWorld`: the block there is broken (dropping what it drops) and
+            // the carried one placed, unless it can't be broken or the carried block has no
+            // collision box where it has one; then the carried block drops where it would go.
+            let place = inside
+                && (air
+                    || !unbreakable
+                        && (self.state_collides(state, pos) || !self.state_collides(there, pos)));
+            if !place {
                 if inside {
                     self.with_level(|_, level, _| level.drop_resources_now(at, state));
                 }
                 report.dropped += 1;
                 continue;
+            }
+            if !air {
+                self.with_level(|b, level, ticks| b.destroy_block(level, ticks, at, true));
             }
             self.native_set_block(
                 dimension,

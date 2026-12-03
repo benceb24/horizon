@@ -29,8 +29,9 @@ pub trait MovingStructuresServerHost {
     /// its turn snapped to the nearest quarter turns ([`nearest_quarter_turns`]) and its pivot's
     /// position rounded to the nearest whole-block offset, each state turned with it (vanilla's
     /// `BlockState.rotate` about y, the `facing`, `axis` and `half` properties about x and z), its
-    /// block entity data loaded back. A block whose place holds a block that can't be replaced
-    /// (not air, a fluid, or a replaceable plant) is dropped there as its loot instead. The
+    /// block entity data loaded back. A block already in its place is broken (with its drops)
+    /// first; where that block is unbreakable, or has a collision box the carried block lacks,
+    /// the carried block is dropped there as its loot instead. The
     /// structure is gone after; clients forget it. Refused with nothing changed for an unknown
     /// id, off a server, and while its level is not the one being ticked (`LevelNotActive`).
     #[access(WorldOnly)]
