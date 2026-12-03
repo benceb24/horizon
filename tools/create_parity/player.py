@@ -248,7 +248,8 @@ class Horizon(Player):
         if not isinstance(out, dict):
             return str(out)
         b = out.get('block')
-        if isinstance(b, dict):
+        # An entity in front of the block (`kind`) is what the crosshair rests on.
+        if isinstance(b, dict) and out.get('kind') != 'entity':
             pos = b['pos']
             return f"{pos[0]} {pos[1]} {pos[2]} {b.get('face', '?')}"
         if out.get('entity'):
@@ -537,8 +538,10 @@ class Run:
         snap = self.p.snapshot(box, cmds, bool(st.get('inventory')))
         value = {}
         if box:
+            # Create's crushing wheel controller is an `air()` block: Java's read skips it (`isAir`).
             value['blocks'] = {','.join(str(c - o) for c, o in zip(pos, pl.origin)): normal_state(s)
-                               for pos, s in snap['blocks'].items()}
+                               for pos, s in snap['blocks'].items()
+                               if not s.startswith('create:crushing_wheel_controller')}
         for (kind, i), out in zip(keys, snap['outs']):
             if kind == 'be':
                 spec = st['be'][i]

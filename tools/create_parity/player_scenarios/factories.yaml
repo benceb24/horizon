@@ -5,9 +5,13 @@ scenarios:
       Standing on the floor north of the build: two shafts placed against the north faces of stone blocks (axis
       z), a belt connector clicked on one shaft then the other (a belt four long, west to east), a creative motor
       on the east pulley's north face (the belt runs west), a press placed against a stone pillar's north face
-      two above the belt's second segment with its own motor; iron ingots dropped onto the belt's east part ride
-      under the press and fall off the west end.
-    setup: ["setblock @(-1,0,3) minecraft:stone", "setblock @(2,0,3) minecraft:stone", "fill @(0,0,3) @(0,2,3) minecraft:stone"]
+      two above the belt's second segment with its own motor; standing on a block east of the belt's end, two up,
+      the player drops 4 iron ingots onto it: they go on one at a time (a waiting ingot goes in once the last one
+      has moved a block on), ride under the press one by one and fall off the west end as 4 sheets. (Dropped from
+      the floor beside the belt, the waiting ingots were picked back up after 2 s or merged first: a race on both
+      sides, Java itself put 2 or 4 of them on the belt.)
+    setup: ["setblock @(-1,0,3) minecraft:stone", "setblock @(2,0,3) minecraft:stone", "fill @(0,0,3) @(0,2,3) minecraft:stone",
+            "setblock @(3,1,2) minecraft:stone"]
     player: [1.5, 0, 0.5, 0, 40]
     give:
       - {slot: 0, item: "create:shaft", count: 8}
@@ -32,11 +36,17 @@ scenarios:
       - probe: built
         blocks: [[-1, 0, 1], [2, 3, 3]]
         be: [{at: [0, 2, 2], fields: [speed]}, {at: [2, 0, 2], fields: [speed]}]
-      - stand: [1.5, 0, 1.5, 0, 40]
+      - stand: [3.05, 2, 2.5, 90, 60]   # on the stand's west edge, out of reach of the dropped ingots (no pickup race)
       - select: 4
-      - look_at: [1.5, 0.6, 2.5]
-      - key: {key: drop, click: true, times: 4}
-      - wait: 300
+      - look_at: [2.5, 0.85, 2.5]
+      - key: {key: drop, click: true}
+      - wait: 10
+      - key: {key: drop, click: true}
+      - wait: 10
+      - key: {key: drop, click: true}
+      - wait: 10
+      - key: {key: drop, click: true}
+      - wait: 700
       - probe: pressed
         blocks: [[-1, 0, 1], [2, 3, 3]]
         be: [{at: [-1, 0, 2], fields: [contents]}, {at: [2, 0, 2], fields: [contents]}]

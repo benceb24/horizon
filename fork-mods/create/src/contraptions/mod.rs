@@ -49,7 +49,34 @@ pub fn add(p: [i32; 3], d: Dir, n: i32) -> [i32; 3] {
 /// `BlockMovementChecks.isMovementNecessary`: not air (nor a replaceable fluid or plant).
 pub fn movement_necessary(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
     let id = id_at(host, level, pos);
+    // `isMovementNecessaryFallback`: brittle blocks and `#create:movable_empty_collider` move;
+    // other blocks without a collision box (crops, flowers, grass) stay.
+    if id.is_empty() || id.ends_with(":air") {
+        return false;
+    }
+    if brittle(host, level, pos) || in_block_tag(host, &id, "create:movable_empty_collider") {
+        return true;
+    }
+    // An unknown shape (a client without the query) counts as solid, as before.
+    let no_collision = level
+        .block_state(host, pos)
+        .and_then(|s| level.block_shape(host, s, pos, mod_api::BlockShapeKind::Collision))
+        .is_some_and(|b| b.is_empty());
+    if no_collision {
+        return false;
+    }
     !crate::fluids::pipes::replaceable(host, level, pos, &id)
+}
+
+fn in_block_tag(host: &dyn Host, id: &str, tag: &str) -> bool {
+    let (Some(reg), Some(i)) = (
+        crate::processing::items::ident("minecraft:block"),
+        crate::processing::items::ident(id),
+    ) else {
+        return false;
+    };
+    host.registry_entry_in_tag(&mod_api::RegistryEntry::new(reg, i), tag)
+        .unwrap_or(false)
 }
 
 /// `BlockMovementChecks.isMovementAllowed`: what can't be moved (unbreakable blocks and the ones

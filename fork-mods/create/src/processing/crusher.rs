@@ -1,10 +1,12 @@
 //! Crushing wheels (`CrushingWheelBlock.updateControllers`, `CrushingWheelControllerBlockEntity`).
 //!
 //! Two wheels on the same axis with one block between them, turning against each other, crush
-//! what falls into the gap. Create puts an invisible controller block in the gap; here the gap
-//! stays open and the wheel on the gap's negative side keeps the controller's inventory in its
-//! own block entity (`Crush`). Only a downward-crushing pair (`facing` down, the common build)
-//! works: Create's sideways and upward controllers are not ported.
+//! what falls into the gap. As Create (`updateControllers`), the wheels keep an invisible
+//! `crushing_wheel_controller` in the gap: its full outline takes the crosshair and its 13 px
+//! collision holds the next items back while one stack is crushed. The wheel on the gap's
+//! negative side keeps the controller's inventory in its own block entity (`Crush`). Only a
+//! downward-crushing pair (`facing` down, the common build) works: Create's sideways and upward
+//! controllers are not ported.
 //!
 //! A stack falling into the gap is taken whole (`intakeItem`); `remainingTime` starts at the
 //! recipe's `processing_time` (100 without one) and drops by
@@ -114,13 +116,101 @@ fn gap(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) ->
             continue;
         }
         let middle = offset(pos, side, 1);
-        let open =
-            level.block(host, middle).map(|b| b.id(host)).as_deref() == Some("minecraft:air");
-        if open {
+        if matches!(
+            level.block(host, middle).map(|b| b.id(host)).as_deref(),
+            Some("minecraft:air" | CONTROLLER)
+        ) {
             return Some(middle);
         }
     }
     None
+}
+
+const CONTROLLER: &str = "create:crushing_wheel_controller";
+
+fn block_id(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+    level.block(host, pos).map(|b| b.id(host))
+}
+
+/// Whether a pair of wheels still holds the controller at `pos` (on any axis).
+fn has_pair(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    [Dir::East, Dir::South, Dir::Up].into_iter().any(|side| {
+        let a = offset(pos, side, 1);
+        let b = offset(pos, side, -1);
+        let Some(axis) = level
+            .block_property(host, a, "axis")
+            .and_then(|x| Axis::parse(&x))
+            .filter(|_| block_id(host, level, a).as_deref() == Some("create:crushing_wheel"))
+        else {
+            return false;
+        };
+        axis != side.axis() && is_wheel(host, level, b, axis)
+    })
+}
+
+/// `CrushingWheelBlock.updateControllers` for every side of the wheel at `pos`: a controller in
+/// each gap to another wheel on the same axis (`valid` and facing the way they crush while they
+/// turn against each other), none in a gap whose pair is gone.
+fn update_controllers(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) {
+    for side in Dir::ALL {
+        if side.axis() == axis {
+            continue;
+        }
+        let middle = offset(pos, side, 1);
+        let here = block_id(&*host, level, middle);
+        let other = offset(pos, side, 2);
+        if !is_wheel(&*host, level, other, axis) {
+            if here.as_deref() == Some(CONTROLLER) && !has_pair(&*host, level, middle) {
+                set_state(host, level, middle, "minecraft:air");
+            }
+            continue;
+        }
+        let other_rpm = speed_at(&*host, level, other);
+        let valid = rpm != 0.0 && other_rpm != 0.0 && (rpm > 0.0) != (other_rpm > 0.0);
+        let old_facing = level
+            .block_property(&*host, middle, "facing")
+            .filter(|_| here.as_deref() == Some(CONTROLLER));
+        let facing = if valid {
+            controller_facing(axis, side, rpm).unwrap_or(Dir::Down).name().to_owned()
+        } else {
+            old_facing.clone().unwrap_or_else(|| "down".to_owned())
+        };
+        let state = format!("{CONTROLLER}[facing={facing},valid={valid}]");
+        match here.as_deref() {
+            Some("minecraft:air" | "minecraft:cave_air") => set_state(host, level, middle, &state),
+            Some(CONTROLLER) => {
+                let old_valid = level.block_property(&*host, middle, "valid").as_deref() == Some("true");
+                if old_valid != valid || old_facing.as_deref() != Some(facing.as_str()) {
+                    set_state(host, level, middle, &state);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn set_state(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], text: &str) {
+    if let Some(state) = host.block_state_id(text) {
+        let _ = level.set_block(
+            host,
+            pos,
+            state,
+            mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
+        );
+    }
+}
+
+/// A crushing wheel at `pos` was removed: controllers beside it without a pair go too
+/// (`CrushingWheelBlock.onRemove`).
+pub fn removed(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
+    for side in Dir::ALL {
+        let middle = offset(pos, side, 1);
+        if block_id(&*host, level, middle).as_deref() == Some(CONTROLLER)
+            && !has_pair(&*host, level, middle)
+        {
+            set_state(host, level, middle, "minecraft:air");
+        }
+    }
 }
 
 /// Whether `pos` is the gap of a working pair of wheels: where Create puts its
@@ -171,6 +261,7 @@ pub fn tick(
     nbt: &mut Compound,
 ) -> bool {
     let rpm = get_f32(nbt, SPEED);
+    update_controllers(host, level, pos, axis, rpm);
     let Some(gap) = gap(&*host, level, pos, axis, rpm) else {
         return false;
     };
@@ -306,10 +397,12 @@ fn process(
         }
         return true;
     }
-    // `outPos`: .55 below the gap's centre, no motion down (`outSpeed`).
+    // `outPos`: .55 below the gap's centre, no motion down (`outSpeed`). Create's results pass
+    // the controller's collision (`BypassCrushingWheel`); the engine has one collision shape for
+    // every entity, so they start just under it instead of being pushed up out of it.
     let at = [
         gap[0] as f64 + 0.5,
-        gap[1] as f64 + 0.5 - 0.55,
+        (gap[1] as f64 + 0.5 - 0.55).min(gap[1] as f64 - 0.25),
         gap[2] as f64 + 0.5,
     ];
     for slot in slots.iter_mut() {

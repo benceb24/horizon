@@ -541,6 +541,16 @@ impl Game<'_> {
             (Some(_), _) => "block",
             _ => "none",
         };
+        // Any other entity the crosshair rests on (a minecart, a boat, an armor stand): the
+        // game's own pick (`Minecraft.hitResult`), which uses and attacks go to.
+        if kind != "entity"
+            && let Some(mod_api::CrosshairTarget::Entity { entity, point }) = self.crosshair_target()
+        {
+            let kind_id = self.entity_kind(entity).map(|k| self.entity_type_key_id(k));
+            let entity = json!({ "id": entity.id(), "type": kind_id, "distance": dist(eye, point),
+                                 "pos": point });
+            return json!({ "kind": "entity", "block": block, "entity": entity });
+        }
         json!({ "kind": kind, "block": block, "entity": entity })
     }
 

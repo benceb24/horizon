@@ -196,7 +196,7 @@ NO_OCCLUSION = {"gearbox", "clutch", "gearshift", "crushing_wheel", "mechanical_
                 "encased_chain_drive", "adjustable_chain_gearshift", "sequenced_gearshift", "mechanical_crafter",
                 "rope_pulley", "hose_pulley", "sticker", "flywheel"}
 # `WaterWheelStructuralBlock`: RenderShape.INVISIBLE.
-INVISIBLE = {"water_wheel_structure"}
+INVISIBLE = {"water_wheel_structure", "crushing_wheel_controller"}
 
 # Blocks whose models need a cut-out layer (Create adds the layer in code: `addLayer`).
 CUTOUT = {
