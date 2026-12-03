@@ -1727,8 +1727,7 @@ def check_cart_pickup():
     shot = WORK / 'cart_pickup.png'
     ctl('screenshot', str(shot))
     # Put back on a rail further along, facing east.
-    # It went into the first free slot: the hotbar's second (the wrench is in the first).
-    ctl('select', 2)
+    ctl('select', 'create:minecart_contraption')
     time.sleep(0.5)
     ctl('tp', x + 8.5, Y, z + 1.5)
     time.sleep(1)
@@ -1757,6 +1756,196 @@ def check_cart_pickup():
             ('the chest it carries kept its 3 diamonds', kept == 3, f'{kept} diamonds')]
 
 
+def cart_x(x0, z0, dx=18, dz=1):
+    """The X of the nearest minecart in the box from (x0, Y - 2, z0), or None."""
+    out = cmd(f'data get entity @e[type=minecart,x={x0},y={Y - 2},z={z0},dx={dx},dy=6,dz={dz},limit=1] Pos')
+    if '[' not in out:
+        return None
+    try:
+        return float(out.split('[')[1].split(',')[0].rstrip('d'))
+    except ValueError:
+        return None
+
+
+def cart_still(x0, z0, limit=400):
+    """Wait until the minecart in the row stops (a ridden cart keeps 0.997 of its speed a tick)."""
+    last = cart_x(x0, z0)
+    for _ in range(limit // 10):
+        wait_ticks(10)
+        now = cart_x(x0, z0)
+        if now is None or last is not None and abs(now - last) < 0.01:
+            return now
+        last = now
+    return last
+
+
+def walk_into(x, z, yaw, seconds=1.0):
+    """The player stands at (x, z) facing `yaw` and walks forward into what is there."""
+    ctl('tp', x, Y, z)
+    ctl('look', yaw, 10)
+    time.sleep(0.5)
+    ctl('move', 'forward', seconds)
+
+
+def wrench_cart(at, row):
+    """A wrench click on the cart standing at X `at` in row `row`, from the north side."""
+    hold('create:wrench', 1)
+    ctl('tp', at, Y, row - 1.5)
+    time.sleep(1)
+    ctl('look-at', at, Y + 0.45, row + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+
+
+def reload_world():
+    """Save and quit to the title screen, then open the world again."""
+    ctl('pause')
+    time.sleep(0.5)
+    ctl('click-button', 'Save and Quit to Title')
+    ctl('wait-for', 'screen', 'title', '--timeout', 60, check=False)
+    time.sleep(2)
+    ctl('open', 'ingame')
+    ctl('wait-ready', 120)
+    time.sleep(2)
+
+
+def check_cart_rolls():
+    """A cart carrying a contraption rolls as a ridden cart does (the player's report: it could be
+    picked up but never rolled): a player walking into it pushes it, a slope sends it down, a
+    powered rail beside a block starts it; after a wrench pickup and placement too, and after the
+    world is reloaded."""
+    out = []
+    try:
+        cart_rolls(out)
+    except Exception as e:  # noqa: BLE001 - keep what passed before the failure
+        out.append(('the checks went on', False, f'error: {e}'))
+    return out
+
+
+def cart_rolls(out):
+    x, z = 460, 0
+    arena(x, z)
+    r, s, p = z + 2, z + 7, z + 12
+
+    def click_rail(bx, row, y=Y):
+        ctl('look-at', bx + 0.5, y + 0.06, row + 0.5)
+        time.sleep(0.3)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+
+    # Row r: a regular assembler, planks on it, a cart the player puts on it, then powers it.
+    cmd(f'fill {x + 2} {Y} {r} {x + 15} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 16} {Y} {r} minecraft:stone')
+    ctl('tp', x + 4.5, Y, r - 2.4)
+    time.sleep(1)
+    hold('create:cart_assembler', 4)
+    click_rail(x + 4, r)
+    hold('minecraft:oak_planks', 4)
+    ctl('place', x + 4, Y + 1, r)
+    wait_ticks(4)
+    # The cart goes on from the rail's end (its long sides are the movement mode's value boxes).
+    hold('minecraft:minecart', 1)
+    ctl('tp', x + 2.5, Y, r + 0.5)
+    time.sleep(1)
+    ctl('look-at', x + 4.0, Y + 0.3, r + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    ctl('tp', x + 4.5, Y, r - 2.4)
+    time.sleep(1)
+    hold('minecraft:redstone_block', 4)
+    ctl('place', x + 4, Y, r - 1)
+    wait_ticks(30)
+    taken = block(x + 4, Y + 1, r)
+    out.append(('the cart put on the assembler took the planks once powered', 'air' in taken, taken))
+    before = cart_x(x, r)
+    walk_into(x + 2.6, r + 0.5, -90)
+    wait_ticks(10)
+    after = cart_x(x, r)
+    out.append(('walking into the cart contraption pushes it along the rails',
+                before is not None and after is not None and after - before > 0.5, f'{before} -> {after}'))
+    shot = WORK / 'cart_pushed.png'
+    ctl('tp', x + 9.5, Y + 1, r - 3.5)
+    ctl('look-at', x + 9.5, Y + 1, r + 0.5)
+    wait_ticks(4)
+    ctl('screenshot', str(shot))
+    end = cart_still(x, r)
+    out.append(('it rolls on to the end of the line', end is not None and end > x + 14, f'{end}'))
+
+    # Row s: a slope down to the east; the cart contraption, picked up with a wrench and put
+    # back on the slope, rolls down it.
+    cmd(f'fill {x + 2} {Y} {s} {x + 4} {Y} {s} minecraft:stone')
+    cmd(f'fill {x + 2} {Y + 1} {s} {x + 4} {Y + 1} {s} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 5} {Y} {s} minecraft:rail[shape=ascending_west]')
+    cmd(f'fill {x + 6} {Y} {s} {x + 15} {Y} {s} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 16} {Y} {s} minecraft:stone')
+    wrench_cart(end or x + 15, r)
+    picked = count_of('create:minecart_contraption')
+    out.append(('a wrench picks the cart contraption up', picked >= 1, f'{picked} items'))
+    ctl('select', 'create:minecart_contraption')
+    time.sleep(0.5)
+    ctl('tp', x + 5.5, Y + 1, s - 2 + 0.5)
+    time.sleep(1)
+    click_rail(x + 5, s, Y + 0.5)
+    wait_ticks(20)
+    down = cart_x(x, s)
+    out.append(('put back on a slope it rolls down', down is not None and down > x + 7, f'{down}'))
+    at = cart_still(x, s)
+    # A walk into it pushes it back the way it came (west), the stone it stopped at gone.
+    cmd(f'setblock {x + 16} {Y} {s} minecraft:air')
+    walk_into(at + 1.6, s + 0.5, 90)
+    wait_ticks(10)
+    back = cart_x(x, s)
+    out.append(('the placed cart contraption is pushed by walking into it',
+                at is not None and back is not None and at - back > 0.5, f'{at} -> {back}'))
+    at = cart_still(x, s)
+
+    # Row p: put back on a powered rail beside a block, it starts away from the block.
+    cmd(f'setblock {x + 1} {Y} {p} minecraft:stone')
+    cmd(f'setblock {x + 2} {Y - 1} {p} minecraft:redstone_block')
+    cmd(f'setblock {x + 2} {Y} {p} minecraft:powered_rail[shape=east_west]')
+    cmd(f'fill {x + 3} {Y} {p} {x + 15} {Y} {p} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x + 16} {Y} {p} minecraft:stone')
+    wrench_cart(at, s)
+    ctl('select', 'create:minecart_contraption')
+    time.sleep(0.5)
+    ctl('tp', x + 2.5, Y, p - 2 + 0.8)
+    time.sleep(1)
+    click_rail(x + 2, p)
+    # Side on while it runs: the carried planks stay on the cart.
+    ctl('tp', x + 6.5, Y, p - 4.5)
+    ctl('look-at', x + 6.5, Y + 0.8, p + 0.5)
+    rolling = []
+    for i in range(3):
+        shot_i = WORK / f'cart_rolling_{i}.png'
+        clean_shot(shot_i)
+        rolling.append(str(shot_i))
+    wait_ticks(30)
+    launched = cart_x(x, p)
+    out.append(('put back on a powered rail beside a block it starts off', launched is not None and launched > x + 5,
+                f'{launched}'))
+    at = cart_still(x, p)
+
+    # Reload: it is still pushed, and still goes down a slope.
+    reload_world()
+    at = cart_x(x, p)
+    cmd(f'setblock {x + 16} {Y} {p} minecraft:air')
+    if at is not None:
+        walk_into(at + 1.6, p + 0.5, 90)
+        wait_ticks(10)
+    moved = cart_x(x, p)
+    out.append(('after a reload walking into it still pushes it',
+                at is not None and moved is not None and at - moved > 0.5, f'{at} -> {moved}'))
+    shot2 = WORK / 'cart_reloaded.png'
+    ctl('tp', x + 9.5, Y + 1, p - 3.5)
+    ctl('look-at', x + 9.5, Y + 1, p + 0.5)
+    wait_ticks(4)
+    ctl('screenshot', str(shot2))
+    out.append(('screenshots (look at them)', shot.exists() and shot2.exists(), ' '.join([str(shot), str(shot2), *rolling])))
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
@@ -1767,7 +1956,7 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'contraption_parts': check_contraption_parts, 'contraption_chest': check_contraption_chest,
           'gantry_parts': check_gantry_parts, 'radial_chassis': check_radial_chassis,
           'cart_activator': check_cart_activator, 'furnace_cart': check_furnace_cart,
-          'cart_pickup': check_cart_pickup, 'bearing': check_bearing,
+          'cart_pickup': check_cart_pickup, 'cart_rolls': check_cart_rolls, 'bearing': check_bearing,
           'bearing_crank': check_bearing_crank, 'speed_controller': check_speed_controller,
           'placement_helpers': check_placement_helpers, 'value_hover': check_value_hover}
 

@@ -47,6 +47,10 @@ mod hit;
 #[path = "minecarts/near_carts.rs"]
 mod near_carts;
 pub(super) use hit::CartHit;
+/// How far from a cart a moving structure rides a player still pushes it: the structure's
+/// block-wide boxes stop the player 0.01 short of the cart's, plus a tick of the drawn
+/// structure's lag behind the server's cart.
+const SEATED_REACH: f64 = 1.0 / 16.0;
 // The cart state and its pure rules live in horizon-gameplay; the old paths keep working.
 pub(in crate::game) use horizon_gameplay::minecarts::*;
 impl Game<'_> {
@@ -1145,13 +1149,32 @@ impl Game<'_> {
         }
         let cells =
             horizon_client::mobs::seen_grid::SeenGrid::new(self.carts.iter().map(Minecart::bounds));
+        // A moving structure riding a cart (Create's cart contraption) stops the player's own
+        // move, a block wide, just short of the cart's 0.98 box; Create's player moves into the
+        // cart first and is put back out after (`ContraptionCollider`), so it still pushes. A
+        // player touching such a cart counts.
+        let seated: Vec<u32> = self
+            .carts
+            .iter()
+            .map(|c| c.id)
+            .filter(|&id| self.structure_rides(id))
+            .collect();
         let mut near = Vec::new();
         for (feet, bb) in pushers {
-            if !cells.candidates(bb, &mut near) {
+            if !cells.candidates(
+                bb.inflate(Vec3::new(SEATED_REACH, 0.0, SEATED_REACH)),
+                &mut near,
+            ) {
                 near.extend(0..self.carts.len() as u32);
             }
             for &k in &near {
                 let k = k as usize;
+                let reach = if seated.contains(&self.carts[k].id) {
+                    SEATED_REACH
+                } else {
+                    0.0
+                };
+                let bb = bb.inflate(Vec3::new(reach, 0.0, reach));
                 self.carts.update(k, |c| {
                     if !bb.intersects(c.bounds()) {
                         return;
@@ -3027,7 +3050,9 @@ mod container_drop_tests {
                 .insert(1, horizon_core::nbt::Tag::Compound(tag));
             game.cart_fire_tick(1, 0);
             assert_eq!(game.carts[0].damage, 0.0);
-            let fire_ticks = game.persist.raw[&1].get("Fire").and_then(horizon_client::nbt_path::int_value);
+            let fire_ticks = game.persist.raw[&1]
+                .get("Fire")
+                .and_then(horizon_client::nbt_path::int_value);
             assert_eq!(fire_ticks, Some(160));
         });
     }
