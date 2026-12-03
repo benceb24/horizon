@@ -5,6 +5,7 @@ mod array_declarators;
 mod array_initializer_lists;
 mod atomic_member_reads;
 mod callable_macro_boundary;
+mod deep_nesting;
 mod global_constant_division;
 mod legacy_texture_size;
 mod length_array_sizes;

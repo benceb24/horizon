@@ -6941,6 +6941,15 @@ impl Renderer {
             .iter()
             .filter_map(move |(&column, &mask)| (mask == complete).then_some(column))
     }
+    /// Whether the loaded `shaders/` pack draws far terrain itself (`dh_terrain`). Such packs
+    /// blend near terrain out over far terrain towards the render distance's edge, so far terrain
+    /// must lie under the near chunks there, as Distant Horizons' does.
+    pub fn pack_draws_far_terrain(&self) -> bool {
+        self.pack_post
+            .as_ref()
+            .and_then(|p| p.1.as_ref())
+            .is_some_and(|p| p.has_distant_terrain())
+    }
     /// Changes whenever `lod_detail_columns` does.
     pub fn lod_detail_revision(&self) -> u64 {
         self.detail_revision

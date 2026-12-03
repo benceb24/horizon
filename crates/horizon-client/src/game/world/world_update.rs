@@ -454,12 +454,22 @@ impl Game<'_> {
                 let lod_distance = far_distance.min(horizon_client::lod::MAX_CHUNKS);
                 lod.set_near_loading(self.streaming.terrain_loading());
                 lod.set_reduced_detail(far_reduced);
+                // A shader pack drawing far terrain itself (`dh_terrain`) blends near terrain
+                // out over it, by a distance that counts height twice (Complementary's
+                // `DH_BLENDING`), as over Distant Horizons' terrain: far terrain then lies under
+                // the near chunks too. Holes there showed through, seals and all, as a dark band
+                // where near chunks met far tiles, and from above as a pit.
+                let covered_radius = if renderer.pack_draws_far_terrain() {
+                    0
+                } else {
+                    self.streaming.radius
+                };
                 // The covered columns change only with the complete ones and
                 // the render area: rebuilt then, not every frame.
                 let at = (
                     renderer.lod_detail_revision(),
                     self.streaming.center,
-                    self.streaming.radius,
+                    covered_radius,
                 );
                 let covered = (self.lod_covered_at != Some(at)).then(|| {
                     self.lod_covered_at = Some(at);
