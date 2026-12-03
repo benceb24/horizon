@@ -1,0 +1,99 @@
+{
+ "feature": "Gauges and comparators, turntables turning what stands on them, lava meeting Create's fluids",
+ "scenarios": [
+  {
+   "name": "speedometer_comparator",
+   "what": "A comparator reading a speedometer powers once the motor turns it (`GaugeBlock.getAnalogOutputSignal`, 64 rpm reads 9): the gauge's block entity tells its comparators when its dial moves (`BlockEntity.setChanged`).",
+   "setup": [
+    "setblock @(2,0,0) create:speedometer[facing=up,axis_along_first=true]",
+    "setblock @(3,0,0) minecraft:comparator[facing=west]",
+    "setblock @(1,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
+   ],
+   "steps": [
+    {"tick": 20},
+    {"probe": "comparator", "block": [3, 0, 0], "is": ["minecraft:comparator[powered=true]", "minecraft:comparator[powered=false]"]},
+    {"probe": "signal", "nbt": [3, 0, 0], "key": "OutputSignal"}
+   ]
+  },
+  {
+   "name": "stressometer_comparator",
+   "what": "A comparator reading a stressometer: a press on a 64 rpm motor uses 512 of 16384 su (`ceil(0.03 * 14)` = 1).",
+   "setup": [
+    "setblock @(2,0,0) create:stressometer[facing=up,axis_along_first=true]",
+    "setblock @(2,0,1) minecraft:comparator[facing=north]",
+    "setblock @(3,0,0) create:mechanical_press[facing=north]",
+    "setblock @(1,0,0) create:creative_motor[facing=east]{ScrollValue:64}"
+   ],
+   "steps": [
+    {"tick": 20},
+    {"probe": "comparator", "block": [2, 0, 1], "is": ["minecraft:comparator[powered=true]", "minecraft:comparator[powered=false]"]},
+    {"probe": "signal", "nbt": [2, 0, 1], "key": "OutputSignal"}
+   ]
+  },
+  {
+   "name": "turntable_armor_stand",
+   "what": "An armor stand on a turntable at 32 rpm turns `rpm * 0.3` degrees a tick (`TurntableBlock.entityInside`).",
+   "setup": [
+    "setblock @(2,-1,0) create:creative_motor[facing=up]{ScrollValue:32}",
+    "setblock @(2,0,0) create:turntable",
+    "summon minecraft:armor_stand @(2.5,0.5,0.5) {Rotation:[0f,0f]}"
+   ],
+   "steps": [
+    {"tick": 30},
+    {"probe": "turned", "entity": [2, 0, 0], "type": "minecraft:armor_stand", "key": "Rotation.0", "tol": 30}
+   ]
+  },
+  {
+   "name": "turntable_item",
+   "what": "A dropped item on a turning turntable turns too (every entity, not only mobs).",
+   "setup": [
+    "setblock @(2,-1,0) create:creative_motor[facing=up]{ScrollValue:32}",
+    "setblock @(2,0,0) create:turntable",
+    "summon item @(2.5,0.6,0.5) {Item:{id:\"minecraft:stick\",count:1},PickupDelay:32767,Rotation:[0f,0f]}"
+   ],
+   "steps": [
+    {"tick": 30},
+    {"probe": "turned", "entity": [2, 0, 0], "type": "minecraft:item", "key": "Rotation.0", "tol": 30}
+   ]
+  },
+  {
+   "name": "lava_honey_limestone",
+   "what": "Flowing lava beside honey turns into limestone (`AllFluids.registerFluidInteractions`).",
+   "setup": [
+    "fill @(1,0,-1) @(3,1,1) minecraft:glass",
+    "setblock @(2,0,0) create:honey",
+    "setblock @(3,0,0) minecraft:lava[level=2]"
+   ],
+   "steps": [
+    {"tick": 40},
+    {"probe": "lava", "block": [3, 0, 0], "is": ["create:limestone", "minecraft:obsidian", "minecraft:lava", "minecraft:air"]}
+   ]
+  },
+  {
+   "name": "lava_chocolate_scoria",
+   "what": "Flowing lava beside chocolate turns into scoria.",
+   "setup": [
+    "fill @(1,0,-1) @(3,1,1) minecraft:glass",
+    "setblock @(2,0,0) create:chocolate",
+    "setblock @(3,0,0) minecraft:lava[level=2]"
+   ],
+   "steps": [
+    {"tick": 40},
+    {"probe": "lava", "block": [3, 0, 0], "is": ["create:scoria", "minecraft:obsidian", "minecraft:lava", "minecraft:air"]}
+   ]
+  },
+  {
+   "name": "lava_source_under_honey_obsidian",
+   "what": "A lava source with honey above it turns into obsidian.",
+   "setup": [
+    "fill @(1,0,-1) @(3,2,1) minecraft:glass",
+    "setblock @(2,1,0) create:honey",
+    "setblock @(2,0,0) minecraft:lava"
+   ],
+   "steps": [
+    {"tick": 40},
+    {"probe": "lava", "block": [2, 0, 0], "is": ["minecraft:obsidian", "create:limestone", "minecraft:lava", "minecraft:air"]}
+   ]
+  }
+ ]
+}

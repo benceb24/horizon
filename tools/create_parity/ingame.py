@@ -437,29 +437,133 @@ def check_goggles():
     time.sleep(1)
     shot = WORK / 'goggles.png'
     ctl('screenshot', str(shot))
-    cmd(f'setblock {x + 5} {Y} {z + 3} minecraft:comparator[facing=south]')
-    wait_ticks(4)
-    comparator = block(x + 5, Y, z + 3)
     return [('using goggles puts them on the head', worn, head[:160]),
-            ('a comparator reads the speedometer', 'powered=true' in comparator, comparator),
             ('overlay screenshot taken (look at it)', shot.exists(), str(shot))]
 
 
 def check_turntable():
+    """Mobs, armor stands, items and the player standing on a turning table turn with it."""
     x, z = 260, 0
     arena(x, z)
+    cmd(f'setblock {x + 4} {Y - 1} {z + 4} create:creative_motor[facing=up]{{ScrollValue:32}}')
     cmd(f'setblock {x + 4} {Y} {z + 4} create:turntable')
-    cmd(f'setblock {x + 4} {Y - 1} {z + 4} create:creative_motor[facing=up]')
-    cmd(f'summon minecraft:pig {x + 4.5} {Y + 0.5} {z + 4.5} {{NoAI:1b,Rotation:[0f,0f]}}')
+    cmd(f'setblock {x + 6} {Y - 1} {z + 4} create:creative_motor[facing=up]{{ScrollValue:32}}')
+    cmd(f'setblock {x + 6} {Y} {z + 4} create:turntable')
+    cmd(f'summon minecraft:armor_stand {x + 4.5} {Y + 0.5} {z + 4.5} {{Rotation:[0f,0f]}}')
+    cmd(f'summon minecraft:item {x + 6.5} {Y + 0.6} {z + 4.5} {{Item:{{id:"minecraft:stick",count:1}},PickupDelay:32767}}')
     wait_ticks(40)
-    rot = cmd(f'data get entity @e[type=pig,limit=1,sort=nearest,x={x + 4},y={Y},z={z + 4}] Rotation')
-    return [('a pig on a turning turntable turns', '0.0f, 0.0f' not in rot and 'Rotation' not in rot[:0], rot)]
+    stand = cmd(f'data get entity @e[type=armor_stand,limit=1,sort=nearest,x={x + 4},y={Y},z={z + 4}] Rotation')
+    item = cmd(f'data get entity @e[type=item,limit=1,sort=nearest,x={x + 6},y={Y},z={z + 4}] Rotation')
+    # The player walks onto a third table and stands still on it.
+    cmd(f'setblock {x + 4} {Y - 1} {z + 8} create:creative_motor[facing=up]{{ScrollValue:32}}')
+    cmd(f'setblock {x + 4} {Y} {z + 8} create:turntable')
+    ctl('tp', x + 4.5, Y + 0.5, z + 8.5)
+    ctl('look', 0, 30)
+    time.sleep(1)
+    before = ctl('state').get('player', {}).get('yaw')
+    time.sleep(2)
+    after = ctl('state').get('player', {}).get('yaw')
+    turned = before is not None and after is not None and abs(after - before) > 10
+    return [('an armor stand on a turning turntable turns', '0.0f, 0.0f' not in stand and 'Rotation' in stand, stand),
+            ('an item on a turning turntable turns', '0.0f, 0.0f' not in item and 'Rotation' in item, item),
+            ('the player standing on it turns with it', turned, f'yaw {before} -> {after}')]
+
+
+def check_gauge():
+    """A comparator the player places reading a running speedometer powers (Create's dial signal)."""
+    x, z = 280, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:64}}')
+    cmd(f'setblock {x + 5} {Y} {z + 4} create:speedometer[facing=up,axis_along_first=true]')
+    wait_ticks(10)
+    # Standing on the gauge looking east: the comparator's input faces the player, the gauge.
+    ctl('tp', x + 5.5, Y + 1, z + 4.5)
+    time.sleep(1)
+    hold('minecraft:comparator', 1)
+    ctl('place', x + 6, Y, z + 4)
+    wait_ticks(6)
+    comparator = block(x + 6, Y, z + 4)
+    signal = nbt(x + 6, Y, z + 4, 'OutputSignal')
+    return [('a placed comparator reads the speedometer', 'powered=true' in comparator, f'{comparator} {signal}')]
+
+
+def check_burner_flint():
+    """Flint and steel lights an empty blaze burner (a lit burner), as Create's `useItemOn`."""
+    x, z = 300, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=none]')
+    cmd('gamemode survival')
+    hold('minecraft:flint_and_steel', 1)
+    ctl('interact', x + 4, Y, z + 4, 'up')
+    wait_ticks(4)
+    state = block(x + 4, Y, z + 4)
+    worn = cmd('data get entity @s SelectedItem')
+    cmd('gamemode creative')
+    return [('flint and steel lights the empty burner', 'lit_blaze_burner' in state, state),
+            ('the flint and steel wears by one', '"minecraft:damage": 1' in worn, worn)]
+
+
+def check_sandpaper_copper():
+    """Sand paper used on copper scrapes a stage of oxidation off, then the wax."""
+    x, z = 320, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} minecraft:oxidized_cut_copper')
+    cmd(f'setblock {x + 6} {Y} {z + 4} minecraft:waxed_exposed_copper')
+    cmd('gamemode survival')
+    hold('create:sand_paper', 1)
+    ctl('interact', x + 4, Y, z + 4, 'up')
+    wait_ticks(4)
+    ctl('interact', x + 6, Y, z + 4, 'up')
+    wait_ticks(4)
+    first, second = block(x + 4, Y, z + 4), block(x + 6, Y, z + 4)
+    worn = cmd('data get entity @s SelectedItem')
+    cmd('gamemode creative')
+    return [('sand paper scrapes oxidized cut copper to weathered', 'weathered_cut_copper' in first, first),
+            ('sand paper takes the wax off', second.startswith('minecraft:exposed_copper'), second),
+            ('the paper wears by one a use', '"minecraft:damage": 2' in worn, worn)]
+
+
+def check_lava_honey():
+    """Lava a player pours beside honey hardens: flowing lava into limestone (chocolate: scoria)."""
+    x, z = 340, 0
+    arena(x, z)
+    out = []
+    for i, (fluid, stone) in enumerate([('create:honey', 'limestone'), ('create:chocolate', 'scoria')]):
+        zz = z + 3 + 6 * i
+        # A trench along x: the honey at its west end, lava poured two blocks east.
+        cmd(f'fill {x + 1} {Y - 1} {zz - 1} {x + 8} {Y} {zz + 1} minecraft:glass')
+        cmd(f'fill {x + 2} {Y} {zz} {x + 7} {Y} {zz} minecraft:air')
+        cmd(f'setblock {x + 2} {Y} {zz} {fluid}')
+        ctl('tp', x + 7.5, Y + 1, zz + 2.5)
+        time.sleep(1)
+        hold('minecraft:lava_bucket', 1)
+        ctl('interact', x + 6, Y - 1, zz, 'up')
+        wait_ticks(120)
+        found = ctl('blocks', x + 2, Y, zz, x + 7, Y, zz)
+        out.append((f'lava meeting {fluid} makes {stone}', f'create:{stone}' in json.dumps(found), json.dumps(found)[:200]))
+    return out
+
+
+def check_viewer():
+    """Create's recipe viewer beside the inventory: screenshots of the item list and a recipe page."""
+    x, z = 360, 0
+    arena(x, z)
+    ctl('open-inventory')
+    time.sleep(1.5)
+    shots = []
+    shot = WORK / 'viewer_items.png'
+    ctl('screenshot', str(shot))
+    shots.append(shot)
+    ui = ctl('ui')
+    return [('inventory with the panel (look at it)', shot.exists(), str(shot)),
+            ('ui widgets', True, json.dumps(ui)[:300])]
 
 
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
           'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
           'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
-          'turntable': check_turntable}
+          'turntable': check_turntable, 'gauge': check_gauge, 'burner_flint': check_burner_flint,
+          'sandpaper_copper': check_sandpaper_copper, 'lava_honey': check_lava_honey, 'viewer': check_viewer}
 
 
 def main():

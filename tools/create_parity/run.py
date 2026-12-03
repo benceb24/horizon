@@ -216,6 +216,9 @@ def run_scenario(side, sc, record):
             probe['raw'] = raw
         elif 'belt' in st:
             probe['value'], probe['raw'] = belt_items(side, st)
+        elif 'entity' in st:
+            ents, raw = side.entities(st['entity'], st.get('r', 1.5), st.get('type', 'minecraft:item'))
+            probe['value'], probe['raw'] = [dig(e, st['key']) for e in ents], raw
         probe['tol'] = st.get('tol', 0.01)
         record['probes'].append(probe)
 
