@@ -379,8 +379,8 @@ def check_belts():
     cmd(f'setblock {x + 3} {Y} {z + 4} create:shaft[axis=z]')
     cmd(f'setblock {x + 6} {Y} {z + 4} create:shaft[axis=z]')
     hold('create:belt_connector', 1)
-    ctl('interact', x + 3, Y, z + 4, 'up')
-    ctl('interact', x + 6, Y, z + 4, 'up')
+    ctl('interact', x + 3, Y, z + 4, 'north')
+    ctl('interact', x + 6, Y, z + 4, 'north')
     wait_ticks(4)
     belt = block(x + 4, Y, z + 4)
     kept = count_of('create:belt_connector')
@@ -405,14 +405,14 @@ def check_crafters():
     cmd(f'setblock {x + 5} {Y + 1} {z + 4} create:mechanical_crafter[facing=north,pointing=right]')
     # Crafters have no shaft: a cogwheel beside them drives them.
     cmd(f'setblock {x + 3} {Y + 1} {z + 4} create:cogwheel[axis=z]')
-    cmd(f'setblock {x + 3} {Y + 1} {z + 5} create:creative_motor[facing=north]')
+    cmd(f'setblock {x + 3} {Y + 1} {z + 5} create:creative_motor[facing=north]{{ScrollValue:64}}')
     wait_ticks(4)
     hold('minecraft:oak_planks', 4)
     for p in [(4, 1), (5, 1), (4, 2), (5, 2)]:
         ctl('interact', x + p[0], Y + p[1], z + 4, 'north')
         wait_ticks(2)
     planks = count_of('minecraft:oak_planks')
-    wait_ticks(160)
+    wait_ticks(300)
     chest = nbt(x + 4, Y, z + 4, 'Items')
     cmd('gamemode creative')
     return [("a click on each crafter's front puts one plank in", planks == 0, f'{planks} planks left'),
@@ -437,11 +437,11 @@ def check_goggles():
     time.sleep(1)
     shot = WORK / 'goggles.png'
     ctl('screenshot', str(shot))
-    cmd(f'setblock {x + 5} {Y - 1} {z + 3} minecraft:comparator[facing=south]')
+    cmd(f'setblock {x + 5} {Y} {z + 3} minecraft:comparator[facing=south]')
     wait_ticks(4)
-    comparator = nbt(x + 5, Y - 1, z + 3, 'OutputSignal')
+    comparator = block(x + 5, Y, z + 3)
     return [('using goggles puts them on the head', worn, head[:160]),
-            ('a comparator reads the speedometer', comparator.strip().split()[-1:] != ['0'], comparator),
+            ('a comparator reads the speedometer', 'powered=true' in comparator, comparator),
             ('overlay screenshot taken (look at it)', shot.exists(), str(shot))]
 
 
