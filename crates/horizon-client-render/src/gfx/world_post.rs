@@ -13,6 +13,7 @@
 //! reactive mask from the world before translucent things.
 
 mod fsr;
+mod pack_fsr;
 
 use super::frame_gen::motion::ObjectMotion;
 use glam::{DMat4, DVec3, Mat4, Vec2};
@@ -230,6 +231,14 @@ pub struct Post {
     /// the window size there was no video memory for it at.
     pack_sharpen: Option<PackSharpen>,
     pack_sharpen_failed: Option<[u32; 2]>,
+    /// This frame draws a `shaders/` pack (`set_shaders_pack`): TAA runs under it only as FSR
+    /// 3.1 upscaling it (`pack_fsr_wanted`).
+    shaders_pack: bool,
+    /// FSR 3.1 under a `shaders/` pack: the pack's picture, depth and hand motion
+    /// (`pack_fsr.rs`), made the first time it runs.
+    pack_fsr: Option<pack_fsr::PackFsr>,
+    /// FSR's output copied onto the frame under a `shaders/` pack, in its format.
+    pack_copy: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
 /// The Upscaling Sharpness under a `shaders/` pack: TAA and FSR never run there, and the pack
@@ -470,7 +479,120 @@ impl Post {
             fsr_motion_tracked: false,
             pack_sharpen: None,
             pack_sharpen_failed: None,
+            shaders_pack: false,
+            pack_fsr: None,
+            pack_copy: None,
         }
+    }
+
+    /// Whether this frame draws a `shaders/` pack; once a frame, before `jitter`.
+    pub(super) fn set_shaders_pack(&mut self, on: bool) {
+        self.shaders_pack = on;
+        if !on {
+            self.pack_fsr = None;
+            self.pack_copy = None;
+        }
+    }
+
+    /// Whether FSR 3.1 upscales a `shaders/` pack's picture: Anti-aliasing's FSR 3.1 where
+    /// the device builds it, with Upscaling above Native. At Native, and with TAA, the pack
+    /// draws as it always did (its own anti-aliasing, the Upscaling ratio stretched back).
+    pub fn pack_fsr_wanted(&self) -> bool {
+        self.taa
+            && self.fsr
+            && self.supports_fsr()
+            && self.taa_resources.is_some()
+            && self.upscale > 1.0
+    }
+
+    /// FSR 3.1 upscales this frame's `shaders/` pack (`jitter` decided it).
+    pub fn pack_fsr_on(&self) -> bool {
+        self.shaders_pack && self.fsr_on
+    }
+
+    /// The jitter a `shaders/` pack draws with this frame (`PackPost::set_jitter`): FSR's
+    /// offset in clip space while it upscales the pack, else none.
+    pub fn pack_jitter_clip(&self) -> [f32; 2] {
+        if self.pack_fsr_on() {
+            self.jitter_clip()
+        } else {
+            [0.0; 2]
+        }
+    }
+
+    /// What a `shaders/` pack draws its picture onto at the world's size (the render size),
+    /// in `format` (the frame's), for `resolve_pack`; `None` where FSR doesn't upscale the
+    /// pack this frame or there is no video memory for it.
+    pub(super) fn pack_fsr_target(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> Option<wgpu::TextureView> {
+        if !self.pack_fsr_on() {
+            return None;
+        }
+        let target = self.target.as_ref().filter(|t| t.fsr.is_some())?;
+        let size = target.size;
+        let picture = self
+            .pack_fsr
+            .get_or_insert_with(|| pack_fsr::PackFsr::new(device))
+            .picture(device, size, format)?;
+        if self.pack_copy.as_ref().is_none_or(|(f, _)| *f != format) {
+            let pipeline = fragment_pipeline(
+                device,
+                &self.shader,
+                &self.pipeline_layout,
+                format,
+                "fs_copy",
+                &[],
+            );
+            self.pack_copy = Some((format, pipeline));
+        }
+        Some(picture)
+    }
+
+    /// FSR 3.1 over the picture a `shaders/` pack drew onto `pack_fsr_target`, onto `screen`:
+    /// its depth from the pack's `depthtex0` (`pack_depth`, under the GL projection planes
+    /// `planes[0]`) and far terrain's (`distant`, under `planes[1]`), the camera's motion
+    /// from it, the pack's hand held still. RCAS sharpens it at the Upscaling Sharpness.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn resolve_pack(
+        &mut self,
+        device: &wgpu::Device,
+        uploads: &mut super::upload::Uploads,
+        encoder: &mut wgpu::CommandEncoder,
+        pack_depth: &wgpu::TextureView,
+        distant: Option<(&wgpu::TextureView, [f32; 2])>,
+        pack_planes: [f32; 2],
+        screen: &wgpu::TextureView,
+        mut timing: Option<&mut super::pack_timing::PassTiming>,
+    ) -> bool {
+        let Some(pack) = self.pack_fsr.as_ref().filter(|_| self.pack_fsr_on()) else {
+            return false;
+        };
+        let Some(t) = &pack.targets else {
+            return false;
+        };
+        let [near, far, _] = self.fsr_state.projection;
+        let depths = pack_fsr::Depths::new(pack_planes, distant.map(|d| d.1), [near, far]);
+        pack.merge(
+            device,
+            uploads,
+            encoder,
+            pack_depth,
+            distant.map(|d| d.0),
+            depths,
+        );
+        let Some((res, frame, ft)) = self.fsr_frame_with(&t.picture, &t.depth, Some(&t.motion))
+        else {
+            return false;
+        };
+        let Some((_, copy)) = &self.pack_copy else {
+            return false;
+        };
+        let shown = res.resolve(uploads, encoder, &frame, ft, timing.as_deref_mut());
+        self.draw_onto(encoder, screen, shown, copy, timing);
+        true
     }
 
     /// Anti-aliasing's FSR 3.1 on or off: while TAA is on, FSR upscales in its place. Its
@@ -520,7 +642,8 @@ impl Post {
     /// Whether FSR wants a copy of the world before translucent terrain this frame
     /// (`copy_opaque`), for its reactive mask.
     pub fn wants_opaque(&self) -> bool {
-        self.fsr_on && self.target.as_ref().is_some_and(|t| t.fsr.is_some())
+        // Under a `shaders/` pack FSR reads the pack's picture, not the world's.
+        !self.shaders_pack && self.fsr_on && self.target.as_ref().is_some_and(|t| t.fsr.is_some())
     }
 
     /// Copies the world's colour (`color`, the target `prepare` returned) as it is before
@@ -915,7 +1038,8 @@ impl Post {
     /// renders its world smaller (TAA or FSR chosen, `upscale` above 1) and the Upscaling
     /// Sharpness is above 0.
     fn pack_sharpens(&self) -> bool {
-        self.taa && self.upscale > 1.0 && self.sharpness > 0.0
+        // FSR's RCAS sharpens a pack it upscales.
+        self.taa && self.upscale > 1.0 && self.sharpness > 0.0 && !self.pack_fsr_on()
     }
 
     /// What a `shaders/` pack draws its picture onto, at the window's `size` in the format
@@ -1215,6 +1339,18 @@ impl Post {
         &'s self,
         object_motion: Option<&'s wgpu::TextureView>,
     ) -> Option<(&'s fsr::Fsr, UpscaleFrame<'s>, &'s fsr::Targets)> {
+        let target = self.target.as_ref()?;
+        self.fsr_frame_with(&target.color, &target.depth, object_motion)
+    }
+
+    /// What FSR resolves this frame from `color` and `depth` (reversed, at the world's size),
+    /// when `jitter` had it on and the target has its resources.
+    fn fsr_frame_with<'s>(
+        &'s self,
+        color: &'s wgpu::TextureView,
+        depth: &'s wgpu::TextureView,
+        object_motion: Option<&'s wgpu::TextureView>,
+    ) -> Option<(&'s fsr::Fsr, UpscaleFrame<'s>, &'s fsr::Targets)> {
         if !self.fsr_on {
             return None;
         }
@@ -1226,8 +1362,8 @@ impl Post {
         let res = self.fsr_resources.as_ref()?.as_ref()?;
         let s = &self.fsr_state;
         let frame = UpscaleFrame {
-            color: &target.color,
-            depth: &target.depth,
+            color,
+            depth,
             render_size: target.size,
             output_size: t.output,
             jitter_clip: [self.taa_this_frame.jitter[0], self.taa_this_frame.jitter[1]],
@@ -1312,8 +1448,20 @@ fn sharpen_pipeline(
     sharpness: f32,
 ) -> wgpu::RenderPipeline {
     let constants = [("sharpness", f64::from(sharpness))];
+    fragment_pipeline(device, shader, layout, format, "fs_sharpen", &constants)
+}
+
+/// `world_post.wgsl`'s full-screen `entry` with its override `constants`, onto `format`.
+fn fragment_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    entry: &str,
+    constants: &[(&str, f64)],
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("Horizon sharpen"),
+        label: Some("Horizon post"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
@@ -1326,9 +1474,9 @@ fn sharpen_pipeline(
         multisample: Default::default(),
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_sharpen"),
+            entry_point: Some(entry),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &constants,
+                constants,
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {

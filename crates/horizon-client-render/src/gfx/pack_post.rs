@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec3, Mat4};
 use horizon_shaders::{BUFFERS, Format, Group, Kind, Post, SHADOW_COLORS};
 use smallvec::SmallVec;
 
@@ -4801,6 +4801,9 @@ impl PackPost {
             size[0] as f32 / size[1].max(1) as f32,
             frame.depth_far,
         ) * unspin;
+        // FSR 3.1's offset reaches the hand as it does the world (`set_jitter`).
+        let (projection, _) =
+            pack_uniforms::jittered(projection, Mat4::IDENTITY, self.uniforms.jitter);
         geometry.prepare(device, queue, frame.hand, frame.hand_items, projection);
         if geometry.quads > 0 {
             let group = self.bind(device, queue, encoder, &mut pass, size);
@@ -4849,6 +4852,19 @@ impl PackPost {
     /// included), in GL's rows and window depth, at the render size; `None` before one.
     pub fn depth(&self) -> Option<&wgpu::TextureView> {
         self.targets.as_ref().map(|t| &t.depth)
+    }
+
+    /// Far terrain's depth (`dhDepthTex0`) as the frame left it, where the pack draws far
+    /// terrain: 1 where no far tile is, under `dhProjection`.
+    pub fn distant_depth(&self) -> Option<&wgpu::TextureView> {
+        let targets = self.targets.as_ref()?;
+        targets.dh_depth.as_ref().map(|[(_, view), _]| view)
+    }
+
+    /// This frame's sub-pixel offset in clip space, which `gbufferProjection`, `dhProjection`
+    /// and the hand's projection take on (FSR 3.1 under the pack); zero for none. Before `run`.
+    pub fn set_jitter(&mut self, jitter: [f32; 2]) {
+        self.uniforms.jitter = jitter;
     }
 
     /// The clouds `set_clouds` gave for this frame, with `gbuffers_clouds`.
