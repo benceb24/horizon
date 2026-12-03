@@ -22,12 +22,14 @@ class Rcon:
         while True:
             try:
                 self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+                rid, _, _ = self._exchange(LOGIN, self.password)
                 break
-            except OSError:
+            except (OSError, RconError):
+                # Docker's port proxy accepts before the server inside listens, then resets.
+                self.close()
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(1.0)
-        rid, _, _ = self._exchange(LOGIN, self.password)
         if rid == -1:
             raise RconError('RCON login refused')
         return self

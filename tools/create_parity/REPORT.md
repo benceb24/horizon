@@ -194,11 +194,11 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 |---|---:|---:|---:|---:|---:|---:|
 | logistics | 8 | 8 | 0 | 0 | 0 | 25/25 |
 | arm_deployer | 10 | 10 | 0 | 0 | 0 | 35/35 |
-| processing | 41 | 39 | 1 | 1 | 0 | 186/187 |
+| processing | 41 | 39 | 1 | 1 | 0 | 185/187 |
 | fluids | 11 | 11 | 0 | 0 | 0 | 33/33 |
 | contraptions | 9 | 9 | 0 | 0 | 0 | 119/119 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
-| tunnels_filters | 10 | 9 | 1 | 0 | 0 | 25/29 |
+| tunnels_filters | 11 | 10 | 1 | 0 | 0 | 28/32 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
 
@@ -684,7 +684,7 @@ Millstone with no rotation picks items up but doesn't mill.
 | 300 | millstone | cobblestone x1 | cobblestone x1 | ✓ |
 | 300 | left on top | empty | empty | ✓ |
 
-#### `millstone_wheat_chance`: INFO (1/1)
+#### `millstone_wheat_chance`: INFO (0/1)
 
 Millstone: wheat -> flour with chance outputs (counts may differ by RNG).
 
@@ -693,7 +693,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x9, wheat x1, wheat_seeds x2 | wheat_flour x9, wheat x1, wheat_seeds x2 | ✓ |
+| 1200 | millstone | wheat_flour x13, wheat x1, wheat_seeds x2 | wheat_flour x9, wheat x1 | **✗** |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1472,6 +1472,17 @@ A sideways saw doesn't cut stone.
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
 | 100 | stone | `minecraft:stone` | `minecraft:stone` | ✓ |
+
+#### `saw_recipe_filter`: MATCH (3/3)
+
+An upward saw with a filter (`forRecipes`, `outputMatchesFilter`) cuts oak planks only into the recipe whose result the filter names: slabs, not the first of the nine planks recipes.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 20 | saw @20 | oak_planks x1, oak_slab x1 | oak_planks x1, oak_slab x1 | ✓ |
+| 160 | items around @160 | oak_slab x4 | oak_slab x4 | ✓ |
+| 160 | saw @160 | oak_slab x1 | oak_slab x1 | ✓ |
 
 #### `smart_chute_filter`: MATCH (2/2)
 
