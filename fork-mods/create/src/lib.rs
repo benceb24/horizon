@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use mod_api::{
     BlockEntityPart, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockPart, BlockState, ClientHost, Compound, Hooks, Host, HostSide,
-    InteractionResult, LevelHost, LevelSide, LevelTickPostEvent, ModelBakingCompletedEvent,
-    OnBlockStateChangeEvent, Registrar, RegistrationContext, ServerHost, StandaloneModelsEvent,
-    StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
+    BlockEntityUpdateTagEvent, BlockPart, BlockState, ClientHost, Compound, Hooks, Host,
+    HostBlockStates, HostSide, InteractionResult, LevelHost, LevelSide, LevelTickPostEvent,
+    ModelBakingCompletedEvent, OnBlockStateChangeEvent, Registrar, RegistrationContext, ServerHost,
+    StandaloneModelsEvent, StateForPlacementEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
 pub mod kinetics;
@@ -44,6 +44,8 @@ struct CreateBlock {
     path: &'static str,
     placement: Option<placement::Placement>,
     kinetics: Option<Arc<Kinetics>>,
+    /// The network's state, also for blocks outside it (the large wheel's structure).
+    wheels: Arc<Kinetics>,
 }
 
 /// The kinetic block entity: ticking generators and machines, what clients receive, the drawing.
@@ -75,16 +77,24 @@ impl BlockPart for CreateBlock {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
         let rule = placement::rule_for(self.path, self.placement)?;
-        placement::place(level, event, rule).map(Some)
+        placement::place(level, event, rule)
     }
 
     fn on_block_state_change(&self, level: LevelSide, event: &mut OnBlockStateChangeEvent) {
-        let Some(kinetics) = &self.kinetics else {
-            return;
-        };
         if event.predicted || !matches!(level, LevelSide::Server(_)) {
             return;
         }
+        if matches!(self.path, "large_water_wheel" | "water_wheel_structure") {
+            self.wheels.wheel_changed(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+                event.old,
+                event.new,
+            );
+        }
+        let Some(kinetics) = &self.kinetics else {
+            return;
+        };
         kinetics.changed(
             event.dimension.key().id(),
             [event.pos.x, event.pos.y, event.pos.z],
@@ -96,6 +106,9 @@ impl BlockPart for CreateBlock {
         host: &mut dyn ServerHost,
         event: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
+        if self.path == "hand_crank" {
+            return self.crank(host, event.click);
+        }
         if let Some(result) = wrench::on_use(host, event.click) {
             return Some(result);
         }
@@ -119,21 +132,37 @@ impl BlockPart for CreateBlock {
             "basin" => return processing::basin::on_use(host, event.click),
             _ => {}
         }
+        self.crank(host, event.click)
+    }
+}
+
+impl CreateBlock {
+    /// `HandCrankBlock.useItemOn` (any hand, any item, an empty one too): `turn(isShiftKeyDown)`
+    /// and `crankHungerMultiplier` (0.01) times 32 rpm of exhaustion.
+    fn crank(
+        &self,
+        host: &mut dyn ServerHost,
+        click: &mod_api::BlockClick<'_>,
+    ) -> Option<InteractionResult> {
         let kinetics = self.kinetics.as_ref()?;
         if !matches!(self.path, "hand_crank") && !self.path.ends_with("valve_handle") {
             return None;
         }
-        let level = host.level(event.click.dimension.key().id())?;
-        let pos = event.click.pos;
+        let level = host.level(click.dimension.key().id())?;
+        let pos = click.pos;
         let entity = host.block_entity(level, pos)?;
         let old = entity.data(&*host).unwrap_or_default();
+        let backwards = wrench::sneaking(&*host, click.player_entity_id);
         let mut data = Compound::new();
         data.insert(kw::IN_USE.into(), mod_api::Tag::Int(10));
-        data.insert(kw::BACKWARDS.into(), kw::bool_tag(false));
+        data.insert(kw::BACKWARDS.into(), kw::bool_tag(backwards));
         let _ = entity.merge_data(host, data);
-        // A crank that starts turning (or turns another way) changes its network.
-        if kw::get_i32(&old, kw::IN_USE) == 0 {
-            kinetics.changed(event.click.dimension.key().id(), pos);
+        // `turn`: a crank that starts turning (or turns another way) changes its network.
+        if kw::get_i32(&old, kw::IN_USE) == 0 || kw::get_bool(&old, kw::BACKWARDS) != backwards {
+            kinetics.changed(click.dimension.key().id(), pos);
+        }
+        if let Some(player) = host.player(click.player) {
+            let _ = player.add_exhaustion(host, 32.0 * 0.01);
         }
         Some(InteractionResult::Success)
     }
@@ -141,6 +170,16 @@ impl BlockPart for CreateBlock {
 
 #[mod_api::horizon_part]
 impl BlockPart for KineticEntity {}
+
+/// The Create path of a state's block (`crushing_wheel`).
+fn path_of(host: &dyn Host, state: BlockState) -> Option<&'static str> {
+    let states = host.block_states();
+    let name = mod_api::BlockMetadata::name(&states, state.block()).ok()?;
+    KINETIC_BLOCKS
+        .iter()
+        .copied()
+        .find(|p| name.strip_prefix("create:") == Some(*p))
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for KineticEntity {
@@ -156,6 +195,7 @@ impl BlockEntityPart for KineticEntity {
                 | "mechanical_mixer"
                 | "encased_fan"
                 | "belt"
+                | "crushing_wheel"
         ) || path.ends_with("valve_handle")
         {
             event.ticks = true;
@@ -202,15 +242,15 @@ impl BlockEntityPart for KineticEntity {
             kinetics::kinds::Look::Fan => {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                 let time = level.game_time(&*host).unwrap_or(0);
-                if time % processing::fan::STEP as i64 != 0 {
-                    return;
-                }
+                let process = time % processing::fan::STEP as i64 == 0;
                 let speed = kw::get_f32(&event.entity.nbt, kw::SPEED);
                 let facing = level
                     .block_property(&*host, pos, "facing")
                     .and_then(|f| kinetics::geometry::Dir::parse(&f))
                     .unwrap_or(kinetics::geometry::Dir::Up);
-                processing::fan::tick(host, &self.book, &self.fans, level, pos, facing, speed);
+                processing::fan::tick(
+                    host, &self.book, &self.fans, level, pos, facing, speed, process,
+                );
                 return;
             }
             kinetics::kinds::Look::Mixer => {
@@ -240,6 +280,20 @@ impl BlockEntityPart for KineticEntity {
             }
             _ => {}
         }
+        if path_of(&*host, state) == Some("crushing_wheel") {
+            let changed = processing::crusher::tick(
+                host,
+                &self.book,
+                level,
+                pos,
+                desc.axis,
+                &mut event.entity.nbt,
+            );
+            if !changed {
+                *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         match desc.generator {
             Generator::Crank { .. } => {
                 let in_use = kw::get_i32(&event.entity.nbt, kw::IN_USE);
@@ -263,7 +317,8 @@ impl BlockEntityPart for KineticEntity {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
                 }
-                let score = kinetics::water::flow_score(&*host, level, pos, desc.axis);
+                let large = matches!(desc.generator, Generator::WaterWheel { size: 2 });
+                let score = kinetics::water::flow_score(&*host, level, pos, desc.axis, large);
                 if score == kw::get_i32(&event.entity.nbt, kw::FLOW) {
                     *event.reply = mod_api::BlockEntityTickReply::Unchanged;
                     return;
@@ -477,6 +532,8 @@ impl Hooks for Mod {
                 slots: processing::basin::SLOTS,
             },
         );
+        let wrench = registrar.item_key("create:wrench");
+        registrar.item_part(wrench, wrench::WrenchItem);
         let millstone = registrar.block_key("create:millstone");
         registrar.block_container(&millstone, processing::millstone::container());
 
@@ -484,6 +541,7 @@ impl Hooks for Mod {
         paths.push("depot");
         paths.push("basin");
         paths.push("blaze_burner");
+        paths.push("water_wheel_structure");
         for (path, _) in placement::DECLARED {
             if !paths.contains(path) {
                 paths.push(path);
@@ -498,6 +556,7 @@ impl Hooks for Mod {
                     path,
                     placement: placement::declared(path),
                     kinetics: kinetic.then(|| Arc::clone(&self.kinetics)),
+                    wheels: Arc::clone(&self.kinetics),
                 },
             );
         }

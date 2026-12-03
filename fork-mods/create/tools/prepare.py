@@ -84,6 +84,14 @@ NO_ITEM = {
     "powered_shaft", "pulley_magnet", "rope", "steam_whistle_extension", "water_wheel_structure", "copycat_bars",
 } | {f"{c}_nixie_tube" for c in COLOURS} | {f"{c}_sail" for c in COLOURS if c != "white"}
 
+# State properties Create's blocks have in code but their blockstate files don't name (an
+# invisible block's single variant): `WaterWheelStructuralBlock.FACING` points at the wheel,
+# `CrushingWheelControllerBlock.FACING` is the way it crushes.
+CODE_PROPERTIES = {
+    "water_wheel_structure": {"facing": ["north", "east", "south", "west", "up", "down"]},
+    "crushing_wheel_controller": {"facing": ["north", "east", "south", "west", "up", "down"]},
+}
+
 # What a block's states are drawn from, by its blockstate's property set.
 SHAPED_TEMPLATES = [
     # (properties the blockstate names, template, name test)
@@ -337,6 +345,27 @@ def fit_shapes(table, bs_props, own):
     return out
 
 
+# Blocks Create registers with `requiresCorrectToolForDrops` (in `AllBlocks`, the sliding doors and
+# `palettesIronBlock` of `BuilderTransformers`); the palette stones and copper blocks copy a vanilla
+# block that requires it (`initialProperties(() -> Blocks.X)`). Everything else, Create's machines
+# above all, drops by hand (`SharedProperties`), whatever the port's vanilla template does.
+REQUIRES_TOOL = {
+    "zinc_ore", "deepslate_zinc_ore", "raw_zinc_block", "zinc_block", "andesite_alloy_block", "brass_block",
+    "experience_block", "rose_quartz_block", "rose_quartz_tiles", "small_rose_quartz_tiles",
+    "andesite_table_cloth", "brass_table_cloth", "copper_table_cloth", "industrial_iron_block",
+    "weathered_iron_block", "andesite_door", "brass_door", "copper_door", "train_door", "framed_glass_door",
+}
+
+
+def requires_tool(name):
+    base = name
+    for suffix in ("_slab", "_stairs", "_wall"):
+        base = base.removesuffix(suffix)
+    return (name in REQUIRES_TOOL or is_decor_stone(base)
+            or ("copper" in name and name.endswith(("_shingles", "_tiles", "_shingle_slab", "_shingle_stairs",
+                                                     "_tile_slab", "_tile_stairs"))))
+
+
 def block_declaration(name, bs_props, tprops, info):
     template = choose_template(name, bs_props)
     own = tprops.get(template)
@@ -349,6 +378,7 @@ def block_declaration(name, bs_props, tprops, info):
             props["hardness"] = info["hardness"]
         if "blast_resistance" in info:
             props["explosion_resistance"] = info["blast_resistance"]
+    props["requires_tool"] = requires_tool(name)
     mat = material(name)
     sound = MATERIALS[mat][1]
     if template in ("minecraft:stone_slab", "minecraft:stone_stairs", "minecraft:cobblestone_wall",
@@ -646,7 +676,10 @@ def main():
         info = None
         if info_dir and (info_dir / f"{name}.json").exists():
             info = json.loads((info_dir / f"{name}.json").read_text())
-        decl = block_declaration(name, blockstate_properties(bs), tprops, info)
+        bs_props = blockstate_properties(bs)
+        for k, values in CODE_PROPERTIES.get(name, {}).items():
+            bs_props.setdefault(k, values)
+        decl = block_declaration(name, bs_props, tprops, info)
         (out_blocks / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
         declared_blocks.append(name)
         if name in CUTOUT:

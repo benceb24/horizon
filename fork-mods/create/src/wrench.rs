@@ -2,7 +2,7 @@
 //! clicked. A `facing` turns clockwise about it (`getClockWise(axis)`; unchanged when it lies on
 //! that axis), an `axis` becomes the third axis (`RotatedPillarKineticBlock.getRotatedBlockState`).
 
-use mod_api::{InteractionResult, ServerHost};
+use mod_api::{Host, HostBlockStates, InteractionResult, ServerHost};
 
 use crate::kinetics::geometry::{Axis, Dir};
 use crate::processing::items;
@@ -113,6 +113,66 @@ pub fn on_use(
         mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
     );
     Some(InteractionResult::Success)
+}
+
+/// Whether the player with entity id `id` sneaks (`Player.isShiftKeyDown`).
+pub fn sneaking(host: &dyn Host, id: i32) -> bool {
+    u32::try_from(id)
+        .ok()
+        .and_then(|id| host.entity(id))
+        .and_then(|e| e.is_shift_key_down(host))
+        .unwrap_or(false)
+}
+
+/// Blocks a sneaking wrench picks up: Create's own (`IWrenchable.onSneakWrenched`) and the
+/// `create:wrench_pickup` tag (`WrenchItem.canWrenchPickup`: rails, redstone parts...).
+fn wrench_pickup(host: &dyn Host, name: &str, block: mod_api::BlockKey) -> bool {
+    name.starts_with("create:") || host.block_in_tag(block, "create:wrench_pickup") == Some(true)
+}
+
+/// `WrenchItem.useOn` for a sneaking player (the block's own use is skipped then): the block
+/// goes into the player's inventory (`onSneakWrenched`: drops placed back in the inventory, none
+/// in creative) and is removed.
+pub fn sneak_use(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    player_entity_id: i32,
+) -> Option<InteractionResult> {
+    if !sneaking(&*host, player_entity_id) {
+        return None;
+    }
+    let player = host.players().acting_player()?;
+    let level = player.level(&*host)?;
+    let state = level.block_state(&*host, pos)?;
+    let states = host.block_states();
+    let name = mod_api::BlockMetadata::name(&states, state.block())
+        .ok()?
+        .to_owned();
+    if !wrench_pickup(&*host, &name, state.block()) {
+        return None;
+    }
+    if player.destroy_block(host, pos, true) {
+        Some(InteractionResult::Success)
+    } else {
+        Some(InteractionResult::Pass)
+    }
+}
+
+/// The wrench item: sneak-clicks pick blocks up.
+pub struct WrenchItem;
+
+#[mod_api::horizon_part]
+impl mod_api::ItemPart for WrenchItem {
+    fn use_on(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::UseOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let mod_api::HostSide::Server(host) = host else {
+            return None;
+        };
+        sneak_use(host, event.pos, event.player_entity_id)
+    }
 }
 
 #[cfg(test)]

@@ -31,12 +31,17 @@ pub const FLOW: &str = "FlowScore";
 /// A creative motor's set speed (`generatedSpeed`, 16 by default).
 pub const MOTOR_SPEED: &str = "MotorSpeed";
 
+/// A large wheel or structure block's change: position, old state, new state.
+type WheelChange = (Pos, BlockState, BlockState);
+
 /// What the server keeps between ticks: the positions that changed, per dimension.
 #[derive(Default)]
 pub struct Kinetics {
     pending: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
     /// Block entities whose ticks changed what clients draw: sent after the level's tick.
     syncs: Mutex<BTreeMap<String, BTreeSet<Pos>>>,
+    /// Large water wheel and structure blocks that changed: (position, old state, new state).
+    wheels: Mutex<BTreeMap<String, Vec<WheelChange>>>,
     /// Descriptions by block state: they depend on the state alone.
     cache: Mutex<HashMap<BlockState, Option<Desc>>>,
 }
@@ -104,6 +109,54 @@ impl Kinetics {
             .insert(pos);
     }
 
+    /// A large water wheel or one of its structure blocks changed at `pos`.
+    pub fn wheel_changed(&self, dimension: &str, pos: Pos, old: BlockState, new: BlockState) {
+        let mut wheels = self.wheels.lock().unwrap();
+        let list = wheels.entry(dimension.to_owned()).or_default();
+        if !list.contains(&(pos, old, new)) {
+            list.push((pos, old, new));
+        }
+    }
+
+    fn apply_wheels(&self, host: &mut dyn ServerHost, level: LevelRef) {
+        use super::large_wheel::{self as lw, STRUCTURE, WHEEL};
+        let Some(work) = self.wheels.lock().unwrap().remove(level.dimension_id()) else {
+            return;
+        };
+        for (pos, old, new) in work {
+            let states = host.block_states();
+            let name = |s: BlockState| {
+                mod_api::BlockMetadata::name(&states, s.block())
+                    .map(str::to_owned)
+                    .unwrap_or_default()
+            };
+            let prop =
+                |s: BlockState, k: &str| s.property(&states, k).ok().flatten().map(str::to_owned);
+            let (old_name, new_name) = (name(old), name(new));
+            let old_axis = prop(old, "axis").and_then(|a| super::geometry::Axis::parse(&a));
+            let new_axis = prop(new, "axis").and_then(|a| super::geometry::Axis::parse(&a));
+            let old_facing = prop(old, "facing").and_then(|f| Dir::parse(&f));
+            if new_name == WHEEL
+                && let Some(axis) = new_axis
+            {
+                lw::placed(host, level, pos, axis);
+            }
+            if old_name == WHEEL
+                && new_name != WHEEL
+                && let Some(axis) = old_axis
+            {
+                lw::removed(host, level, pos, axis);
+            }
+            if old_name == STRUCTURE
+                && new_name != STRUCTURE
+                && let Some(facing) = old_facing
+            {
+                let master = lw::master(&*host, level, pos, facing);
+                lw::structure_removed(host, level, master);
+            }
+        }
+    }
+
     /// Send the block entity at `pos` to clients after this level's tick.
     pub fn sync(&self, dimension: &str, pos: Pos) {
         self.syncs
@@ -129,6 +182,7 @@ impl Kinetics {
 
     /// Solve the networks the changes in `level` touched.
     pub fn tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
+        self.apply_wheels(host, level);
         let syncs = self.syncs.lock().unwrap().remove(level.dimension_id());
         for pos in syncs.into_iter().flatten() {
             host.block_entity_sync(pos);
