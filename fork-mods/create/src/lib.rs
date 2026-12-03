@@ -2067,7 +2067,12 @@ impl Hooks for Mod {
             .block_entity_type("cart_assembler")
             .blocks(&["cart_assembler"])
             .build();
-        let attached = registrar.block_entity_part(&assemblers, contraptions::cart::AssemblerEntity);
+        let attached = registrar.block_entity_part(
+            &assemblers,
+            contraptions::cart::AssemblerEntity {
+                models: Arc::clone(&self.models),
+            },
+        );
         debug_assert!(attached.is_ok(), "the assembler part attaches once: {attached:?}");
         let assembler = registrar.block_key(contraptions::cart::BLOCK);
         registrar.block_part(

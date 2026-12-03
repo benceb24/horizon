@@ -5,7 +5,11 @@ last changed in `94fa52d998`) on Horizon's dedicated server (26.3), built from b
 How it runs: [README.md](README.md). Raw results: `.local/create-parity/results/<scenario>.json` (both sides'
 commands, raw command output and normalized values).
 
-**Current state (re-run on `t3/create-contraptions`): 180 of 182 compared scenarios match (`mixing_timing` and the moving deployer `deployer_piston_paves` differ); earlier: 152 of 153 on `t3/create-logistics-features`;
+**Current state (re-run on `t3/create-cart-contraptions`): 193 of 195 compared scenarios match
+(`mixing_timing`, and `deployer_sandpaper_polish`, which already differed: the deployer polishes once and its paper is gone).
+New: `scenarios/carts.json` (cart assemblers and minecart contraptions, 5 scenes) all match; the moving
+deployer `deployer_piston_paves` matches (the engine's fake player no longer obstructs its own placement).
+Earlier: 180 of 182 on `t3/create-contraptions`; 152 of 153 on `t3/create-logistics-features`;
 `mixing_timing` still differs by at most one 4-tick sample.**
 
 **Arm, deployer, tunnels, filters, saws (`scenarios/arm_deployer.json`, `tunnels_filters.json`):** all 19
@@ -199,9 +203,11 @@ do not (they are renderer parts the port draws or omits). Horizon also shows 26.
 | actors | 9 | 9 | 0 | 0 | 0 | 181/181 |
 | contraptions | 11 | 11 | 0 | 0 | 0 | 133/133 |
 | belts | 11 | 11 | 0 | 0 | 0 | 39/39 |
+| Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves | 8 | 7 | 1 | 0 | 0 | 19/21 |
 | tunnels_filters | 10 | 10 | 0 | 0 | 0 | 28/28 |
 | breaking | 19 | 19 | 0 | 0 | 0 | 19/19 |
-| contraptions_more | 10 | 9 | 1 | 0 | 0 | 193/202 |
+| carts | 5 | 5 | 0 | 0 | 0 | 20/20 |
+| contraptions_more | 10 | 10 | 0 | 0 | 0 | 202/202 |
 | kinetics | 37 | 36 | 0 | 1 | 0 | 97/98 |
 | hose | 3 | 3 | 0 | 0 | 0 | 9/9 |
 | fluid_controls | 3 | 3 | 0 | 0 | 0 | 6/6 |
@@ -698,7 +704,7 @@ Not a parity check: chance outputs: both sides draw from their own random source
 
 | tick | probe | Create (oracle) | Horizon port | |
 |---:|---|---|---|---|
-| 1200 | millstone | wheat_flour x9, wheat x1 | wheat_flour x9, wheat x1 | ✓ |
+| 1200 | millstone | wheat_flour x9, wheat x1, wheat_seeds x1 | wheat_flour x9, wheat x1, wheat_seeds x1 | ✓ |
 
 #### `mixing_andesite_alloy`: MATCH (9/9)
 
@@ -1673,6 +1679,94 @@ Vertical belt: driven at its bottom pulley, turns its top pulley and a shaft on 
 | 45 | item | iron_ingot x1 | iron_ingot x1 | ✓ |
 
 
+### Survival progression: sand paper, sequenced assembly, stonecutting saws, fan catalysts and depots, valves
+
+#### `belt_sturdy_sheet`: MATCH (3/3)
+
+Sequenced assembly on a belt: powdered obsidian is filled with lava by a spout, then pressed twice, and arrives at the depot as a sturdy sheet.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 403 | depot | empty | empty | ✓ |
+| 403 | belt | sturdy_sheet x1 @5.17 | sturdy_sheet x1 @5.14 | ✓ |
+| 403 | spout | lava x500 | lava x500 | ✓ |
+
+#### `crafters_two_by_two`: MATCH (6/6)
+
+Four mechanical crafters facing north, arrows leading to the bottom-left one, driven by a cogwheel beside them (crafters have no shaft), each given a plank: they craft a crafting table into the chest the last one points at. (The planks are set with the crafters: Create's `data merge` reloads a kinetic block entity with speed 0.)
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 205 | chest | crafting_table x1 | crafting_table x1 | ✓ |
+| 205 | last crafter | empty | empty | ✓ |
+| 205 | crafter speed | speed 64 (theor. 64), stress 512/1.04858e+06 | speed 64 (theor. 64), stress 512/1.04858e+06 | ✓ |
+| 205 | crafter [3, 1, 0] | empty | empty | ✓ |
+| 205 | crafter [2, 2, 0] | empty | empty | ✓ |
+| 205 | crafter [3, 2, 0] | empty | empty | ✓ |
+
+#### `deployer_sandpaper_polish`: MISMATCH (0/2)
+
+A deployer holding sand paper over a depot polishes the rose quartz on it (`create:sandpaper_polishing` comes first for sand paper in `getRecipe`); the paper wears.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 200 | depot | polished_rose_quartz x2 | polished_rose_quartz x1, rose_quartz x1 | **✗** |
+| 200 | deployer | sand_paper x2 | empty | **✗** |
+
+#### `deployer_sequenced_step`: MATCH (2/2)
+
+The first step of the precision mechanism (`create:sequenced_assembly`): a deployer holding cogwheels turns a golden sheet on a depot into an incomplete precision mechanism.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | depot | incomplete_precision_mechanism x1 | incomplete_precision_mechanism x1 | ✓ |
+| 120 | deployer | cogwheel x6 | cogwheel x6 | ✓ |
+
+#### `fan_washes_depot`: MATCH (2/2)
+
+A fan's washing air processes the item a depot holds (`tickAffectedHandlers`).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 60 | depot @60 | red_wool x1 | red_wool x1 | ✓ |
+| 260 | depot @260 | white_wool x1 | white_wool x1 | ✓ |
+
+#### `fan_waterlogged_washing`: MATCH (1/1)
+
+A fan blowing through a waterlogged slab washes wool (`SplashingType.isValidAt` reads the block's fluid).
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 340 | items | white_wool x1 | white_wool x1 | ✓ |
+
+#### `fluid_valve_opens`: MATCH (3/3)
+
+A fluid valve turning forwards opens (`enabled`) once its pointer has turned.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 0 | valve shut | `create:fluid_valve[enabled=false]` | `create:fluid_valve[enabled=false]` | ✓ |
+| 40 | valve speed | speed 64 (theor. 64), stress 0/1.04858e+06 | speed 64 (theor. 64), stress 0/1.04858e+06 | ✓ |
+| 40 | valve @40 | `create:fluid_valve[enabled=true]` | `create:fluid_valve[enabled=true]` | ✓ |
+
+#### `saw_stonecutting`: MATCH (2/2)
+
+A saw facing up cuts smooth stone with vanilla's stonecutting recipe (`allowStonecuttingOnSaw`): smooth stone slabs.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 120 | items around | smooth_stone_slab x2 | smooth_stone_slab x2 | ✓ |
+| 120 | saw | empty | empty | ✓ |
+
+
 ### tunnels_filters
 
 #### `brass_funnel_amount_exact`: MATCH (2/2)
@@ -1958,6 +2052,69 @@ Breaking a kindled blaze burner.
 | 5 | drops | water_wheel x1 | water_wheel x1 | ✓ |
 
 
+### carts
+
+#### `cart_assembles_and_turns`: MATCH (5/5)
+
+A cart running east over a powered regular cart assembler takes the furnace on it; an unpowered regular assembler at x=8 pointing the other way (backwards) puts it down there, turned half round.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 2 | furnace taken | `minecraft:air` | `minecraft:air` | ✓ |
+| 82 | start empty | `minecraft:air` | `minecraft:air` | ✓ |
+| 82 | put down at x=8 | `minecraft:furnace[facing=south]` | `minecraft:furnace[facing=south]` | ✓ |
+| 82 | nothing at x=9 | `minecraft:air` | `minecraft:air` | ✓ |
+| 82 | nothing at x=7 | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `cart_brakes_and_puts_down`: MATCH (3/3)
+
+The same cart reaching an unpowered powered-rail assembler (DISASSEMBLE_BRAKE) at x=6: an andesite casing with a torch on it is put down there.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 80 | casing at x=6 | `create:andesite_casing` | `create:andesite_casing` | ✓ |
+| 80 | torch at x=6 | `minecraft:torch` | `minecraft:torch` | ✓ |
+| 80 | nothing left at start | `minecraft:air` | `minecraft:air` | ✓ |
+
+#### `cart_drill_breaks_on_the_way`: MATCH (4/4)
+
+Both assemblers point east (backwards): a cart carries planks, slime on them and an east-facing drill stuck to the slime, facing the way it runs; stone stands in the drill's way at x=4: the drill breaks it (the cart waits), and the contraption is put down at x=10.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | stone in the way | `minecraft:air` | `minecraft:air` | ✓ |
+| 300 | planks at x=10 | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 300 | slime at x=10 | `minecraft:slime_block` | `minecraft:slime_block` | ✓ |
+| 300 | drill at x=11 | `create:mechanical_drill[facing=east]` | `create:mechanical_drill[facing=east]` | ✓ |
+
+#### `cart_drill_trails_behind`: MATCH (4/4)
+
+The same, but both assemblers point west (the default): the contraption turns half round to face west while the cart runs east, so the drill trails and the stone stays; put down unturned at x=10.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | stone in the way | `minecraft:stone` | `minecraft:stone` | ✓ |
+| 300 | planks at x=10 | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 300 | slime at x=10 | `minecraft:slime_block` | `minecraft:slime_block` | ✓ |
+| 300 | drill at x=11 | `create:mechanical_drill[facing=east]` | `create:mechanical_drill[facing=east]` | ✓ |
+
+#### `cart_rotation_locked`: MATCH (4/4)
+
+As cart_drill_trails_behind, but the first assembler's movement mode is rotation locked (ScrollValue 2): the contraption keeps its turn, the drill leads and breaks the stone.
+
+
+| tick | probe | Create (oracle) | Horizon port | |
+|---:|---|---|---|---|
+| 300 | stone in the way | `minecraft:air` | `minecraft:air` | ✓ |
+| 300 | planks at x=10 | `minecraft:oak_planks` | `minecraft:oak_planks` | ✓ |
+| 300 | slime at x=10 | `minecraft:slime_block` | `minecraft:slime_block` | ✓ |
+| 300 | drill at x=11 | `create:mechanical_drill[facing=east]` | `create:mechanical_drill[facing=east]` | ✓ |
+
+
 ### contraptions_more
 
 #### `chassis_linear_group`: MATCH (18/18)
@@ -2151,7 +2308,7 @@ Clockwork bearing facing south at 7:30 (day time 1500), 16 rpm: a casing with a 
 | 105 | block (0, 1, 2) | `minecraft:air` | `minecraft:air` | ✓ |
 | 105 | block (4, 1, 2) | `minecraft:air` | `minecraft:air` | ✓ |
 
-#### `deployer_piston_paves`: MISMATCH (17/26)
+#### `deployer_piston_paves`: MATCH (26/26)
 
 A piston carries a down-facing deployer (USE) and a chest of 16 cobblestone: the deployer takes cobblestone from the chest and places it on the ground under each block it reaches.
 
@@ -2160,13 +2317,13 @@ A piston carries a down-facing deployer (USE) and a chest of 16 cobblestone: the
 |---:|---|---|---|---|
 | 300 | offset +300 | `6.0` | `6.0` | ✓ |
 | 300 | paved x=1 | `minecraft:air` | `minecraft:air` | ✓ |
-| 300 | paved x=2 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
-| 300 | paved x=3 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
-| 300 | paved x=4 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
-| 300 | paved x=5 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
-| 300 | paved x=6 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
-| 300 | paved x=7 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
-| 300 | paved x=8 | `minecraft:cobblestone` | `minecraft:air` | **✗** |
+| 300 | paved x=2 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 300 | paved x=3 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 300 | paved x=4 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 300 | paved x=5 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 300 | paved x=6 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 300 | paved x=7 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
+| 300 | paved x=8 | `minecraft:cobblestone` | `minecraft:cobblestone` | ✓ |
 | 300 | paved x=9 | `minecraft:air` | `minecraft:air` | ✓ |
 | 300 | chest at x=1 | no block entity | no block entity | ✓ |
 | 300 | deployer hand at x=2 | `None` | `None` | ✓ |
@@ -2180,8 +2337,8 @@ A piston carries a down-facing deployer (USE) and a chest of 16 cobblestone: the
 | 300 | deployer hand at x=6 | `None` | `None` | ✓ |
 | 300 | chest at x=6 | no block entity | no block entity | ✓ |
 | 300 | deployer hand at x=7 | `None` | `None` | ✓ |
-| 300 | chest at x=7 | cobblestone x9 | cobblestone x15 | **✗** |
-| 300 | deployer hand at x=8 | empty | count x1, id xminecraft:cobblestone | **✗** |
+| 300 | chest at x=7 | cobblestone x9 | cobblestone x9 | ✓ |
+| 300 | deployer hand at x=8 | empty | empty | ✓ |
 | 300 | chest at x=8 | no block entity | no block entity | ✓ |
 | 300 | deployer hand at x=9 | `None` | `None` | ✓ |
 
