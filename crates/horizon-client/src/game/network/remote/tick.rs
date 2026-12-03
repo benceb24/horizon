@@ -138,6 +138,8 @@ impl Game<'_> {
         }
         self.tick_subtitles();
         self.tick_client_load();
+        // Carried by the moving structure it stands on, before it moves itself.
+        self.carry_local_player();
         let entity_collisions = self.player_entity_collisions();
         // Those added before it tick before it: their pushes reach this move.
         let pushed = pushed_after.add_vector(self.remote_pushes(true));

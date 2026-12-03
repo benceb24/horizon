@@ -48,6 +48,12 @@ impl Game<'_> {
                     .filter(|b| Some(b.id) != self.riding)
                     .map(super::boats::Boat::bounds),
             )
+            // Moving structures' blocks within reach of this tick's move.
+            .chain(self.moving_structure_boxes({
+                let (lo, hi) = (p.bounds().min_position(), p.bounds().max_position());
+                let r = 4.0 + p.velocity.x.abs().max(p.velocity.y.abs()).max(p.velocity.z.abs());
+                [lo.x - r, lo.y - r, lo.z - r, hi.x + r, hi.y + r, hi.z + r]
+            }))
             .collect()
     }
     /// `EntityGetter.getEntityCollisions` for a mover that is neither a player nor a
@@ -63,6 +69,14 @@ impl Game<'_> {
             .filter(|m| stops_movers(m))
             .map(|m| m.bounds())
             .chain(self.boats.iter().map(super::boats::Boat::bounds))
+            .chain(self.moving_structure_boxes([
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::INFINITY,
+            ]))
             .collect()
     }
     /// [`Self::item_entity_collisions`] for an armor stand, which mobs can ride

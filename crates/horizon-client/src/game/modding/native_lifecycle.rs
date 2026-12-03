@@ -228,11 +228,13 @@ impl Game<'_> {
         }
         self.attachment_indexes.clear();
         self.passages.retire_world();
+        self.moving_structures.retire_world();
         self.native_lifecycle
             .begin_open(self.native_lifecycle_authority());
     }
 
     pub(super) fn native_lifecycle_world_ready(&mut self) {
+        self.moving_structures_ready();
         if let Some(context) = self.native_lifecycle.world_open_ready() {
             self.native_server_started(context.authority == Authority::DedicatedServer);
         }
@@ -249,6 +251,7 @@ impl Game<'_> {
         }
         self.attachment_indexes.clear();
         self.passages.retire_world();
+        self.moving_structures.retire_world();
         self.resident_entities.table.get_mut().reset();
     }
 
@@ -262,6 +265,7 @@ impl Game<'_> {
         }
         self.attachment_indexes.clear();
         self.passages.retire_world();
+        self.moving_structures.retire_world();
         self.resident_entities.table.get_mut().reset();
     }
 
@@ -278,6 +282,7 @@ impl Game<'_> {
         }
         self.attachment_indexes.clear();
         self.passages.retire_world();
+        self.moving_structures.retire_world();
         self.resident_entities.table.get_mut().reset();
         super::cauldron_interactions::clear();
         self.clear_composter_randoms();

@@ -1,0 +1,162 @@
+# Moving structures
+
+A moving structure is a set of blocks a server mod takes out of a level and moves as one rigid body:
+Create's contraptions (a mechanical bearing's windmill, a mechanical piston's slab, a gantry, a rope
+pulley, a minecart contraption). The engine keeps the structure, moves and turns it, draws it on
+every Horizon client near it, lets players and entities stand on it and be pushed by it, saves it
+with the world, and puts its blocks back when the mod asks. The mod decides when to assemble, how
+the structure moves and when to stop, as Create's controllers do.
+
+```rust,ignore
+use mod_api::{StructureAssembly, StructureMotion, StructurePose, quaternion_axis_angle};
+
+// In a hook of the level the blocks are in (a block entity tick, `level_tick_post`, a command):
+let assembly = StructureAssembly::new(anchor, positions, [0.5, 0.5, 0.5]) // turn about the anchor's centre
+    .with_kind("create:bearing")
+    .with_data(my_data);
+let id = host.assemble_structure(level, &assembly)?;
+
+// Each tick, drive it: a bearing sets its angle...
+let info = host.structure_info(id).unwrap();
+host.set_structure_pose(id, StructurePose {
+    position: info.pose.position,
+    rotation: quaternion_axis_angle([0.0, 1.0, 0.0], angle_degrees),
+})?;
+// ...or let the engine move it with no call per tick.
+host.set_structure_motion(id, StructureMotion {
+    spin_axis: [0.0, 1.0, 0.0],
+    spin_degrees: 4.5,
+    ..StructureMotion::default()
+})?;
+
+// Later, from a hook of the same level: blocks go back, turned to the nearest quarter turns.
+let report = host.disassemble_structure(id)?;
+```
+
+All of it is on `ServerHost` and works the same from a native and a WebAssembly mod. A call crosses the
+wasm boundary once per structure, never once per block: a driven structure costs one
+`set_structure_pose` per tick, a steadily moving one none.
+
+## Coordinates
+
+Blocks are kept at **local positions** relative to the **anchor** (`StructureAssembly::anchor`, local
+`[0, 0, 0]`). The **pivot** is a local point (relative to the anchor's corner) the structure turns
+about. Its **pose** is where the pivot is in the level and its turn, a unit quaternion `[x, y, z, w]`:
+
+```text
+world = pose.position + rotation * (local - pivot)
+```
+
+A new structure starts at `anchor + pivot`, unturned, so nothing moves on assembly. Quaternions turn
+counterclockwise looking from the axis' positive end (`quaternion_axis_angle([0, 1, 0], 90)` takes
+south to east, vanilla's `Rotation.COUNTERCLOCKWISE_90`). The vocabulary has the plain maths a mod
+needs without asking the game: `quaternion_axis_angle`, `quaternion_mul`, `quaternion_rotate`,
+`quaternion_inverse`, `pose_to_world` and `pose_to_local`, and on `MovingStructureInfo` the methods
+`to_world`, `to_local` and `world_block` (the level block a carried block's centre is in now).
+
+## Assembly
+
+`host.assemble_structure(level, &assembly)` reads every position's state and block entity data, then
+removes the blocks as a piston moves them (no drops, contents kept, `UPDATE_MOVE_BY_PISTON`), and
+only then tells their neighbours, so a torch or a rail on a carried block does not pop off on the
+way. Air is left out; a waterlogged block leaves its water behind. Which blocks to carry is the mod's
+decision (Create's `BlockMovementChecks`: attached blocks, chassis, glue): the engine moves what it is
+given.
+
+It refuses with nothing changed, as `MovingStructureError`:
+
+| Refusal | When |
+| --- | --- |
+| `Unavailable`, `Stale` | Off a server, or a level handle from an earlier open of the world |
+| `LevelNotActive` | The level is not the one being ticked: call from a hook of that level |
+| `Empty` | Every position was air |
+| `TooManyBlocks { limit: 4096 }` | More blocks than `MOVING_STRUCTURE_MAX_BLOCKS` |
+| `TooFar { limit: 64 }` | A block more than `MOVING_STRUCTURE_MAX_REACH` from the anchor along an axis |
+| `NotLoaded { pos }` | A position outside the build height or in a chunk not loaded |
+| `LevelFull { limit: 256 }` | The level already has `MOVING_STRUCTURE_MAX_PER_LEVEL` structures |
+| `NotFinite` | A pivot, pose or motion with NaN or infinity, or a rotation not of unit length |
+
+`StructureAssembly::kind` is your own name for the structure (`create:bearing`) and `data` your own
+compound; both are saved with it and come back in `MovingStructureInfo`.
+
+## Moving
+
+- `set_structure_pose(id, pose)` puts it there now. Clients draw it moving there smoothly over the
+  tick. A rotation within 1e-3 of unit length is normalised; a longer or shorter one is refused.
+- `set_structure_motion(id, motion)` makes the engine add `velocity` (blocks per tick) to its position
+  and turn it `spin_degrees` about `spin_axis` (through the pivot) every server tick, before the
+  level's entities tick, until it is set again. `StructureMotion::default()` stops it.
+
+The engine does not stop a structure at a wall: like Create's bearing and piston, the controller
+checks where it may go. A disassembly into an occupied place drops what can't be placed.
+
+## Disassembly
+
+`host.disassemble_structure(id)` snaps the turn to the nearest of the 24 quarter-turn orientations
+(`nearest_quarter_turns`) and the anchor to the nearest block, then places each block at its turned
+position: its state turned with it (vanilla's `BlockState.rotate` about y, which mods' `rotate` part
+answers; the `facing` and `axis` properties about x and z, kept where the block has no such value),
+its block entity data loaded back, neighbours told once every block is in. A place taken by a block
+that can't be replaced (not air or a replaceable block) gets the carried block's loot dropped there
+instead, as Create drops it. The `DisassemblyReport` gives where the anchor landed, the quarter turns
+used (about x, then y, then z), and how many blocks were placed and dropped. The structure is gone
+after, and its clients forget it.
+
+Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outside its level's tick.
+
+## Reading structures
+
+- `structure_info(id)`: level, kind, origin (the anchor's place at assembly), pivot, pose, motion,
+  block count, local bounds and the mod's data.
+- `structure_blocks(id)`: every `CarriedBlock` (local position, state, block entity data). They don't
+  change while it moves, so read them once: a drill or a harvester keeps the positions of its actors
+  and works out each tick where they are with `info.world_block(pos)`, then acts on the level there.
+- `level_structures(level)`: the level's structures, oldest first. Structures are saved with the world
+  (`data/horizon/moving_structures.dat`) and keep their numbers, so after a load a mod finds its own
+  again by number (kept in a controller's block entity) or by `kind`.
+- `set_structure_data(id, data)` replaces the mod's data; clients get it with the structure.
+- On a client, `host.client_structures()` lists the structures the client was sent with their pose
+  this tick and the server's mod data: what a client mod draws extra parts on.
+
+## What touches a structure
+
+- **Collision.** Each carried block's collision boxes stop the window's player and the server's items,
+  primed TNT and falling blocks as a boat's box does (`EntityGetter.getEntityCollisions`), so they
+  stand on it, walk on it and bump into it. A turned block's box is the box round its turned corners:
+  exact for quarter turns and for any turn about the vertical axis (a turntable's top stays flat),
+  a little large between quarter turns about a horizontal one. Gaps between blocks stay open.
+- **Carrying.** A player, item or mob standing on a structure moves with the point it stands on,
+  turned with it: a player on a turning platform goes round and turns its view with it. The window's
+  player is carried by its client before it moves (its moves are its own), items and mobs by the
+  server.
+- **Pushing.** What a structure moves into is pushed out of it the shortest way, upward first, so a
+  piston-moved slab shoves a player and a rising platform lifts what is on it.
+- **The server's checks.** Standing on a structure counts as ground for the floating kick and the
+  anticheat's ground check.
+
+## On clients
+
+The server tells each Horizon client a structure once it tracks the chunk of its pivot or one beside
+it (`horizon:structure_sync`), then its pose each tick it moved, and forgets it for that client when
+the client stops tracking it or it is disassembled. This works the same for single player (its
+server thread), LAN guests and dedicated servers. A vanilla client is never sent structures and sees
+the blocks vanish on assembly and come back on disassembly.
+
+The client meshes a structure's blocks once from their baked models, leaving out faces between two of
+its solid blocks, and moves the mesh to the pose between the last tick's and this tick's each frame.
+Each block is lit by the level's light where it is now. Block entities are drawn by their block model
+only (a chest's block entity renderer, a sign's text and mod block entity renderers are not drawn yet).
+
+## Limits and what is not there yet
+
+- A structure is not an entity: it has no `EntityRef`, no seats or passengers (use your own seat
+  entity and move it with the structure), and entity selectors do not find it.
+- Carried blocks don't tick and their block entities don't run while carried (Create's
+  `MovementBehaviour` actors are the mod's: read the blocks and act on the level).
+- Mobs' own movement does not collide with structures yet: they are pushed out and carried by the
+  server's pass each tick, but a mob walking into a structure's side is pushed back rather than
+  stopped.
+- A structure does not stop at a wall, and crossing into another level is not supported.
+- The design for a fuller carrier (`docs/design/mod-api/moving-structures.md` in the repository, and
+  its disabled pieces in `horizon-world::carrier`) remains the long-term direction: transactional
+  ownership, oriented-box contact with swept stops, carried block entities that tick.
