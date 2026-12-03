@@ -73,6 +73,13 @@ pub fn answer(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -
         {
             success
         }
+        // `MechanicalCrafterBlock.useItemOn` on its front (not the wrench or an arm).
+        "mechanical_crafter"
+            if level.block_property(host, click.pos, "facing").and_then(|f| Dir::parse(&f)) == Some(face)
+                && held != Some("create:mechanical_arm") =>
+        {
+            success
+        }
         // `BeltConnectorItem.useOn` on a shaft.
         "shaft" if held == Some("create:belt_connector") => success,
         _ => None,

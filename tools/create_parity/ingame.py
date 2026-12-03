@@ -259,8 +259,207 @@ def check_buckets():
     return out
 
 
+def inventory_count(item):
+    inv = ctl('inventory')
+    return json.dumps(inv).count(item), inv
+
+
+def count_of(item):
+    """How many of `item` the player has, from `clear @s <item> 0` (it counts without clearing)."""
+    out = cmd(f'clear @s {item} 0')
+    digits = [int(w) for w in out.replace('.', ' ').split() if w.isdigit()]
+    return digits[0] if digits else 0
+
+
+def check_casing():
+    """`create:item_application` by hand: andesite alloy on a stripped log makes an andesite casing."""
+    x, z = 120, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 4} {Y} {z + 4} minecraft:stripped_oak_log[axis=y]')
+    hold('create:andesite_alloy', 4)
+    ctl('interact', x + 4, Y, z + 4, 'north')
+    wait_ticks(4)
+    state = block(x + 4, Y, z + 4)
+    left = count_of('create:andesite_alloy')
+    out = [('andesite alloy on a stripped log makes an andesite casing', 'andesite_casing' in state, state),
+           ('one alloy is used (survival)', left == 3, f'{left} left')]
+    cmd(f'setblock {x + 6} {Y} {z + 4} minecraft:stripped_spruce_wood[axis=x]')
+    hold('minecraft:copper_ingot', 2)
+    ctl('interact', x + 6, Y, z + 4, 'north')
+    wait_ticks(4)
+    state = block(x + 6, Y, z + 4)
+    out.append(('a copper ingot on stripped wood makes a copper casing', 'copper_casing' in state, state))
+    cmd('gamemode creative')
+    return out
+
+
+def check_burner():
+    """The empty blaze burner: placed empty, and it captures a blaze."""
+    x, z = 140, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    cmd('difficulty easy')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    hold('create:empty_blaze_burner', 2)
+    ctl('place', x + 4, Y, z + 4)
+    wait_ticks(4)
+    state = block(x + 4, Y, z + 4)
+    out = [('the empty burner places a burner without a blaze', 'blaze_burner' in state and 'blaze=none' in state, state)]
+    cmd(f'summon minecraft:blaze {x + 4.5} {Y} {z + 2.5} {{NoAI:1b,Silent:1b}}')
+    wait_ticks(4)
+    blaze = [e for e in ctl('entities', 6, 'blaze').get('entities', [])]
+    if blaze:
+        ctl('interact-entity', blaze[0]['id'])
+        wait_ticks(4)
+    filled = count_of('create:blaze_burner')
+    gone = not ctl('entities', 6, 'blaze').get('entities', [])
+    out.append(('using it on a blaze captures it: a blaze burner, the blaze gone', filled == 1 and gone,
+                f'burners {filled}, blaze gone {gone}, {len(blaze)} found'))
+    hold('create:blaze_burner', 1)
+    ctl('place', x + 6, Y, z + 4)
+    wait_ticks(4)
+    state = block(x + 6, Y, z + 4)
+    out.append(('a blaze burner places with its blaze (smouldering)', 'blaze=smouldering' in state, state))
+    cmd('difficulty peaceful')
+    cmd('gamemode creative')
+    return out
+
+
+def check_sandpaper():
+    """Sand paper held in use polishes the rose quartz in the other hand."""
+    x, z = 160, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd('item replace entity @s weapon.offhand with create:rose_quartz 2')
+    hold('create:sand_paper', 1)
+    ctl('look', 0, 0)
+    ctl('use-item', '--hold', 2.5)
+    wait_ticks(5)
+    polished = count_of('create:polished_rose_quartz')
+    raw = count_of('create:rose_quartz')
+    paper = cmd('data get entity @s SelectedItem')
+    out = [('holding use polishes one rose quartz', polished == 1 and raw == 1, f'polished {polished}, raw {raw}'),
+           ('the paper wears by one', 'damage' in paper and '1' in paper, paper[:200])]
+    cmd('gamemode creative')
+    return out
+
+
+def check_wrench_drops():
+    """A sneaking wrench picks up a block that needs a pickaxe (it used to drop nothing)."""
+    x, z = 180, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:mechanical_press[facing=north]')
+    hold('create:wrench', 1)
+    ctl('key', 'shift', 'down')
+    time.sleep(0.3)
+    ctl('interact', x + 4, Y, z + 4, 'north')
+    ctl('key', 'shift', 'up')
+    wait_ticks(4)
+    got = count_of('create:mechanical_press')
+    gone = 'air' in block(x + 4, Y, z + 4)
+    cmd('gamemode creative')
+    return [('sneak-wrenching a press picks it up into the inventory', got == 1 and gone, f'{got} in inventory, removed {gone}')]
+
+
+def check_belts():
+    """A broken belt part on a pulley drops its shaft; creative placement keeps the connector."""
+    x, z = 200, 0
+    arena(x, z)
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 3} {Y} {z + 4} create:shaft[axis=z]')
+    cmd(f'setblock {x + 6} {Y} {z + 4} create:shaft[axis=z]')
+    hold('create:belt_connector', 1)
+    ctl('interact', x + 3, Y, z + 4, 'north')
+    ctl('interact', x + 6, Y, z + 4, 'north')
+    wait_ticks(4)
+    belt = block(x + 4, Y, z + 4)
+    kept = count_of('create:belt_connector')
+    out = [('the connector lays a belt and creative keeps the connector', 'belt' in belt and kept == 1, f'{belt} kept {kept}')]
+    cmd(f'setblock {x + 3} {Y} {z + 4} minecraft:air destroy')
+    wait_ticks(4)
+    items = cmd(f'execute if entity @e[type=item,x={x + 3},y={Y},z={z + 4},distance=..3,nbt={{Item:{{id:"create:shaft"}}}}]')
+    out.append(('breaking the start part drops its shaft', 'passed' in items.lower() or 'test passed' in items.lower(), items))
+    return out
+
+
+def check_crafters():
+    """Four crafters placed against each other point their arrows together and craft a table."""
+    x, z = 220, 0
+    arena(x, z)
+    cmd('gamemode survival')
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 4} {Y} {z + 4} minecraft:chest')
+    for p in [(4, 1), (5, 1), (4, 2), (5, 2)]:
+        cmd(f'setblock {x + p[0]} {Y + p[1]} {z + 4} create:mechanical_crafter[facing=north,pointing=down]')
+    cmd(f'setblock {x + 5} {Y + 1} {z + 4} create:mechanical_crafter[facing=north,pointing=right]')
+    # Crafters have no shaft: a cogwheel beside them drives them.
+    cmd(f'setblock {x + 3} {Y + 1} {z + 4} create:cogwheel[axis=z]')
+    cmd(f'setblock {x + 3} {Y + 1} {z + 5} create:creative_motor[facing=north]{{ScrollValue:64}}')
+    wait_ticks(4)
+    hold('minecraft:oak_planks', 4)
+    for p in [(4, 1), (5, 1), (4, 2), (5, 2)]:
+        ctl('interact', x + p[0], Y + p[1], z + 4, 'north')
+        wait_ticks(2)
+    planks = count_of('minecraft:oak_planks')
+    wait_ticks(300)
+    chest = nbt(x + 4, Y, z + 4, 'Items')
+    cmd('gamemode creative')
+    return [("a click on each crafter's front puts one plank in", planks == 0, f'{planks} planks left'),
+            ('they craft a crafting table into the chest', 'crafting_table' in chest, chest)]
+
+
+def check_goggles():
+    """Goggles worn on the head; looking at a motor shows the goggle overlay (screenshot)."""
+    x, z = 240, 0
+    arena(x, z)
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=east]')
+    cmd(f'setblock {x + 5} {Y} {z + 4} create:speedometer[facing=north]')
+    cmd(f'setblock {x + 6} {Y} {z + 4} create:mechanical_press[facing=east]')
+    hold('create:goggles', 1)
+    ctl('use-item')
+    wait_ticks(4)
+    head = json.dumps(ctl('inventory'))
+    worn = 'goggles' in head and '"armor"' in head and head.index('goggles') > head.index('"armor"')
+    ctl('look-at-block', x + 5, Y, z + 4, 'north')
+    time.sleep(1)
+    shot = WORK / 'goggles.png'
+    ctl('screenshot', str(shot))
+    cmd(f'setblock {x + 5} {Y} {z + 3} minecraft:comparator[facing=south]')
+    wait_ticks(4)
+    comparator = block(x + 5, Y, z + 3)
+    return [('using goggles puts them on the head', worn, head[:160]),
+            ('a comparator reads the speedometer', 'powered=true' in comparator, comparator),
+            ('overlay screenshot taken (look at it)', shot.exists(), str(shot))]
+
+
+def check_turntable():
+    x, z = 260, 0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:turntable')
+    cmd(f'setblock {x + 4} {Y - 1} {z + 4} create:creative_motor[facing=up]')
+    cmd(f'summon minecraft:pig {x + 4.5} {Y + 0.5} {z + 4.5} {{NoAI:1b,Rotation:[0f,0f]}}')
+    wait_ticks(40)
+    rot = cmd(f'data get entity @e[type=pig,limit=1,sort=nearest,x={x + 4},y={Y},z={z + 4}] Rotation')
+    return [('a pig on a turning turntable turns', '0.0f, 0.0f' not in rot and 'Rotation' not in rot[:0], rot)]
+
+
 CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water_wheel, 'saw': check_saw, 'encase_crank': check_encase_crank,
-          'buckets': check_buckets}
+          'buckets': check_buckets, 'casing': check_casing, 'burner': check_burner, 'sandpaper': check_sandpaper,
+          'wrench_drops': check_wrench_drops, 'belts': check_belts, 'crafters': check_crafters, 'goggles': check_goggles,
+          'turntable': check_turntable}
 
 
 def main():

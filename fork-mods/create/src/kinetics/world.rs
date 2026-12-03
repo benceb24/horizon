@@ -450,6 +450,21 @@ impl Kinetics {
         data.insert(CAPACITY.into(), f32_tag(capacity));
         data.insert(SOURCE.into(), Tag::Int(source));
         let _ = entity.merge_data(host, data);
+        // Gauges tell comparators when their dial moves (`GaugeBlock.getAnalogOutputSignal`).
+        let block = level.block(&*host, pos).map(|b| b.id(&*host)).unwrap_or_default();
+        if matches!(block.as_str(), "create:speedometer" | "create:stressometer") {
+            let signal = crate::goggles::gauge_signal(block == "create:stressometer", speed, stress, capacity, overstressed);
+            let old = crate::goggles::GAUGE_SIGNALS
+                .lock()
+                .unwrap()
+                .get_or_insert_with(Default::default)
+                .insert(pos, signal);
+            if old != Some(signal)
+                && let Some(state) = level.block_state(&*host, pos)
+            {
+                let _ = level.update_neighbors(host, pos, state, mod_api::NeighbourUpdate::OutputSignal);
+            }
+        }
     }
 }
 

@@ -1,7 +1,11 @@
 //! Create's processing: recipes read from data, and the machines that use them.
+pub mod application;
+pub mod assembly;
 pub mod basin;
 pub mod burner;
+pub mod burner_item;
 pub mod crusher;
+pub mod crafter;
 pub mod depot;
 pub mod drill;
 pub mod fan;
@@ -10,5 +14,6 @@ pub mod millstone;
 pub mod mixer;
 pub mod press;
 pub mod recipes;
+pub mod sandpaper;
 pub mod saw;
 pub mod tree_saw;

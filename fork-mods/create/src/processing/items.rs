@@ -16,6 +16,9 @@ pub fn item_id(host: &dyn Host, stack: &ItemStack) -> String {
 }
 
 pub fn stack_of(host: &dyn Host, id: &str, count: u32) -> Option<ItemStack> {
+    if id.contains('|') {
+        return super::assembly::decode(host, id, count);
+    }
     ItemStack::new(host.item_key(&ident(id)?)?, count)
 }
 

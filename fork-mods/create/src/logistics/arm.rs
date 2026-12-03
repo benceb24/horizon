@@ -150,7 +150,10 @@ impl Kind {
             }
             Kind::BlazeBurner => id == "create:blaze_burner",
             Kind::Chute => matches!(id.as_str(), "create:chute" | "create:smart_chute"),
-            Kind::CrushingWheels => id == "create:crushing_wheel_controller",
+            Kind::CrushingWheels => {
+                id == "create:crushing_wheel_controller"
+                    || id == "minecraft:air" && crate::processing::crusher::is_gap(host, level, pos)
+            }
             Kind::Deployer => id == "create:deployer",
             Kind::Depot => matches!(id.as_str(), "create:depot" | "create:weighted_ejector"),
             Kind::Funnel => {
@@ -288,6 +291,23 @@ impl Point {
     ) -> Option<ItemStack> {
         match self.kind {
             Kind::Belt => belt::insert_from_side(host, level, self.pos, Dir::Up, stack, 0.0, simulate),
+            Kind::CrushingWheels => {
+                // `CrushingWheelPoint`: into the controller's inventory while it is empty. The
+                // port's wheels take what falls into their gap: the stack is dropped there.
+                let p = [self.pos[0] as f64, self.pos[1] as f64, self.pos[2] as f64];
+                let busy = level
+                    .entities_in(&*host, p, [p[0] + 1.0, p[1] + 1.0, p[2] + 1.0])
+                    .unwrap_or_default()
+                    .into_iter()
+                    .any(|e| host.item_entity(e).is_some());
+                if busy {
+                    return Some(stack);
+                }
+                if !simulate {
+                    let _ = level.spawn_item(host, p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, stack, 0);
+                }
+                None
+            }
             Kind::Funnel => {
                 // `FunnelPoint.insert`: into what the funnel sits on, unless it is powered.
                 let prop = |host: &dyn Host, k: &str| level.block_property(host, self.pos, k);

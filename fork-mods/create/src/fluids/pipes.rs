@@ -395,3 +395,26 @@ mod tests {
         assert!(floor.open_at(Direction::East) && !floor.open_at(Direction::Up));
     }
 }
+
+/// `FluidValveBlockEntity.pointer` (`LerpedFloat`, saved as `Pointer` `{Value, Target, Speed}`):
+/// chases 1 while turning forwards, 0 otherwise, linearly at `clamp(|rpm| / 16 / 20, 0, 1)`.
+/// Its value and whether it moved.
+pub fn valve_pointer(nbt: &mut mod_api::Compound, speed: f32) -> (f32, bool) {
+    use mod_api::Tag;
+    let mut pointer = match nbt.get(&"Pointer".into()) {
+        Some(Tag::Compound(c)) => c.clone(),
+        _ => mod_api::Compound::new(),
+    };
+    let value = crate::kinetics::world::get_f32(&pointer, "Value");
+    let target: f32 = if speed > 0.0 { 1.0 } else { 0.0 };
+    let step = (speed.abs() / 16.0 / 20.0).clamp(0.0, 1.0);
+    let next = value + (target - value).clamp(-step, step);
+    let moved = next != value || pointer.get(&"Target".into()).is_none()
+        || crate::kinetics::world::get_f32(&pointer, "Target") != target;
+    let f = crate::kinetics::world::f32_tag;
+    pointer.insert("Value".into(), f(next));
+    pointer.insert("Target".into(), f(target));
+    pointer.insert("Speed".into(), f(step));
+    nbt.insert("Pointer".into(), Tag::Compound(pointer));
+    (next, moved)
+}

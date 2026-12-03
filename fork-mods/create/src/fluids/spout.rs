@@ -52,7 +52,8 @@ pub fn filling(
 ) -> Option<(u32, Option<ItemStack>)> {
     let id = items::item_id(host, item);
     let tags = HostTags(host);
-    for recipe in book.of(host, "create:filling").iter() {
+    let step = crate::processing::assembly::step_for(host, item, "create:filling");
+    for recipe in step.iter().chain(book.of(host, "create:filling").iter()) {
         if recipe.ingredients.len() != 1 || !recipe.ingredients[0].test(&id, &tags) {
             continue;
         }
@@ -74,7 +75,8 @@ pub fn filling(
 pub fn can_be_filled(host: &dyn Host, book: &Book, item: &ItemStack) -> bool {
     let id = items::item_id(host, item);
     let tags = HostTags(host);
-    book.of(host, "create:filling")
+    crate::processing::assembly::step_for(host, item, "create:filling").is_some()
+        || book.of(host, "create:filling")
         .iter()
         .any(|r| r.ingredients.len() == 1 && r.ingredients[0].test(&id, &tags))
         || matches!(id.as_str(), "minecraft:glass_bottle" | "minecraft:bucket")

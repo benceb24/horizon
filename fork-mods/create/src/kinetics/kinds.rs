@@ -224,6 +224,8 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "hose_pulley",
     "mechanical_arm",
     "deployer",
+    "fluid_valve",
+    "mechanical_crafter",
 ];
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
@@ -566,6 +568,27 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 impact: 4.0,
                 look: Look::HosePulley,
                 ..Desc::new(shaft.axis(), shaft.bit())
+            }
+        }
+        "mechanical_crafter" => {
+            // `MechanicalCrafterBlock` (`HorizontalKineticBlock`, `ICogWheel`): a small cog
+            // about its facing and no shaft (driven by cogs beside it), 2 su/rpm.
+            let f = facing()?;
+            Desc {
+                cog: Cog::Small,
+                impact: 2.0,
+                look: Look::EncasedCog,
+                ..Desc::new(f.axis(), 0)
+            }
+        }
+        "fluid_valve" => {
+            // `FluidValveBlock` (`DirectionalAxisKineticBlock`, no stress): a shaft across its
+            // facing; the pipe runs along the third axis.
+            let f = facing()?;
+            let a = gauge_axis(f, flag("axis_along_first"));
+            Desc {
+                look: Look::ShaftHalves,
+                ..Desc::new(a, both(a))
             }
         }
         "speedometer" | "stressometer" => {

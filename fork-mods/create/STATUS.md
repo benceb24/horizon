@@ -2,7 +2,51 @@
 
 Branches: `t3/create-wasm-port` (slices 1 to 4 part 1), `t3/continue-create-mod-port`,
 `t3/create-mod-fluids-logistics`, `t3/create-logistics-contraptions`, `t3/create-logistics-features`, `t3/create-player-interactions`,
-`t3/create-contraption-actors`, `t3/create-player-parity-qa` (this file's current state). Each slice ends built, checked and committed.
+`t3/create-contraption-actors`, `t3/create-player-parity-qa`, `t3/create-survival-progression` (this file's current state). Each slice ends built, checked and committed.
+
+## Survival progression round (`t3/create-survival-progression`)
+
+What a survival player needs to get through the ages, from the gameplay audit:
+
+- **Casings** (`processing/application.rs`, `ManualApplicationRecipe`): a `create:item_application`
+  recipe's held ingredient used on its block (andesite alloy, copper or brass on stripped logs and
+  wood, a sturdy sheet on a brass casing, string on a cardboard block) turns the block into the
+  result, one item used outside creative. Deployers already applied these.
+- **Blaze burners** (`processing/burner_item.rs`): the empty burner places the burner without a
+  blaze (its declaration's `block`, the placement rule reads the item), captures a blaze it is used
+  on (or a spawner of `#create:blaze_burner_capturable`).
+- **Sand paper** (`processing/sandpaper.rs`): held use (32 ticks, eating animation) polishes the
+  other hand's item or one lying ahead; letting go gives it back; the paper wears (8). Deployers
+  with sand paper polish what is under them. The item being polished is kept by player on the
+  server, not in the stack (a restart mid-use loses it).
+- **Sequenced assembly** (`processing/assembly.rs`): deployer, press, spout and saw steps, loops and
+  weighted results; the transitional item carries `create:sequenced_assembly` `{id, step, progress}`.
+- **Mechanical crafters** (`processing/crafter.rs`): Create's phases and countdowns, chains along
+  the arrows, grids, regular crafting first then `create:mechanical_crafting` (mirrored only when
+  allowed), clicks on the front (an item in, back out, slot covers, stopping a craft), redstone
+  start, the item capability (funnels, arms), placement against another crafter, the wrench on the
+  front turning the arrow, items drawn on the front. Crafters have no shaft: cogs beside them drive
+  them (as Create). Not yet: connected inputs, the arrow and lid drawing.
+- **Goggles** (`goggles.rs`): worn on the head (equippable); looking at a kinetic block shows
+  Create's goggle tooltip (stress impact, generator capacity, gauge speed and stress, tank fluid).
+  Gauges answer comparators (`getAnalogOutputSignal`), but a comparator read 0 in game: not working
+  yet.
+- **Fixes**: sneak-wrench pickup rolls `Block.getDrops` with the wrench (blocks needing a pickaxe
+  dropped nothing); a belt part on a pulley drops its shaft; the connector isn't used in creative;
+  the clipboard drops itself; wool counts as windmill sails; fans wash through waterlogged blocks,
+  pass `#create:fan_transparent` blocks and process depots; saws take stonecutting recipes; fluid
+  valves open and shut with their rotation (now kinetic); turntables turn what stands on them (not
+  seen working in game, and players aren't turned: no client call turns the view); arms feed the
+  gap of a crushing wheel pair; saws, drains, brass tunnels, crushing wheels and deployers' overflow
+  spill what they hold when broken.
+- Not changed, the audit was wrong: Create's hose pulley has no rope limit, and its crushing
+  wheels read one wheel's speed as the port does.
+
+Harness: `scenarios/progression.json` (sand paper on a deployer, a sequenced step, a sturdy sheet
+on a belt, saw stonecutting, a waterlogged fan catalyst, a fan over a depot, a valve opening, four
+crafters making a crafting table), all matching Create with real results. Full run: 179 of 180 match (`mixing_timing` within its 4-tick sample, as before). Player checks
+(`ingame.py casing burner sandpaper wrench_drops belts crafters goggles turntable`): all pass but
+the gauge comparator and the turntable; the goggle overlay was looked at in a screenshot.
 
 ## Player QA round (`t3/create-player-parity-qa`)
 

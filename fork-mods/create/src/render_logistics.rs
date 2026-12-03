@@ -620,3 +620,39 @@ pub fn draw_saw_items(host: &dyn mod_api::ClientHost, event: &mut mod_api::Block
     }
     draw.pop();
 }
+
+/// `MechanicalCrafterRenderer.renderItems`: the crafter's item (or the grid it gathers while
+/// crafting, half a block apart) lying on its front face.
+pub fn draw_crafter_items(host: &dyn mod_api::ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+    let Some(block) = host.block_state_string(event.state) else { return };
+    if !block.starts_with("create:mechanical_crafter") {
+        return;
+    }
+    let shown = crate::processing::crafter::shown(host, &event.entity.nbt);
+    if shown.is_empty() {
+        return;
+    }
+    let facing = block
+        .split(['[', ',', ']'])
+        .find_map(|kv| kv.strip_prefix("facing="))
+        .and_then(Dir::parse)
+        .unwrap_or(Dir::North);
+    // Turn +z (south) to the facing.
+    let yaw = match facing {
+        Dir::South => 0.0,
+        Dir::West => 270.0,
+        Dir::North => 180.0,
+        _ => 90.0,
+    };
+    let draw = &mut *event.draw;
+    draw.push();
+    draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.5, 0.5, 0.5]);
+    for ((x, y), stack) in &shown {
+        draw.push();
+        draw.translate([0.5 - *x as f32 * 0.5, 0.5 + *y as f32 * 0.5, 1.0 + 1.0 / 64.0]);
+        draw.scale([0.5, 0.5, 0.5]);
+        draw.item(stack, ItemDisplayContext::Fixed, None, 0);
+        draw.pop();
+    }
+    draw.pop();
+}

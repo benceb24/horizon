@@ -7,3 +7,4 @@ pub mod large_wheel;
 pub mod network;
 pub mod water;
 pub mod world;
+pub mod turntable;
