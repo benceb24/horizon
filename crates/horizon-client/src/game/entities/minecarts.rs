@@ -242,7 +242,10 @@ impl Game<'_> {
     /// sits in it. `getSlowdownFactor` (0.997) and the 0.75 speed scale key on
     /// this, not on who rides.
     fn cart_is_vehicle(&self, id: u32) -> bool {
-        self.riding == Some(id) || self.ridden_by_guest(id) || self.mob_rides(id)
+        self.riding == Some(id)
+            || self.ridden_by_guest(id)
+            || self.mob_rides(id)
+            || self.structure_rides(id)
     }
     /// `OldMinecartBehavior.moveAlongTrack`.
     fn move_along_track(
@@ -1801,7 +1804,7 @@ impl Game<'_> {
                 // isVehicle: a mob already sits in it. A player in another
                 // vehicle may board: `Entity.startRiding` leaves the old one.
                 let has_mob = !self.seated_passengers(id).is_empty();
-                if sneaking || self.ridden_by_guest(id) || has_mob {
+                if sneaking || self.ridden_by_guest(id) || has_mob || self.structure_rides(id) {
                     return false;
                 }
                 self.start_riding_target(

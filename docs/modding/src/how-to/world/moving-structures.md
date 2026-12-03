@@ -119,6 +119,10 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
 - `set_structure_block_entity(id, pos, nbt)` replaces the block entity data of the carried block at
   local `pos`: what a moving inventory holds (a drill filling a carried chest). It goes back into the
   level with the block on disassembly; clients aren't sent it.
+- `set_structure_vehicle(id, Some(entity))` seats the structure on an entity, as Create's
+  contraption entity rides a minecart: the vehicle counts as ridden (a minecart slows as a ridden
+  one and takes no other rider). The structure doesn't follow it by itself: the mod sets its pose
+  each tick. The seat isn't saved; seat it again after a load.
 - On a client, `host.client_structures()` lists the structures the client was sent with their pose
   this tick and the server's mod data: what a client mod draws extra parts on.
 

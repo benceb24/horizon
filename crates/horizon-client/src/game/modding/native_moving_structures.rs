@@ -243,6 +243,9 @@ pub(crate) struct MovingStructures {
     /// A client's copies its server removed since its last tick: they carry what stood on them
     /// one last time, to where they were put back, and are not drawn.
     pub(crate) leaving: Vec<Body>,
+    /// The server's: the entity (by id) each seated structure rides (`set_structure_vehicle`),
+    /// by the structure's number. Not saved.
+    pub(crate) vehicles: BTreeMap<u64, u32>,
 }
 
 impl MovingStructures {
@@ -941,6 +944,42 @@ impl Game<'_> {
         body.form_dirty = true;
         self.moving_structures.dirty = true;
         Ok(())
+    }
+
+    /// `ServerHost::set_structure_vehicle`.
+    pub(super) fn set_structure_vehicle(
+        &mut self,
+        id: MovingStructureId,
+        vehicle: Option<mod_api::EntityRef>,
+    ) -> Result<(), Refused> {
+        if !self.is_logical_server() {
+            return Err(Refused::Unavailable);
+        }
+        self.moving_structures_ready();
+        if !self.moving_structures.bodies.contains_key(&id.raw()) {
+            return Err(Refused::Unknown);
+        }
+        match vehicle {
+            Some(v) => {
+                if self.native_lifecycle.epoch() != Some(v.epoch()) {
+                    return Err(Refused::Unknown);
+                }
+                self.moving_structures.vehicles.insert(id.raw(), v.id());
+            }
+            None => {
+                self.moving_structures.vehicles.remove(&id.raw());
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a moving structure rides the entity `entity` (`set_structure_vehicle`).
+    pub(in crate::game) fn structure_rides(&self, entity: u32) -> bool {
+        let s = &self.moving_structures;
+        !s.vehicles.is_empty()
+            && s.vehicles
+                .iter()
+                .any(|(id, e)| *e == entity && s.bodies.contains_key(id))
     }
 
     /// `ServerHost::set_structure_block_entity`.
