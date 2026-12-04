@@ -14,17 +14,17 @@ from capture import DEFAULT_SPOTS, GameSession, find_bins, find_resources, parse
 
 
 def avg_maps(maps):
+    if not maps:
+        return {}
+    n = len(maps)
     keys = sorted({k for m in maps for k in m})
-    return {
-        k: round(sum(m[k] for m in maps if k in m) / sum(1 for m in maps if k in m), 4)
-        for k in keys
-    }
+    return {k: round(sum(m.get(k, 0.0) for m in maps) / n, 4) for k in keys}
 
 
 def classify_pass(name):
     """Geometry passes scale with kg; per-pixel passes scale with kp."""
     low = name.lower()
-    if low == "world" or "shadow" in low or "gbuffers" in low:
+    if low.startswith("world") or "shadow" in low or "gbuffers" in low:
         return "geometry"
     return "pixel"
 
@@ -59,19 +59,23 @@ def measure(pack, out_file, spots_file=DEFAULT_SPOTS, options_file=None,
             bench = game.ctl("bench", seconds, timeout=max(120, int(seconds) + 90))
             gpu_passes = bench.get("gpu_passes") or {}
             shader_passes = bench.get("shader_passes") or {}
+            fps = bench.get("avg_fps")
+            frame_ms = bench.get("p50_ms")
+            gpu_ms = (bench.get("gpu") or {}).get("avg_ms")
+            cpu_ms = (bench.get("cpu") or {}).get("avg_ms")
             results.append({
                 "spot": spot["id"],
                 "frames": bench.get("frames"),
-                "fps": bench.get("fps"),
-                "frame_ms": bench.get("frame_ms"),
-                "gpu_ms": bench.get("gpu_ms"),
-                "cpu_ms": bench.get("cpu_ms"),
+                "fps": round(fps, 2) if fps is not None else None,
+                "frame_ms": round(frame_ms, 4) if frame_ms is not None else None,
+                "gpu_ms": round(gpu_ms, 4) if gpu_ms is not None else None,
+                "cpu_ms": round(cpu_ms, 4) if cpu_ms is not None else None,
                 "gpu_passes": gpu_passes,
                 "shader_passes": shader_passes,
                 "shader_passes_total_ms": round(sum(shader_passes.values()), 4),
             })
             print(
-                f"{spot['id']}: fps={bench.get('fps')} gpu_ms={bench.get('gpu_ms')} "
+                f"{spot['id']}: fps={results[-1]['fps']} gpu_ms={results[-1]['gpu_ms']} "
                 f"world={gpu_passes.get('World')} shader_total={round(sum(shader_passes.values()), 3)}",
                 flush=True,
             )

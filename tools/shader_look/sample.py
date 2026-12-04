@@ -83,13 +83,12 @@ def sample_rect(width, height, bpp, rows, rect):
     sr = sg = sb = 0.0
     count = (x1 - x0) * (y1 - y0)
     lut = SRGB_TO_LINEAR
+    a, b = x0 * bpp, x1 * bpp
     for y in range(y0, y1):
         row = rows[y]
-        for x in range(x0, x1):
-            i = x * bpp
-            sr += lut[row[i]]
-            sg += lut[row[i + 1]]
-            sb += lut[row[i + 2]]
+        sr += sum(map(lut.__getitem__, row[a:b:bpp]))
+        sg += sum(map(lut.__getitem__, row[a + 1:b + 1:bpp]))
+        sb += sum(map(lut.__getitem__, row[a + 2:b + 2:bpp]))
     r, g, b = sr / count, sg / count, sb / count
     lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
     hex_col = f"#{linear_to_srgb_byte(r):02x}{linear_to_srgb_byte(g):02x}{linear_to_srgb_byte(b):02x}"

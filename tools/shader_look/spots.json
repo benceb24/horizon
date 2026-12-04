@@ -4,8 +4,8 @@
   "perf_size": [2560, 1440],
   "render_distance": 12,
   "ratios": {
-    "kg": 2.5,
-    "kp": 2.0
+    "kg": 5.43,
+    "kp": 2.08
   },
   "times": {
     "sunrise": 23400,
@@ -102,7 +102,7 @@
       "pos": [763.5, 162.0, -891.5],
       "yaw": -55.0,
       "pitch": 10.0,
-      "lod_distance": 48,
+      "lod_distance": 32,
       "rects": {
         "sky_zenith": [0.28, 0.04, 0.42, 0.14],
         "sky_horizon": [0.38, 0.36, 0.54, 0.42],

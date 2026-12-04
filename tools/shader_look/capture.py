@@ -283,7 +283,7 @@ def capture(pack, out_dir, spots_file=DEFAULT_SPOTS, options_file=None,
                 game.move_and_settle(spot["pos"], spot["yaw"], spot["pitch"], lod_distance=lod_dist)
                 for tname, ticks in times.items():
                     game.ctl("time", ticks)
-                    game.ctl("wait", 20)
+                    game.ctl("wait", 20 if lod_dist == 0 else 60)
                     png = out / f"{spot['id']}_{tname}.png"
                     if lod_dist == 0:
                         game.ctl("screenshot-sequence", seq_frames, step_ms, png, timeout=300)
