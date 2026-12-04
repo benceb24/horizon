@@ -98,6 +98,7 @@ class GameSession:
         self.game_dir.mkdir()
         self.sock_dir = Path(tempfile.mkdtemp(prefix="hzlk"))
         self.socket = self.sock_dir / "ctl.sock"
+        self.xvfb = None
 
         self.env = dict(
             os.environ,
@@ -154,6 +155,27 @@ class GameSession:
             return text
 
     def launch(self):
+        if (sys.platform.startswith("linux")
+                and not any(self.env.get(k) for k in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"))
+                and shutil.which("Xvfb")):
+            r_fd, w_fd = os.pipe()
+            self.xvfb = subprocess.Popen(
+                ["Xvfb", "-displayfd", str(w_fd), "-screen", "0", "1280x720x24", "-nolisten", "tcp", "-noreset"],
+                pass_fds=(w_fd,), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            os.close(w_fd)
+            buf = b""
+            while b"\n" not in buf:
+                chunk = os.read(r_fd, 64)
+                if not chunk:
+                    break
+                buf += chunk
+            os.close(r_fd)
+            disp = buf.decode().strip()
+            if not disp.isdigit():
+                err = self.xvfb.stderr.read().decode(errors="replace") if self.xvfb.stderr else ""
+                raise RuntimeError(f"Xvfb failed to start: {err}")
+            self.env["DISPLAY"] = f":{disp}"
         self.ctl(
             "launch", "--game", self.client_path, "--resources", self.resources,
             "--world", "look", "--seed", self.seed, "--creative", "--offscreen", "--wait",
@@ -175,7 +197,7 @@ class GameSession:
         self.ctl("key", "f1", "tap")
         self.ctl("wait", 10)
 
-    def move_and_settle(self, pos, yaw, pitch, lod_distance=0, max_wait=180):
+    def move_and_settle(self, pos, yaw, pitch, lod_distance=0, max_wait=240):
         x, y, z = pos
         self.ctl("command", f"tp @s {x} {y} {z} {yaw} {pitch}")
         self.ctl("look", yaw, pitch)
@@ -195,6 +217,7 @@ class GameSession:
             if not terrain_busy and not lod_busy:
                 break
             time.sleep(0.5)
+        self.ctl("command", "kill @e[type=!player]")
         self.ctl("wait", 40)
 
     def close(self):
@@ -202,11 +225,21 @@ class GameSession:
             self.ctl("quit", timeout=60, check=False)
         except (OSError, subprocess.SubprocessError):
             pass
+        if self.xvfb is not None:
+            self.xvfb.terminate()
+            try:
+                self.xvfb.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.xvfb.kill()
         shutil.rmtree(self.tmp, ignore_errors=True)
         shutil.rmtree(self.sock_dir, ignore_errors=True)
 
     def __enter__(self):
-        self.launch()
+        try:
+            self.launch()
+        except BaseException:
+            self.close()
+            raise
         return self
 
     def __exit__(self, *_):
