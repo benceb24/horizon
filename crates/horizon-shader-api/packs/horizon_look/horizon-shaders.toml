@@ -64,7 +64,7 @@ step = 0.05
 [[pages]]
 id = "main"
 name = "Color grading"
-items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth"]
+items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth", "water_reflections"] # WP3
 
 [budget]
 gpu_ms = 0.4
