@@ -1,3 +1,5 @@
+override water_reflections: bool = false;
+
 fn hl_water_depth(uv: vec2<f32>, depth: f32) -> f32 {
     let clip = vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0) - frame.jitter, depth, 1.0);
     let view = frame.projection_inverse * clip;
