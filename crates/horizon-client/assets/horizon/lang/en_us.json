@@ -1,4 +1,10 @@
 {
+  "Horizon Shaders": "Horizon Shaders",
+  "Color grading": "Color grading",
+  "Exposure": "Exposure",
+  "Contrast": "Contrast",
+  "Saturation": "Saturation",
+  "Warmth": "Warmth",
   "horizon.no_resources.title": "No prepared game files",
   "horizon.no_resources.prepare": "Prepare them with horizon-prepare --prepare, or pass --resources <folder>.",
   "horizon.no_resources.looked_in": "No prepared game files in %s",

@@ -2818,17 +2818,21 @@ impl Game<'_> {
         // presses plates.
         let spectator = self.spectator();
         let fake = self.lan_acting_fake;
-        let player_box = self.player.as_ref().filter(|_| !spectator && !fake).map(|p| {
-            let w = f64::from(p.dimensions.width) / 2.0;
-            (
-                [p.position.x - w, p.position.y, p.position.z - w],
-                [
-                    p.position.x + w,
-                    p.position.y + f64::from(p.dimensions.height),
-                    p.position.z + w,
-                ],
-            )
-        });
+        let player_box = self
+            .player
+            .as_ref()
+            .filter(|_| !spectator && !fake)
+            .map(|p| {
+                let w = f64::from(p.dimensions.width) / 2.0;
+                (
+                    [p.position.x - w, p.position.y, p.position.z - w],
+                    [
+                        p.position.x + w,
+                        p.position.y + f64::from(p.dimensions.height),
+                        p.position.z + w,
+                    ],
+                )
+            });
         let player_collision = self.player.as_ref().filter(|_| !spectator).map(|p| {
             let main_hand = self.inventory.get(self.selected).and_then(Option::as_ref);
             PlayerCollision {
@@ -11853,6 +11857,10 @@ pub(crate) fn run_with(
     let watchdog_api = marker_dir
         .as_deref()
         .and_then(|dir| horizon_client::gfx::safe_start::take_watchdog(dir, std::env::consts::OS));
+    #[cfg(feature = "horizon-extras")]
+    if options.execution_role.is_client() {
+        horizon_client_render::builtin_packs::install(&Game::shader_packs_dir());
+    }
     let mut early_settings = Settings::load(&Game::options_path());
     if device_loss_hold.is_some() {
         early_settings.horizon.safe_start = device_loss_hold;

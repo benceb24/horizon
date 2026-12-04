@@ -142,6 +142,7 @@ pub mod server_terrain;
 pub mod settings;
 pub mod settings_shell;
 pub mod shader_options;
+pub mod builtin_packs;
 pub mod shader_pack_list;
 pub mod shader_ui;
 pub mod signs;

@@ -227,7 +227,7 @@ fn native_screens(pack: &crate::shader_pack_list::Entry) -> Vec<PackScreen> {
                 title: if i == 0 {
                     lang::get(GENERAL)
                 } else {
-                    page.name.clone()
+                    lang::get(&page.name)
                 },
                 about: page.description.clone(),
                 items: reset(items, i == 0),
@@ -252,7 +252,7 @@ fn parts(item: Item, s: &Settings, screens: &[PackScreen]) -> (String, Option<St
     match item {
         Item::Pack(i) => {
             let pack = s.shader_packs.get(usize::from(i));
-            let name = pack.map_or_else(String::new, |p| p.title.clone());
+            let name = pack.map_or_else(String::new, |p| lang::get(&p.title));
             (name, Some(String::new()))
         }
         Item::Folder => (lang::get("pack.openFolder"), None),
@@ -274,7 +274,7 @@ fn parts(item: Item, s: &Settings, screens: &[PackScreen]) -> (String, Option<St
                     return (String::new(), None);
                 };
                 let value = crate::shader_pack_list::show_value(&o.kind, *v);
-                return (o.name.clone(), Some(value));
+                return (lang::get(&o.name), Some(value));
             }
             match classic(s).and_then(|o| Some((o, option_name(o, i)?))) {
                 Some((o, name)) => (plain(o.option_name(name)), Some(plain(o.value_text(name)))),
@@ -613,7 +613,7 @@ impl shell::Screen for ShaderScreen {
             }];
             let mut sheet = Sheet::new(Tab::Screen(i as u16), screen.title.clone(), about, groups);
             sheet.listed = screen.depth <= LISTED_DEPTH;
-            sheet.heading = (i == 0).then(|| lang::tr(PACK_HEADING, &[&pack_name(s)]));
+            sheet.heading = (i == 0).then(|| lang::tr(PACK_HEADING, &[&lang::get(pack_name(s))]));
             sheets.push(sheet);
         }
         ray_note(s, self.rays, &mut sheets);
