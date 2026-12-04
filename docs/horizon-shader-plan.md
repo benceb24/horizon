@@ -226,7 +226,7 @@ Everything else is a new file (the pack folder, `builtin_packs.rs`, `tools/shade
 | # | File | Package | Size | Why it can't live outside |
 | --- | --- | --- | --- | --- |
 | 1 | `crates/horizon-client-render/src/lib.rs` | WP1 | 1 line | Declares the new module |
-| 2 | The game's start, where the `shaderpacks` folder is first used (`shader_packs_dir` in `crates/horizon-client/src/game/runtime/`) | WP1 | 1–3 lines | One call to install the built-in pack |
+| 2 | The game's start, where the `shaderpacks` folder is first used (beside `shader_packs_dir`, `crates/horizon-client/src/game/interface/options.rs`) | WP1 | 1–3 lines | One call to install the built-in pack |
 | 3 | `crates/horizon-client-render/src/shader_ui.rs` | WP1 | about 6 lines | Pack, page and option names go through `lang::get`, falling back to the manifest's text |
 | 4 | `crates/horizon-client/assets/horizon/lang/en_us.json` | WP1–WP4, WP6 | about 30 keys, added | The translation-ready strings; other languages are left alone (machine text stays unreviewed) |
 | 5 | `docs/graphics.md` | WP5 | 1 line | Points to the new doc |
