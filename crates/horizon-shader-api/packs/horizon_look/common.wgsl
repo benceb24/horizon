@@ -12,10 +12,12 @@ fn hl_atmosphere(direction: vec3<f32>) -> vec3<f32> {
     let toward_sun = max(dot(direction, frame.sun_direction), 0.0);
     let twilight = 1.0 - smoothstep(0.04, 0.30, abs(sun_height));
     let band = (1.0 - smoothstep(0.0, 0.25, abs(direction.y))) * toward_sun;
-    let glow = pow(toward_sun, 16.0);
-    let sky = mix(horizon, zenith, elevation) +
-        vec3(0.95, 0.24, 0.045) * twilight * (0.48 * band + 0.40 * glow) +
-        vec3(0.16, 0.12, 0.07) * daylight * glow;
+    let sun_squared = toward_sun * toward_sun;
+    let sun_fourth = sun_squared * sun_squared;
+    let sun_eighth = sun_fourth * sun_fourth;
+    let glow = sun_eighth * sun_eighth;
+    let sky = mix(mix(horizon, zenith, elevation), vec3(0.88, 0.21, 0.055), 0.7 * twilight * band) +
+        vec3(0.72, 0.24, 0.07) * twilight * glow + vec3(0.16, 0.12, 0.07) * daylight * glow;
     return mix(sky, frame.fog_color, frame.rain);
 }
 
