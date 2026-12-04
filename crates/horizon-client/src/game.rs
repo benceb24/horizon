@@ -11857,10 +11857,6 @@ pub(crate) fn run_with(
     let watchdog_api = marker_dir
         .as_deref()
         .and_then(|dir| horizon_client::gfx::safe_start::take_watchdog(dir, std::env::consts::OS));
-    #[cfg(feature = "horizon-extras")]
-    if options.execution_role.is_client() {
-        horizon_client_render::builtin_packs::install(&Game::shader_packs_dir());
-    }
     let mut early_settings = Settings::load(&Game::options_path());
     if device_loss_hold.is_some() {
         early_settings.horizon.safe_start = device_loss_hold;

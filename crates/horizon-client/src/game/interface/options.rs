@@ -96,6 +96,8 @@ impl Game<'_> {
     /// This player's `options.txt`: in the game folder, or in `--player-dir` when several
     /// players share one (`logging::set_player_dir`).
     pub(super) fn options_path() -> std::path::PathBuf {
+        #[cfg(feature = "horizon-extras")]
+        horizon_client_render::builtin_packs::install(&Self::shader_packs_dir());
         // Splitscreen's second player has its own options (`split::options_path`).
         if let Some(path) = super::split::options_path() {
             return path;

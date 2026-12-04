@@ -6,7 +6,7 @@ api = "0.2"
 description = "Overworld skies, distance fog and color grading."
 authors = ["Horizon"]
 license = "MIT OR Apache-2.0"
-shared = ["look.wgsl", "common.wgsl"]
+shared = ["look.wgsl", "common.wgsl", "vertex.wgsl", "bloom_down.wgsl", "bloom_blur.wgsl"]
 
 [frame]
 fog = "pack"

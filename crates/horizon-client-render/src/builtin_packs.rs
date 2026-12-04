@@ -7,27 +7,72 @@ use std::path::Path;
 const REVISION: u32 = 1;
 const MARKER: &str = ".horizon-builtin";
 const FILES: &[(&str, &[u8])] = &[
-    ("LICENSE", include_bytes!("../../horizon-shader-api/packs/horizon_look/LICENSE")),
-    ("README.md", include_bytes!("../../horizon-shader-api/packs/horizon_look/README.md")),
-    ("bloom_blur.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/bloom_blur.wgsl")),
-    ("bloom_down.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/bloom_down.wgsl")),
-    ("common.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/common.wgsl")),
-    ("entity.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/entity.wgsl")),
-    ("horizon-shaders.toml", include_bytes!("../../horizon-shader-api/packs/horizon_look/horizon-shaders.toml")),
-    ("lighting.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/lighting.wgsl")),
-    ("look.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/look.wgsl")),
-    ("material.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/material.wgsl")),
-    ("sky.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/sky.wgsl")),
-    ("tonemap.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/tonemap.wgsl")),
-    ("vertex.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/vertex.wgsl")),
-    ("water.wgsl", include_bytes!("../../horizon-shader-api/packs/horizon_look/water.wgsl")),
+    (
+        "LICENSE",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/LICENSE"),
+    ),
+    (
+        "README.md",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/README.md"),
+    ),
+    (
+        "bloom_blur.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/bloom_blur.wgsl"),
+    ),
+    (
+        "bloom_down.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/bloom_down.wgsl"),
+    ),
+    (
+        "common.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/common.wgsl"),
+    ),
+    (
+        "entity.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/entity.wgsl"),
+    ),
+    (
+        "horizon-shaders.toml",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/horizon-shaders.toml"),
+    ),
+    (
+        "lighting.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/lighting.wgsl"),
+    ),
+    (
+        "look.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/look.wgsl"),
+    ),
+    (
+        "material.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/material.wgsl"),
+    ),
+    (
+        "sky.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/sky.wgsl"),
+    ),
+    (
+        "tonemap.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/tonemap.wgsl"),
+    ),
+    (
+        "vertex.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/vertex.wgsl"),
+    ),
+    (
+        "water.wgsl",
+        include_bytes!("../../horizon-shader-api/packs/horizon_look/water.wgsl"),
+    ),
 ];
 
-/// Keep packs with a missing marker, changed files, or extra files in the player's hands.
+/// Install once when startup first resolves the options path.
 pub fn install(shaderpacks: &Path) {
-    if let Err(error) = install_pack(shaderpacks) {
-        log::warn!("Could not install built-in shader pack horizon_look: {error}");
-    }
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        if let Err(error) = install_pack(shaderpacks) {
+            log::warn!("Could not install built-in shader pack horizon_look: {error}");
+        }
+    });
 }
 
 fn install_pack(shaderpacks: &Path) -> io::Result<()> {
