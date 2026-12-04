@@ -25,6 +25,10 @@ each game session in fresh `mktemp` scratch directories (`HORIZON_NO_AUDIO=1`, f
   sunlit/shadowed luminance ratio tables.
 - `perf.py`: runs `gpu-passes on` and `bench 10` at 2560×1440 native across the 3 perf
   spots (`plains`, `forest_edge`, `ocean_shore`) and applies `kg` / `kp` to estimate M5 ms.
+- `budget.py`: from a vanilla and a pack `perf.py` report at the same size, the pack's added
+  GPU time split into geometry (shadow passes, `--world-geometry` for a `[vertex]` stage) and
+  pixels, scaled to the M5; `--tonemap-native` for runs at an upscaler's render size. The
+  presets' numbers are in [docs/horizon-shaders.md](../../docs/horizon-shaders.md).
 
 ## Usage
 

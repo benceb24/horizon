@@ -9,7 +9,14 @@ const HL_MAT_TALL_TOP: u32 = 13u;
 const HL_MAT_VINES: u32 = 14u;
 const HL_MAT_LILY_PAD: u32 = 15u;
 
+// Off by default (the Medium preset): moving every corner of terrain costs about as much as
+// the shadow map on a GPU bound by geometry (docs/horizon-shaders.md).
+override hl_waving: bool = false;
+
 fn vertex(input: VertexInput) -> vec3<f32> {
+    if !hl_waving {
+        return input.position;
+    }
     let mat = input.material;
     if mat < HL_MAT_LEAVES || mat > HL_MAT_LILY_PAD || frame.dimension != 0 {
         return input.position;

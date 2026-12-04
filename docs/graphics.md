@@ -64,6 +64,8 @@ Every preset also turns on the optimizations that leave the picture as it is: as
 | Advanced | present mode, frame pacing, graphics API, translucent batching, performance overlay (FPS, frame/CPU/GPU times, the render thread's wait on the GPU and the display, frame-time graph) | `horizon-graphics.txt` |
 | HDR | HDR, calibration, black level, peak brightness, paper white, UI brightness, look | `horizon-graphics.txt` |
 
+Horizon Shaders, the pack that ships with the game, its presets and their cost: [horizon-shaders.md](horizon-shaders.md).
+
 Classic `shaders/` packs written for Distant Horizons draw Horizon's far terrain with their `dh_terrain` and `dh_water` programs: see [Distant terrain](#distant-terrain).
 
 Classic `shaders/` packs use GLSL. The translator allows up to 1024 active nesting steps while parsing

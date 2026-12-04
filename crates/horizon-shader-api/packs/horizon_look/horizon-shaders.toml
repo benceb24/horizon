@@ -1,9 +1,9 @@
 schema = 1
 id = "horizon_look"
 name = "Horizon Shaders"
-version = "1.0.0"
+version = "1.1.0"
 api = "0.2"
-description = "Overworld skies, distance fog and color grading."
+description = "Overworld skies, fog, sun shadows, water and color grading."
 authors = ["Horizon"]
 license = "MIT OR Apache-2.0"
 shared = ["look.wgsl", "common.wgsl", "bloom_down.wgsl", "bloom_blur.wgsl"]
@@ -37,16 +37,16 @@ file = "tonemap.wgsl"
 id = "hl_exposure"
 name = "Exposure"
 type = "float"
-default = 0.15
+default = 0.6
 min = -1.0
-max = 1.0
+max = 2.0
 step = 0.05
 
 [[options]]
 id = "hl_contrast"
 name = "Contrast"
 type = "float"
-default = 1.05
+default = 1.0
 min = 0.75
 max = 1.25
 step = 0.05
@@ -55,7 +55,7 @@ step = 0.05
 id = "hl_saturation"
 name = "Saturation"
 type = "float"
-default = 1.05
+default = 1.1
 min = 0.0
 max = 1.5
 step = 0.05
@@ -64,7 +64,7 @@ step = 0.05
 id = "hl_warmth"
 name = "Warmth"
 type = "float"
-default = 0.05
+default = 0.0
 min = -0.25
 max = 0.25
 step = 0.05
@@ -93,7 +93,7 @@ default = "64"
 [[pages]]
 id = "main"
 name = "Color grading"
-items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth", "water_reflections", "page:shadows"]
+items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth", "water_reflections", "hl_waving", "page:shadows"]
 
 [[pages]]
 id = "shadows"
@@ -101,7 +101,7 @@ name = "Shadows"
 items = ["hl_shadows", "hl_shadow_resolution", "hl_shadow_distance"]
 
 [budget]
-gpu_ms = 0.4
+gpu_ms = 2.5
 
 # WP3: water options
 [[options]]
@@ -110,6 +110,12 @@ name = "Water terrain reflections"
 type = "bool"
 default = false
 # End WP3
+
+[[options]]
+id = "hl_waving"
+name = "Waving Plants"
+type = "bool"
+default = false
 
 # WP4: waving leaves and plants
 [vertex]

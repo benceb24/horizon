@@ -57,7 +57,7 @@ fn hl_shadow(position: vec3<f32>, normal: vec3<f32>, noise: f32) -> vec2<f32> {
 }
 
 // `lit` is vanilla's lit colour, `unlit` the same surface before the lightmap. `light` is
-// block and sky light, `emission` the surface's own light (0..1).
+// block and sky light, `emission` the surface's own light (0..1), `foliage` true on leaves.
 fn hl_light(
     lit: vec3<f32>,
     unlit: vec3<f32>,
@@ -66,34 +66,59 @@ fn hl_light(
     light: vec2<f32>,
     screen: vec2<f32>,
     emission: f32,
+    foliage: bool,
 ) -> vec3<f32> {
     if !hl_overworld_air() {
         return lit;
     }
+    // Dawn and dusk warm what the open sky lights.
+    let open = smoothstep(0.45, 0.9, light.y) * (1.0 - emission) * (1.0 - light.x * light.x);
+    let daylight = hl_daylight();
+    let dusk = mix(vec3(1.0), HL_DUSK_LIGHT, hl_twilight() * open * (1.0 - frame.rain)) *
+        mix(vec3(1.0), HL_NIGHT_LIGHT, open * (1.0 - daylight));
+    // The sky's fill reaches further under cover than direct light.
+    let sky_seen = smoothstep(0.15, 0.85, light.y) * (1.0 - emission) * (1.0 - light.x * light.x);
+    let warm_lit = lit * dusk + unlit * HL_SKY_FILL *
+        (sky_seen * daylight * (1.0 - 0.7 * hl_twilight()) * (1.0 - 0.5 * frame.rain));
+    let warm_unlit = unlit * dusk;
     let body = frame.light_direction;
     // The body fades in and out at the horizon, where the map turns from sun to moon.
     let night = frame.sun_direction.y < 0.0;
-    let strength = smoothstep(0.0, 0.12, body.y) * (1.0 - 0.8 * frame.rain) *
+    let strength = smoothstep(0.0, 0.035, body.y) * (1.0 - 0.8 * frame.rain) *
         select(1.0, HL_MOON_SHARE, night);
-    let outdoors = smoothstep(0.45, 0.9, light.y) * strength * (1.0 - emission) *
-        (1.0 - light.x * light.x);
+    let outdoors = open * strength;
+    let axis = max(abs(normal.x), max(abs(normal.y), abs(normal.z))) > 0.999;
+
+    // Just after sunset and before sunrise the sun is under the horizon and casts no shadow, but
+    // the glow where it is still lights what faces it, unshadowed.
+    let below = 1.0 - smoothstep(-0.01, 0.035, frame.sun_direction.y);
+    let afterglow = hl_twilight() * open * below * (1.0 - frame.rain);
+    var glow = vec3(0.0);
+    if afterglow > 0.0 {
+        let sun = normalize(vec3(frame.sun_direction.x, 0.12, frame.sun_direction.z));
+        let facing_sun = dot(normal, sun);
+        let toward_sun = select(0.5 + 0.5 * abs(facing_sun), saturate(facing_sun), axis);
+        glow = warm_unlit * HL_AFTERGLOW * (toward_sun * afterglow);
+    }
     if outdoors <= 0.0 {
-        return lit;
+        return warm_lit + glow;
     }
 
     // A block face (normals snap to the axes) faces the light or not; anything else
     // (plants' crossed quads, models) takes light on both sides, as its normal follows the camera.
     let facing = dot(normal, body);
-    let axis = max(abs(normal.x), max(abs(normal.y), abs(normal.z))) > 0.999;
-    let toward = select(0.5 + 0.5 * abs(facing), saturate(facing), axis);
+    // Leaves let light through: lit on both sides, and partly through their own shade.
+    let toward = select(select(0.5 + 0.5 * abs(facing), saturate(facing), axis),
+        HL_FOLIAGE_BACK + (1.0 - HL_FOLIAGE_BACK) * abs(facing), foliage);
 
     var sun = toward;
     if hl_shadows && frame.has_shadow == 1u && toward > 0.0 {
         let shadow = hl_shadow(position, normal, hl_noise(screen));
-        sun *= mix(shadow.x, 1.0, shadow.y);
+        let through = select(0.0, HL_FOLIAGE_THROUGH, foliage);
+        sun *= mix(mix(shadow.x, 1.0, through), 1.0, shadow.y);
     }
 
-    let color = select(HL_SUN_COLOR, HL_MOON_COLOR, night);
-    let shaded = lit * mix(1.0, HL_SHADOW_AMBIENT, outdoors * (1.0 - sun));
-    return shaded + unlit * color * (sun * outdoors);
+    let color = select(mix(HL_SUN_COLOR, HL_LOW_SUN_COLOR, hl_twilight()), HL_MOON_COLOR, night);
+    let shaded = warm_lit * mix(1.0, HL_SHADOW_AMBIENT, outdoors * (1.0 - sun));
+    return shaded + warm_unlit * color * (sun * outdoors) + glow;
 }
