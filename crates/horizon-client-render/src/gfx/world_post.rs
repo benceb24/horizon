@@ -20,6 +20,7 @@ mod upscaler;
 
 use super::frame_gen::motion::ObjectMotion;
 use glam::{DMat4, DVec3, Mat4, Vec2};
+pub(super) use upscaler::{Onto, OutputExtra};
 
 /// The least a world is scaled to when memory runs out.
 const MIN_SCALE: f32 = 0.25;
@@ -38,6 +39,9 @@ struct WorldTarget {
     taa: Option<History>,
     /// FSR 3.1's (or on macOS MetalFX's) resources, in TAA's place while it is the upscaler.
     fsr: Option<upscaler::EngineTargets>,
+    /// Bindings that show the upscaler's staged output (`Post::bind`), where it can't draw
+    /// onto the frame's target itself; made on first use.
+    fsr_show: std::cell::OnceCell<wgpu::BindGroup>,
     /// The world resolved, at `resolved_size`, made on first use (`resolved`); `Some(None)`
     /// where there was no video memory for it, until the target is made again.
     resolved: Option<Option<wgpu::TextureView>>,
@@ -590,11 +594,21 @@ impl Post {
         else {
             return false;
         };
-        let Some((_, copy)) = &self.pack_copy else {
+        let Some((format, copy)) = &self.pack_copy else {
             return false;
         };
-        let shown = res.resolve(uploads, encoder, &frame, ft, timing.as_deref_mut());
-        self.draw_onto(encoder, screen, shown, copy, timing);
+        if fits(screen, ft.output()) {
+            let onto = Onto {
+                view: screen,
+                format: *format,
+                extra: None,
+            };
+            res.resolve(uploads, encoder, &frame, ft, timing, onto);
+        } else {
+            let staged = res.resolve_staged(uploads, encoder, &frame, ft, timing.as_deref_mut());
+            let shown = self.bind(device, &staged);
+            self.draw_onto(encoder, screen, &shown, copy, timing);
+        }
         true
     }
 
@@ -619,13 +633,14 @@ impl Post {
         self.fsr_on
     }
 
-    /// Whether the upscaler chosen submits the frame part way through (MetalFX): the section
-    /// copies the frame is submitted behind must then be submitted before it starts.
-    pub fn upscaler_splits_frame(&self) -> bool {
-        self.fsr
-            && (self.fsr_resources.as_ref())
-                .and_then(Option::as_ref)
-                .is_some_and(upscaler::Engine::splits_frame)
+    /// The command buffers the upscaler finished part way through this frame (MetalFX: the
+    /// frame up to its inputs, then its own), in order: submitted ahead of the rest of the
+    /// frame, in the same submission.
+    pub fn take_ahead(&self) -> Vec<wgpu::CommandBuffer> {
+        (self.fsr_resources.as_ref())
+            .and_then(Option::as_ref)
+            .map(upscaler::Engine::take_ahead)
+            .unwrap_or_default()
     }
 
     /// The F3 screen's upscaler line while FSR 3.1's setting upscales: the engine behind it
@@ -997,7 +1012,7 @@ impl Post {
             let group = self.bind(device, &color);
             let fsr = history_size.filter(|_| self.fsr_on).and_then(|output| {
                 let res = self.fsr_resources.as_ref()?.as_ref()?;
-                Some(res.targets(size, output, self.format, |v| self.bind(device, v)))
+                Some(res.targets(size, output, self.format))
             });
             let taa = history_size.filter(|_| fsr.is_none()).and_then(|output| {
                 let res = self.taa_resources.as_ref()?;
@@ -1049,6 +1064,7 @@ impl Post {
                 history_size,
                 taa,
                 fsr,
+                fsr_show: std::cell::OnceCell::new(),
                 resolved: None,
             }
         }
@@ -1245,22 +1261,52 @@ impl Post {
         uploads: &mut super::upload::Uploads,
         encoder: &mut wgpu::CommandEncoder,
         screen: &wgpu::TextureView,
-        mut timing: Option<&mut super::pack_timing::PassTiming>,
+        timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
+        self.finish_drawing(uploads, encoder, screen, timing, None);
+    }
+
+    /// `finish`, with `extra` drawn in the same pass after the world where the upscaler draws
+    /// onto `screen` itself; returns whether it was (else nothing of it is).
+    pub(super) fn finish_drawing(
+        &mut self,
+        uploads: &mut super::upload::Uploads,
+        encoder: &mut wgpu::CommandEncoder,
+        screen: &wgpu::TextureView,
+        mut timing: Option<&mut super::pack_timing::PassTiming>,
+        extra: Option<OutputExtra<'_>>,
+    ) -> bool {
         if self.target.is_none() {
-            return;
+            return false;
         }
         let motion = self.fsr_object_motion(uploads, encoder);
         if let Some((res, frame, t)) = self.fsr_frame(motion.as_ref()) {
-            // FSR sharpens its own output (RCAS).
-            let shown = res.resolve(uploads, encoder, &frame, t, timing.as_deref_mut());
+            // FSR sharpens its own output (RCAS), straight onto the screen where it is the
+            // screen's size; elsewhere into its staged output, stretched by the copy.
+            if fits(screen, t.output()) {
+                let drawn = extra.is_some();
+                let onto = Onto {
+                    view: screen,
+                    format: self.format,
+                    extra,
+                };
+                res.resolve(uploads, encoder, &frame, t, timing, onto);
+                return drawn;
+            }
+            let staged = res.resolve_staged(uploads, encoder, &frame, t, timing.as_deref_mut());
+            let target = self.target.as_ref().expect("fsr_frame has one");
+            let shown = target
+                .fsr_show
+                .get_or_init(|| self.bind(res.device(), &staged));
             self.draw_onto(encoder, screen, shown, &self.copy, timing);
-            return;
+            return false;
         }
-        let Some(target) = &self.target else { return };
+        let Some(target) = &self.target else {
+            return false;
+        };
         let Some((res, frame, taa)) = self.taa_frame() else {
             self.finish_with(encoder, screen, &target.group, timing.as_deref_mut());
-            return;
+            return false;
         };
         let shown = res.resolve(uploads, encoder, &frame, taa, timing.as_deref_mut());
         let pipeline = if self.taa_upscale() > 1.0 {
@@ -1269,6 +1315,7 @@ impl Post {
             &self.copy
         };
         self.draw_onto(encoder, screen, shown, pipeline, timing);
+        false
     }
 
     /// TAA's resolve of this frame, when `jitter` had it on: the world anti-aliased, for a
@@ -1286,8 +1333,7 @@ impl Post {
         let motion = self.fsr_object_motion(uploads, encoder);
         if let Some((res, frame, t)) = self.fsr_frame(motion.as_ref()) {
             // FSR's output, sharpened by its RCAS, in the frame's encoding.
-            res.resolve(uploads, encoder, &frame, t, timing.as_deref_mut());
-            return Some(t.output_view().clone());
+            return Some(res.resolve_staged(uploads, encoder, &frame, t, timing.as_deref_mut()));
         }
         // Made only for a frame TAA resolves.
         let sharpened = (self.taa_frame().is_some() && self.taa_upscale() > 1.0)
@@ -1356,7 +1402,9 @@ impl Post {
         }
         let target = self.target.as_ref().filter(|t| t.fsr.is_some())?;
         let device = self.fsr_resources.as_ref()?.as_ref()?.device();
-        let motion = self.fsr_motion.as_mut()?;
+        // Nothing moved on its own: no pass, and the upscaler takes the camera's motion alone,
+        // as from a cleared texture.
+        let motion = self.fsr_motion.as_mut().filter(|m| m.has_staged())?;
         let s = &self.fsr_state;
         motion.prepare_with(
             device,
@@ -1468,6 +1516,12 @@ impl Post {
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// Whether `view`'s texture is `size`: an upscaler's output then draws onto it as it is.
+fn fits(view: &wgpu::TextureView, size: [u32; 2]) -> bool {
+    let texture = view.texture();
+    [texture.width(), texture.height()] == size
 }
 
 /// The strength FSR's RCAS and a `shaders/` pack's `fs_sharpen` run at for the Upscaling

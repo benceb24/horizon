@@ -243,7 +243,8 @@ impl Library {
 pub struct Frame<'a> {
     /// Linear light at the render size, `COLOR_FORMAT`.
     pub color: &'a wgpu::Texture,
-    /// Reversed depth at the render size, `DEPTH_FORMAT`.
+    /// Reversed depth at the render size, `DEPTH_FORMAT`: the world's own, or a copy of it.
+    /// Unread by the spatial scaler.
     pub depth: &'a wgpu::Texture,
     /// Motion vectors at the render size, `MOTION_FORMAT`: where each pixel was last frame,
     /// times `motion_scale` in render pixels.
@@ -258,6 +259,46 @@ pub struct Frame<'a> {
     pub motion_scale: [f32; 2],
     /// The history is unusable: a cut, a resize, the first frame.
     pub reset: bool,
+}
+
+/// The wgpu usages behind the Metal ones MetalFX asks of each of its textures
+/// (`Scaler::usages`): `ShaderRead` is `TEXTURE_BINDING`, `ShaderWrite` `STORAGE_BINDING`,
+/// `RenderTarget` `RENDER_ATTACHMENT`, as wgpu's Metal backend maps them back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usages {
+    pub color: wgpu::TextureUsages,
+    pub depth: wgpu::TextureUsages,
+    pub motion: wgpu::TextureUsages,
+    pub output: wgpu::TextureUsages,
+}
+
+impl Default for Usages {
+    fn default() -> Self {
+        let none = wgpu::TextureUsages::empty();
+        Self {
+            color: none,
+            depth: none,
+            motion: none,
+            output: none,
+        }
+    }
+}
+
+fn wgpu_usage(usage: MTLTextureUsage) -> wgpu::TextureUsages {
+    let mut out = wgpu::TextureUsages::empty();
+    out.set(
+        wgpu::TextureUsages::TEXTURE_BINDING,
+        usage.contains(MTLTextureUsage::ShaderRead),
+    );
+    out.set(
+        wgpu::TextureUsages::STORAGE_BINDING,
+        usage.contains(MTLTextureUsage::ShaderWrite),
+    );
+    out.set(
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage.contains(MTLTextureUsage::RenderTarget),
+    );
+    out
 }
 
 /// A MetalFX scaler for one render and output size.
@@ -307,11 +348,40 @@ impl Scaler {
         self.kind
     }
 
-    /// The usages MetalFX asks of its textures, against those wgpu gave them.
+    /// The usages it asks of its textures, as wgpu's: what the renderer gives them beside its
+    /// own, and no more (`ShaderWrite` on a texture it doesn't need costs Apple GPUs' lossless
+    /// compression of it). The spatial scaler reads no depth or motion.
+    pub fn usages(&self) -> Usages {
+        let s = &*self.object.0;
+        // SAFETY: the scalers' `*TextureUsage` properties (macOS 13), each an MTLTextureUsage;
+        // the spatial scaler has the colour's and the output's alone.
+        unsafe {
+            let color: MTLTextureUsage = msg_send![s, colorTextureUsage];
+            let output: MTLTextureUsage = msg_send![s, outputTextureUsage];
+            let (depth, motion): (MTLTextureUsage, MTLTextureUsage) = if self.kind == Kind::Temporal
+            {
+                (
+                    msg_send![s, depthTextureUsage],
+                    msg_send![s, motionTextureUsage],
+                )
+            } else {
+                (MTLTextureUsage::Unknown, MTLTextureUsage::Unknown)
+            };
+            Usages {
+                color: wgpu_usage(color),
+                depth: wgpu_usage(depth),
+                motion: wgpu_usage(motion),
+                output: wgpu_usage(output),
+            }
+        }
+    }
+
+    /// The usages MetalFX asks of its textures, against those wgpu gave them; `depth` where
+    /// the scaler's own is checked here (the world's is checked as each frame hands it over).
     pub fn check_usages(
         &self,
         color: &wgpu::Texture,
-        depth: &wgpu::Texture,
+        depth: Option<&wgpu::Texture>,
         motion: &wgpu::Texture,
         output: &wgpu::Texture,
     ) -> Result<(), String> {
@@ -333,7 +403,9 @@ impl Scaler {
             check("colour", color, msg_send![s, colorTextureUsage])?;
             check("output", output, msg_send![s, outputTextureUsage])?;
             if self.kind == Kind::Temporal {
-                check("depth", depth, msg_send![s, depthTextureUsage])?;
+                if let Some(depth) = depth {
+                    check("depth", depth, msg_send![s, depthTextureUsage])?;
+                }
                 check("motion", motion, msg_send![s, motionTextureUsage])?;
             }
         }
