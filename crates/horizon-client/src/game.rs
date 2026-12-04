@@ -2818,21 +2818,17 @@ impl Game<'_> {
         // presses plates.
         let spectator = self.spectator();
         let fake = self.lan_acting_fake;
-        let player_box = self
-            .player
-            .as_ref()
-            .filter(|_| !spectator && !fake)
-            .map(|p| {
-                let w = f64::from(p.dimensions.width) / 2.0;
-                (
-                    [p.position.x - w, p.position.y, p.position.z - w],
-                    [
-                        p.position.x + w,
-                        p.position.y + f64::from(p.dimensions.height),
-                        p.position.z + w,
-                    ],
-                )
-            });
+        let player_box = self.player.as_ref().filter(|_| !spectator && !fake).map(|p| {
+            let w = f64::from(p.dimensions.width) / 2.0;
+            (
+                [p.position.x - w, p.position.y, p.position.z - w],
+                [
+                    p.position.x + w,
+                    p.position.y + f64::from(p.dimensions.height),
+                    p.position.z + w,
+                ],
+            )
+        });
         let player_collision = self.player.as_ref().filter(|_| !spectator).map(|p| {
             let main_hand = self.inventory.get(self.selected).and_then(Option::as_ref);
             PlayerCollision {

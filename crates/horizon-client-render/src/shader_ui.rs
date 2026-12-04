@@ -227,7 +227,7 @@ fn native_screens(pack: &crate::shader_pack_list::Entry) -> Vec<PackScreen> {
                 title: if i == 0 {
                     lang::get(GENERAL)
                 } else {
-                    lang::get(&page.name)
+                    pack_label(&page.name)
                 },
                 about: page.description.clone(),
                 items: reset(items, i == 0),
@@ -247,12 +247,20 @@ fn screen_name(i: u16, screens: &[PackScreen]) -> String {
     screen.map_or_else(String::new, |s| s.title.clone())
 }
 
+fn pack_label(name: &str) -> String {
+    if lang::has(name) {
+        lang::get(name)
+    } else {
+        name.to_owned()
+    }
+}
+
 /// A row as its name and its value; `None` makes it a button across the row.
 fn parts(item: Item, s: &Settings, screens: &[PackScreen]) -> (String, Option<String>) {
     match item {
         Item::Pack(i) => {
             let pack = s.shader_packs.get(usize::from(i));
-            let name = pack.map_or_else(String::new, |p| lang::get(&p.title));
+            let name = pack.map_or_else(String::new, |p| pack_label(&p.title));
             (name, Some(String::new()))
         }
         Item::Folder => (lang::get("pack.openFolder"), None),
@@ -274,7 +282,7 @@ fn parts(item: Item, s: &Settings, screens: &[PackScreen]) -> (String, Option<St
                     return (String::new(), None);
                 };
                 let value = crate::shader_pack_list::show_value(&o.kind, *v);
-                return (lang::get(&o.name), Some(value));
+                return (pack_label(&o.name), Some(value));
             }
             match classic(s).and_then(|o| Some((o, option_name(o, i)?))) {
                 Some((o, name)) => (plain(o.option_name(name)), Some(plain(o.value_text(name)))),
@@ -613,7 +621,7 @@ impl shell::Screen for ShaderScreen {
             }];
             let mut sheet = Sheet::new(Tab::Screen(i as u16), screen.title.clone(), about, groups);
             sheet.listed = screen.depth <= LISTED_DEPTH;
-            sheet.heading = (i == 0).then(|| lang::tr(PACK_HEADING, &[&lang::get(pack_name(s))]));
+            sheet.heading = (i == 0).then(|| lang::tr(PACK_HEADING, &[&pack_label(pack_name(s))]));
             sheets.push(sheet);
         }
         ray_note(s, self.rays, &mut sheets);
