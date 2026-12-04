@@ -68,3 +68,11 @@ items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth"]
 
 [budget]
 gpu_ms = 0.4
+
+# WP3: water options
+[[options]]
+id = "water_reflections"
+name = "Water terrain reflections"
+type = "bool"
+default = false
+# End WP3
