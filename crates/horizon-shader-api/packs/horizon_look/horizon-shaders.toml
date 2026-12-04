@@ -6,7 +6,7 @@ api = "0.2"
 description = "Overworld skies, distance fog and color grading."
 authors = ["Horizon"]
 license = "MIT OR Apache-2.0"
-shared = ["look.wgsl", "common.wgsl", "vertex.wgsl", "bloom_down.wgsl", "bloom_blur.wgsl"]
+shared = ["look.wgsl", "common.wgsl", "bloom_down.wgsl", "bloom_blur.wgsl"]
 
 [frame]
 fog = "pack"
@@ -76,3 +76,92 @@ name = "Water terrain reflections"
 type = "bool"
 default = false
 # End WP3
+
+# WP4: waving leaves and plants
+[vertex]
+file = "vertex.wgsl"
+
+[[materials]]
+id = 10
+sprites = [
+    "block/*_leaves",
+    "block/bamboo_singleleaf",
+]
+
+[[materials]]
+id = 11
+sprites = [
+    "block/short_grass",
+    "block/short_dry_grass",
+    "block/tall_dry_grass",
+    "block/fern",
+    "block/bush",
+    "block/dead_bush",
+    "block/firefly_bush",
+    "block/firefly_bush_emissive",
+    "block/sweet_berry_bush_stage*",
+    "block/red_shrub",
+    "block/dandelion",
+    "block/golden_dandelion",
+    "block/poppy",
+    "block/blue_orchid",
+    "block/allium",
+    "block/azure_bluet",
+    "block/*_tulip",
+    "block/oxeye_daisy",
+    "block/cornflower",
+    "block/lily_of_the_valley",
+    "block/wither_rose",
+    "block/torchflower",
+    "block/closed_eyeblossom",
+    "block/open_eyeblossom",
+    "block/open_eyeblossom_emissive",
+    "block/cactus_flower",
+    "block/wheat_stage*",
+    "block/carrots_stage*",
+    "block/potatoes_stage*",
+    "block/beetroots_stage*",
+    "block/torchflower_crop_stage*",
+    "block/pitcher_crop_bottom_stage_1",
+    "block/pitcher_crop_bottom_stage_2",
+]
+
+[[materials]]
+id = 12
+sprites = [
+    "block/tall_grass_bottom",
+    "block/large_fern_bottom",
+    "block/lilac_bottom",
+    "block/rose_bush_bottom",
+    "block/peony_bottom",
+    "block/sunflower_bottom",
+    "block/pitcher_crop_bottom_stage_3",
+    "block/pitcher_crop_bottom_stage_4",
+]
+
+[[materials]]
+id = 13
+sprites = [
+    "block/tall_grass_top",
+    "block/large_fern_top",
+    "block/lilac_top",
+    "block/rose_bush_top",
+    "block/peony_top",
+    "block/sunflower_top",
+    "block/sunflower_front",
+    "block/sunflower_back",
+    "block/pitcher_crop_top_stage_3",
+    "block/pitcher_crop_top_stage_4",
+]
+
+[[materials]]
+id = 14
+sprites = [
+    "block/vine",
+    "block/cave_vines*",
+    "block/pale_hanging_moss*",
+]
+
+[[materials]]
+id = 15
+sprites = ["block/lily_pad"]
