@@ -18,10 +18,12 @@ impl Game<'_> {
         atlas: &HudAtlas,
         line: &str,
         progress: f32,
-        dark: bool,
         phase: LoadingOverlayPhase,
     ) {
-        let mut style = level_loading::stock_style(dark);
+        // Horizon draws vanilla's dark variant (`darkMojangStudiosBackground`) whatever the
+        // option says: the Mojang red at startup and over a resource or shader pack reload
+        // flashed a bright full-screen red. Mods still restyle it through the hook.
+        let mut style = level_loading::stock_style(true);
         Self::native_loading_overlay_style(phase, progress, &mut style);
         level_loading::draw_loading_overlay_with_style(batch, atlas, line, progress, &style);
     }

@@ -8425,7 +8425,6 @@ impl Game<'_> {
                     &self.gui.atlas,
                     reload.progress.line(),
                     reload.progress.fraction(),
-                    self.settings.file.bool("darkMojangStudiosBackground"),
                     mod_api::LoadingOverlayPhase::Reload,
                 );
                 pr.lap("pr_loading");
@@ -8448,7 +8447,6 @@ impl Game<'_> {
                 &self.gui.atlas,
                 "",
                 progress,
-                self.settings.file.bool("darkMojangStudiosBackground"),
                 mod_api::LoadingOverlayPhase::Preview,
             );
             pr.lap("pr_loading");

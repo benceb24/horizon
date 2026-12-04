@@ -1386,7 +1386,6 @@ impl Loading {
                 &gui.atlas,
                 self.progress.line(),
                 self.progress.fraction(),
-                self.settings.file.bool("darkMojangStudiosBackground"),
                 mod_api::LoadingOverlayPhase::Startup,
             );
             let (bars, lines) = super::startup_progress::shown();

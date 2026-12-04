@@ -1878,10 +1878,11 @@ pub struct Renderer {
     debug_lines_opaque: wgpu::RenderPipeline,
     debug_lines: wgpu::RenderPipeline,
     debug_lines_on_top: wgpu::RenderPipeline,
+    /// The debug crosshair with the HUD's coverage (the layered frame), and without it in
+    /// `overlay_format`. Neither has a depth state: the crosshair neither tests nor writes
+    /// depth, so its pass has no depth buffer to clear.
     debug_crosshair: Option<wgpu::RenderPipeline>,
-    /// The debug crosshair and the first-person hand in `overlay_format`, where it isn't the
-    /// frame's.
-    overlay_crosshair: Option<wgpu::RenderPipeline>,
+    overlay_crosshair: wgpu::RenderPipeline,
     overlay_hand: Option<wgpu::RenderPipeline>,
     debug_line_buffer: wgpu::Buffer,
     debug_line_capacity: u64,
@@ -3167,16 +3168,20 @@ impl Renderer {
                     cull_mode: cull,
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(if depth_test {
-                        wgpu::CompareFunction::GreaterEqual
-                    } else {
-                        wgpu::CompareFunction::Always
-                    }),
-                    stencil: Default::default(),
-                    bias: Default::default(),
+                // The debug crosshair (the one HUD pipeline) neither tests nor writes depth:
+                // its pass has no depth buffer.
+                depth_stencil: (hud.is_none() || depth_write || depth_test).then(|| {
+                    wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(depth_write),
+                        depth_compare: Some(if depth_test {
+                            wgpu::CompareFunction::GreaterEqual
+                        } else {
+                            wgpu::CompareFunction::Always
+                        }),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }
                 }),
                 multisample: msaa::state(samples),
                 fragment: Some(wgpu::FragmentState {
@@ -3604,8 +3609,7 @@ impl Renderer {
             )
         };
         let debug_crosshair = hud_coverage.then(|| crosshair(true));
-        let overlay_crosshair =
-            (overlay_format != frame_format || linear_light).then(|| crosshair(false));
+        let overlay_crosshair = crosshair(false);
         drop(terrain_step);
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Horizon globals"),
@@ -13539,6 +13543,15 @@ impl Renderer {
             // Keep the capacity, not the buffers: a page the arena frees must not stay alive
             // here until the next shader-pack frame (or forever once the pack is off).
             self.pack_pages.clear();
+            // The pack's passes are timed apart (its own timer): Horizon's pass that reads its
+            // picture next counts from when the picture is done, not from when a tiled GPU
+            // started that pass's vertices behind the pack's last programs.
+            if drawn
+                && let Some(picture) = fsr_picture.as_ref().or(sharpen_from.as_ref())
+                && let Some(timing) = self.own_timing.as_mut()
+            {
+                timing.mark(&self.device, &mut encoder, (picture, picture_format));
+            }
             if drawn && sharpen_from.is_some() {
                 self.world_post.sharpen_pack(
                     &mut encoder,
@@ -14364,7 +14377,10 @@ impl Renderer {
             .map(|t| t.create_view(&Default::default()));
         let hud_target = hud.as_ref().unwrap_or(view_target);
         let coverage = self.hdr.as_ref().and_then(|h| h.coverage_view());
-        if let Some(view) = &coverage {
+        // The crosshair's pass clears the coverage itself; without it, a pass of its own does.
+        if let Some(view) = &coverage
+            && overlay.crosshair == 0
+        {
             hud_coverage::clear(encoder, view);
         }
         // GameRenderer.render3dHud: the debug crosshair after the hand and
@@ -14380,28 +14396,19 @@ impl Renderer {
                 },
             })];
             if let Some(view) = &coverage {
-                attachments.push(Some(hud_coverage::attachment(view)));
+                let mut cleared = hud_coverage::attachment(view);
+                cleared.ops.load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+                attachments.push(Some(cleared));
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("3d crosshair"),
                 timestamp_writes: timing.as_mut().and_then(|t| t.writes("Crosshair")),
                 color_attachments: &attachments,
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: self.depth.as_ref().expect(WINDOW_DEPTH),
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
                 ..Default::default()
             });
             pass.set_pipeline(match &coverage {
                 Some(_) => self.debug_crosshair.as_ref().unwrap(),
-                None => self
-                    .overlay_crosshair
-                    .as_ref()
-                    .unwrap_or(&self.debug_lines_on_top),
+                None => &self.overlay_crosshair,
             });
             pass.set_bind_group(0, &self.crosshair_group, &[]);
             pass.set_vertex_buffer(0, self.debug_line_buffer.slice(..));
