@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-const REVISION: u32 = 1;
+const REVISION: u32 = 2;
 const MARKER: &str = ".horizon-builtin";
 const FILES: &[(&str, &[u8])] = &[
     (
