@@ -52,6 +52,186 @@ impl Choice {
     }
 }
 
+/// Where an upscaler's last pass draws: `view`, in `format`, at the output size. The pass
+/// clears it and writes every pixel, so the picture lands on the frame's target with no copy
+/// after it; `extra` draws in the same pass after it.
+pub(in crate::gfx) struct Onto<'a, 'x> {
+    pub view: &'a wgpu::TextureView,
+    pub format: wgpu::TextureFormat,
+    pub extra: Option<OutputExtra<'x>>,
+}
+
+/// What draws in the upscaler's output pass after the picture: the first-person hand, over a
+/// depth attachment the pass clears (as the hand's own pass did), without a pass of its own.
+pub(in crate::gfx) struct OutputExtra<'a> {
+    pub depth: &'a wgpu::TextureView,
+    pub depth_store: wgpu::StoreOp,
+    pub draw: &'a mut dyn FnMut(&mut wgpu::RenderPass<'_>),
+}
+
+type OutputKey = (wgpu::TextureFormat, Option<wgpu::TextureFormat>);
+
+/// A full-screen fragment pass's pipelines (`vs_full` and `entry`), one per target format and
+/// depth attachment, each made the first time a frame draws onto that pair.
+pub(super) struct OutputPipelines {
+    module: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    entry: &'static str,
+    made: std::sync::Mutex<Vec<(OutputKey, wgpu::RenderPipeline)>>,
+}
+
+impl OutputPipelines {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        module: &wgpu::ShaderModule,
+        group: &wgpu::BindGroupLayout,
+        entry: &'static str,
+    ) -> Self {
+        Self {
+            module: module.clone(),
+            layout: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: &[Some(group)],
+                ..Default::default()
+            }),
+            entry,
+            made: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The pipeline drawing onto `format`, with a `depth` attachment it neither tests nor
+    /// writes.
+    pub(super) fn get(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth: Option<wgpu::TextureFormat>,
+    ) -> wgpu::RenderPipeline {
+        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, pipeline)) = made.iter().find(|(key, _)| *key == (format, depth)) {
+            return pipeline.clone();
+        }
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(self.entry),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: &self.module,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: depth.map(|format| wgpu::DepthStencilState {
+                format,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: Some(self.entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        made.push(((format, depth), pipeline.clone()));
+        pipeline
+    }
+
+    /// The output pass onto `onto`: `group` through this entry over the whole target, then
+    /// what `onto.extra` draws.
+    pub(super) fn draw(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        onto: Onto<'_, '_>,
+        group: &wgpu::BindGroup,
+        label: &str,
+        timing: Option<&mut super::super::pack_timing::PassTiming>,
+    ) {
+        let Onto {
+            view,
+            format,
+            extra,
+        } = onto;
+        let depth_format = extra.as_ref().map(|e| e.depth.texture().format());
+        let pipeline = self.get(device, format, depth_format);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: extra.as_ref().map(|e| {
+                wgpu::RenderPassDepthStencilAttachment {
+                    view: e.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: e.depth_store,
+                    }),
+                    stencil_ops: None,
+                }
+            }),
+            timestamp_writes: timing.and_then(|t| t.writes(label)),
+            ..Default::default()
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
+        if let Some(extra) = extra {
+            (extra.draw)(&mut pass);
+        }
+    }
+}
+
+/// What an engine resolves into when the frame can't take its output straight (a native pack
+/// reads the world resolved, or the output isn't the target's size): the output in the
+/// frame's encoding, `Rgba16Float` at the output size, made the first time it is asked for.
+#[derive(Default)]
+pub(super) struct Staged(std::sync::OnceLock<wgpu::TextureView>);
+
+/// `Staged`'s format.
+pub(super) const STAGED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+impl Staged {
+    pub(super) fn view(&self, device: &wgpu::Device, size: [u32; 2]) -> &wgpu::TextureView {
+        self.0.get_or_init(|| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("Upscaler output"),
+                    size: wgpu::Extent3d {
+                        width: size[0].max(1),
+                        height: size[1].max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: STAGED_FORMAT,
+                    // COPY_SRC: captures and a native pack's output may copy the output.
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        })
+    }
+}
+
 /// The upscaler that runs in FSR 3.1's place.
 pub(super) enum Engine {
     Fsr(fsr::Fsr),
@@ -104,10 +284,14 @@ impl Engine {
         }
     }
 
-    /// Whether it submits the frame's encoder part way (MetalFX's own command buffer goes
-    /// between the frame's halves): what must run ahead of the frame is submitted first.
-    pub(super) fn splits_frame(&self) -> bool {
-        !matches!(self, Self::Fsr(_))
+    /// The command buffers it finished part way through this frame (MetalFX: the frame up to
+    /// its inputs, then its own), to submit in order ahead of the rest of the frame, together.
+    pub(super) fn take_ahead(&self) -> Vec<wgpu::CommandBuffer> {
+        match self {
+            Self::Fsr(_) => Vec::new(),
+            #[cfg(target_os = "macos")]
+            Self::MetalFx(m) => m.take_ahead(),
+        }
     }
 
     /// Whether the world is jittered for it: MetalFX's spatial scaler keeps no history.
@@ -140,13 +324,54 @@ impl Engine {
         render: [u32; 2],
         output: [u32; 2],
         format: wgpu::TextureFormat,
-        show: impl FnOnce(&wgpu::TextureView) -> wgpu::BindGroup,
     ) -> EngineTargets {
         match self {
-            Self::Fsr(f) => EngineTargets::Fsr(f.targets(render, output, format, show)),
+            Self::Fsr(f) => EngineTargets::Fsr(f.targets(render, output, format)),
             #[cfg(target_os = "macos")]
-            Self::MetalFx(m) => EngineTargets::MetalFx(m.targets(render, output, show)),
+            Self::MetalFx(m) => EngineTargets::MetalFx(m.targets(render, output)),
         }
+    }
+
+    /// This frame upscaled onto `onto` (its size the output's).
+    pub(super) fn resolve(
+        &self,
+        uploads: &mut super::super::upload::Uploads,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &super::UpscaleFrame<'_>,
+        target: &EngineTargets,
+        timing: Option<&mut super::super::pack_timing::PassTiming>,
+        onto: Onto<'_, '_>,
+    ) {
+        match (self, target) {
+            (Self::Fsr(f), EngineTargets::Fsr(t)) => {
+                f.resolve(uploads, encoder, frame, t, timing, onto);
+            }
+            #[cfg(target_os = "macos")]
+            (Self::MetalFx(m), EngineTargets::MetalFx(t)) => {
+                m.resolve(uploads, encoder, frame, t, timing, onto);
+            }
+            #[cfg(target_os = "macos")]
+            _ => unreachable!("targets are made by the engine that resolves them"),
+        }
+    }
+
+    /// This frame upscaled into the target's staged output (`Staged`), which it returns.
+    pub(super) fn resolve_staged(
+        &self,
+        uploads: &mut super::super::upload::Uploads,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &super::UpscaleFrame<'_>,
+        target: &EngineTargets,
+        timing: Option<&mut super::super::pack_timing::PassTiming>,
+    ) -> wgpu::TextureView {
+        let view = target.staged().view(self.device(), target.output()).clone();
+        let onto = Onto {
+            view: &view,
+            format: STAGED_FORMAT,
+            extra: None,
+        };
+        self.resolve(uploads, encoder, frame, target, timing, onto);
+        view
     }
 }
 
@@ -159,12 +384,11 @@ impl EngineTargets {
         }
     }
 
-    /// The upscaled world in the frame's encoding, `Rgba16Float` at the output size.
-    pub(super) fn output_view(&self) -> &wgpu::TextureView {
+    fn staged(&self) -> &Staged {
         match self {
-            Self::Fsr(t) => &t.output_view,
+            Self::Fsr(t) => &t.staged,
             #[cfg(target_os = "macos")]
-            Self::MetalFx(t) => &t.output_view,
+            Self::MetalFx(t) => &t.staged,
         }
     }
 
@@ -178,37 +402,6 @@ impl EngineTargets {
     pub(super) fn copy_opaque(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::Texture) {
         if let Self::Fsr(t) = self {
             t.copy_opaque(encoder, color);
-        }
-    }
-}
-
-impl super::UpscalerBackend for Engine {
-    type Target = EngineTargets;
-
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Fsr(f) => f.name(),
-            #[cfg(target_os = "macos")]
-            Self::MetalFx(m) => m.name(),
-        }
-    }
-
-    fn resolve<'t>(
-        &self,
-        uploads: &mut super::super::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &super::UpscaleFrame<'_>,
-        target: &'t EngineTargets,
-        timing: Option<&mut super::super::pack_timing::PassTiming>,
-    ) -> &'t wgpu::BindGroup {
-        match (self, target) {
-            (Self::Fsr(f), EngineTargets::Fsr(t)) => f.resolve(uploads, encoder, frame, t, timing),
-            #[cfg(target_os = "macos")]
-            (Self::MetalFx(m), EngineTargets::MetalFx(t)) => {
-                m.resolve(uploads, encoder, frame, t, timing)
-            }
-            #[cfg(target_os = "macos")]
-            _ => unreachable!("targets are made by the engine that resolves them"),
         }
     }
 }

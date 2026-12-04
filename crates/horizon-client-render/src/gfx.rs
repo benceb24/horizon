@@ -9069,6 +9069,8 @@ impl Renderer {
                 });
         }
         let mut fg_made = false;
+        // The hand drew in the upscaler's output pass (`finish_drawing`).
+        let mut hand_in_post = false;
         let acquired = if fg {
             None
         } else {
@@ -9149,13 +9151,11 @@ impl Renderer {
         // The section copies staged since the last frame, in a command buffer of their own
         // submitted before the frame's: a frame given up (`abandon_frame`) still submits them.
         let mut copies = self.take_section_copies();
-        // MetalFX submits the frame's first half itself (`world_post/metalfx.rs`): the copies
-        // the world draws from go ahead of it now, as they would ahead of the whole frame.
-        if self.world_post.upscaler_splits_frame()
-            && !self.queue.threaded()
-            && let Some(ahead) = copies.take()
-        {
-            self.queue.submit([ahead]);
+        // What an upscaler finished of a frame that never reached its submission (given up
+        // after MetalFX ran): submitted now, in order, so nothing it uploaded is lost.
+        let left = self.world_post.take_ahead();
+        if !left.is_empty() {
+            self.queue.submit(copies.take().into_iter().chain(left));
         }
         let mut encoder = self
             .device
@@ -13708,11 +13708,38 @@ impl Renderer {
             let onto = (&view_target, &target_texture, generated);
             fg_made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto, false);
         } else if scaled.is_some() {
-            self.world_post.finish(
+            // Where an upscaler draws the world onto the frame itself, the hand draws in that
+            // pass after it, over the window's depth cleared there, as its own pass would:
+            // one full-window pass fewer. Not where something draws between them (a native
+            // mod's `world_drawn`, HDR's layered frame, a 0.2 pack's 8-bit finish).
+            let hand_after_world = hand_quads > 0
+                && !pack_draws_hand
+                && !hand_in_world
+                && self.hdr.is_none()
+                && self.output.frame.overlay_format == self.output.frame.format
+                && !native_render::world_drawn_hooked();
+            let hand_pipeline = self.overlay_hand.as_ref().unwrap_or(&self.entity_pipeline);
+            let (hand_group, indices, entity_buffer) =
+                (&self.hand_group, &self.indices, &self.entity_buffer);
+            let first_hand = ((world_quads + additive_quads) * 4) as i32;
+            let mut draw_hand = |pass: &mut wgpu::RenderPass<'_>| {
+                pass.set_pipeline(hand_pipeline);
+                pass.set_bind_group(0, hand_group, &[]);
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(0, entity_buffer.slice(..));
+                pass.draw_indexed(0..hand_quads * 6, first_hand, 0..1);
+            };
+            let extra = hand_after_world.then(|| world_post::OutputExtra {
+                depth: self.depth.as_ref().expect(WINDOW_DEPTH),
+                depth_store: hand_depth_store(false),
+                draw: &mut draw_hand,
+            });
+            hand_in_post = self.world_post.finish_drawing(
                 &mut self.uploads,
                 &mut encoder,
                 &view_target,
                 self.own_timing.as_mut(),
+                extra,
             );
         }
         if !frame.title {
@@ -13759,7 +13786,7 @@ impl Renderer {
             }
         }
         let overlay = Overlay {
-            hand_quads: hand_quads * u32::from(!pack_draws_hand && !hand_in_world),
+            hand_quads: hand_quads * u32::from(!pack_draws_hand && !hand_in_world && !hand_in_post),
             first_hand_vertex: match fg_made && frame_gen::generated_only() && self.hdr.is_some() {
                 true => made_hand_vertex,
                 false => ((world_quads + additive_quads) * 4) as i32,
@@ -13931,9 +13958,15 @@ impl Renderer {
                 let size = [self.config.width, self.config.height];
                 Some(copy_frame(&self.device, &mut encoder, &texture, size))
             });
+        // What an upscaler finished earlier in the frame (MetalFX: the frame up to its inputs,
+        // then its own commands): submitted with the rest, after the section copies.
+        let ahead = self.world_post.take_ahead();
         if let Some(backstop) = backstop {
             let (memory, validation) = backstop.errors();
             if frame_targets::frame_lost(memory, validation) {
+                if !ahead.is_empty() {
+                    self.queue.submit(copies.take().into_iter().chain(ahead));
+                }
                 return self.abandon_frame(frame_targets::Abandoned {
                     encoder: None,
                     copies,
@@ -13962,6 +13995,8 @@ impl Renderer {
             self.screenshot_result = self.screenshot_readbacks.poll();
         }
         let (encoder, surface_frame, after) = if !exporting
+            // The submit thread takes the frame as one encoder.
+            && ahead.is_empty()
             && readback.is_none()
             && frame.pack.frame_timing.is_none()
             && fg_frames.is_none()
@@ -14031,6 +14066,9 @@ impl Renderer {
                 if let Some(read) = after {
                     read();
                 }
+                if !ahead.is_empty() {
+                    self.queue.submit(copies.take().into_iter().chain(ahead));
+                }
                 return self.abandon_frame(frame_targets::Abandoned {
                     encoder: None,
                     copies,
@@ -14050,7 +14088,8 @@ impl Renderer {
         self.frame_gen.wait_handed();
         self.last_wait += handing.elapsed();
         let submission = crate::spans::time("submit", || {
-            self.queue.submit(copies.into_iter().chain([commands]))
+            self.queue
+                .submit(copies.into_iter().chain(ahead).chain([commands]))
         });
         if exporting && export_result.is_ok() {
             export_result = self

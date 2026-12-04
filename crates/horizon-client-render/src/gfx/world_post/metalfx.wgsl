@@ -4,9 +4,12 @@
 // - `fs_inputs` (render size): the world's colour decoded to linear light (docs/hdr-passes.md
 //   rule 4), the motion vectors (the camera's from the depth and the reprojection FSR 3.1
 //   uses, or an entity's own where `frame_gen::motion` drew one; UV, previous minus current,
-//   y down, without the jitter) and the depth copied into a depth texture MetalFX can read.
+//   y down, without the jitter) and, where the world's own depth texture can't be handed to
+//   MetalFX (a shader pack's merged depth), the depth copied into one it can read.
+//   `fs_inputs_colour` is the same without the depth.
 // - `fs_output` (output size): MetalFX's linear light, sharpened by RCAS at the Upscaling
-//   Sharpness (MetalFX has no sharpening of its own) and encoded in the frame's gamma again.
+//   Sharpness (MetalFX has no sharpening of its own) and encoded in the frame's gamma again,
+//   straight onto the frame's target in its format.
 // - `fs_stretch` (output size): the linear colour stretched bilinearly, where neither MetalFX
 //   scaler could be made for these sizes.
 
@@ -80,10 +83,12 @@ struct Inputs {
     @builtin(frag_depth) depth: f32,
 };
 
-@fragment
-fn fs_inputs(@builtin(position) position: vec4<f32>) -> Inputs {
-    let p = vec2<i32>(position.xy);
-    let depth = clamp(textureLoad(depth_in, p, 0).r, 0.0, 1.0);
+struct ColourInputs {
+    @location(0) color: vec4<f32>,
+    @location(1) motion: vec2<f32>,
+};
+
+fn inputs(p: vec2<i32>, depth: f32) -> ColourInputs {
     var motion = camera_motion(p, depth);
     if params.has_object_motion != 0u {
         let object = textureLoad(object_motion, p, 0);
@@ -93,11 +98,25 @@ fn fs_inputs(@builtin(position) position: vec4<f32>) -> Inputs {
     }
     let bits = bitcast<vec2<u32>>(motion);
     let finite = (bits & vec2(0x7f800000u)) != vec2(0x7f800000u);
-    var out: Inputs;
+    var out: ColourInputs;
     out.color = vec4(decode(textureLoad(color_in, p, 0).rgb), 1.0);
     out.motion = clamp(select(vec2(0.0), motion, finite), vec2(-1.0), vec2(1.0));
-    out.depth = depth;
     return out;
+}
+
+@fragment
+fn fs_inputs(@builtin(position) position: vec4<f32>) -> Inputs {
+    let p = vec2<i32>(position.xy);
+    let depth = clamp(textureLoad(depth_in, p, 0).r, 0.0, 1.0);
+    let colour = inputs(p, depth);
+    return Inputs(colour.color, colour.motion, depth);
+}
+
+// MetalFX reads the world's own depth texture: no copy of it.
+@fragment
+fn fs_inputs_colour(@builtin(position) position: vec4<f32>) -> ColourInputs {
+    let p = vec2<i32>(position.xy);
+    return inputs(p, clamp(textureLoad(depth_in, p, 0).r, 0.0, 1.0));
 }
 
 fn tonemap(c: vec3<f32>) -> vec3<f32> {

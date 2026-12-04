@@ -4,15 +4,24 @@
 //! can't be made (no jitter then).
 //!
 //! The frame goes through three steps:
-//! 1. `fs_inputs` (`metalfx.wgsl`, a wgpu pass at the render size): the world's colour decoded
-//!    to linear light, the camera's motion vectors (an entity's own where `frame_gen::motion`
-//!    drew one) and the depth copied into a depth texture of MetalFX's formats and usages.
-//! 2. The frame's encoder is submitted, then a command buffer wgpu made for MetalFX alone
+//! 1. `fs_inputs_colour` (`metalfx.wgsl`, a wgpu pass at the render size): the world's colour
+//!    decoded to linear light and the camera's motion vectors (an entity's own where
+//!    `frame_gen::motion` drew one). MetalFX reads the world's depth texture itself; only a
+//!    depth it can't take (a shader pack's merged one) is copied, by `fs_inputs`, into one of
+//!    its formats and usages.
+//! 2. The frame's encoder is finished, then a command buffer wgpu made for MetalFX alone
 //!    (`CommandEncoder::as_hal_mut`; wgpu doesn't let one encoder mix its own commands with
-//!    raw ones), then the frame carries on in a new encoder: the queue runs them in order.
+//!    raw ones), and the frame carries on in a new encoder. Both are kept (`take_ahead`) and
+//!    submitted ahead of the rest of the frame, all in one submission, so the GPU runs them
+//!    back to back and F3's GPU time holds no wait for the CPU between them.
 //! 3. `fs_output` (a wgpu pass at the output size): MetalFX's linear light sharpened by RCAS
 //!    at the Upscaling Sharpness and encoded in the frame's gamma again (docs/hdr-passes.md
-//!    rule 4), into `output_view`, which the post pass shows as FSR's output.
+//!    rule 4), straight onto the frame's target in its format (`upscaler::Onto`); the hand
+//!    may draw in the same pass.
+//!
+//! The textures MetalFX reads and writes get the usages the scaler asks for
+//! (`Scaler::usages`) beside the renderer's own, no more: a texture Metal may write from a
+//! shader (`ShaderWrite`) loses Apple GPUs' lossless compression.
 //!
 //! MetalFX is loaded at run time (`dlopen`), not linked, so the game still starts on macOS
 //! releases without it, and its classes are reached through the Objective-C runtime.
@@ -25,7 +34,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use horizon_metalfx::{GpuState, GpuTime, Kind, Library, Scaler};
+use horizon_metalfx::{GpuState, GpuTime, Kind, Library, Scaler, Usages};
+
+use super::upscaler::{Onto, OutputPipelines, Staged};
 
 /// Light the world's frame stores is in vanilla's gamma.
 const GAMMA: f32 = 2.2;
@@ -81,11 +92,14 @@ struct Status {
 
 pub(super) struct MetalFx {
     device: wgpu::Device,
-    queue: wgpu::Queue,
     library: Library,
+    /// The inputs with the depth copied, and without.
     inputs: wgpu::RenderPipeline,
-    output: wgpu::RenderPipeline,
-    stretch: wgpu::RenderPipeline,
+    inputs_colour: wgpu::RenderPipeline,
+    output: OutputPipelines,
+    output_layout: wgpu::BindGroupLayout,
+    stretch: OutputPipelines,
+    stretch_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
     /// What stands in for the entities' motion vectors where none were drawn.
@@ -97,6 +111,9 @@ pub(super) struct MetalFx {
     status: Mutex<Status>,
     /// Scalers of sizes no longer drawn, dropped once `RETIRE_AFTER` has passed.
     retired: Arc<Mutex<Vec<(Instant, Scaler)>>>,
+    /// This frame's command buffers so far (the frame up to MetalFX's inputs, then MetalFX's),
+    /// for the renderer to submit ahead of the rest of the frame (`take_ahead`).
+    ahead: Mutex<Vec<wgpu::CommandBuffer>>,
 }
 
 /// MetalFX's resources for one render and output size.
@@ -107,15 +124,17 @@ pub(super) struct Targets {
     color_view: wgpu::TextureView,
     motion: wgpu::Texture,
     motion_view: wgpu::TextureView,
-    depth: wgpu::Texture,
-    depth_view: wgpu::TextureView,
+    /// A depth texture of MetalFX's, for a depth it can't read itself; made when first needed.
+    depth: std::sync::OnceLock<(wgpu::Texture, wgpu::TextureView)>,
     /// MetalFX's output, linear light at the output size.
     upscaled: wgpu::Texture,
-    /// The upscaled world in the frame's encoding: `Rgba16Float` at the output size.
-    pub output_view: wgpu::TextureView,
     output_group: wgpu::BindGroup,
-    /// Bindings that show `output_view` (`Post::bind`).
-    show: wgpu::BindGroup,
+    /// The output in the frame's encoding, where something reads it as a texture.
+    pub(super) staged: Staged,
+    /// The usages the scaler asks of its textures.
+    usages: Usages,
+    /// The inputs pass's bindings for the last colour, depth and entity motion it read.
+    input_group: Mutex<Option<(InputKey, wgpu::BindGroup)>>,
     path: Path,
     scaler: Option<Scaler>,
     retired: Arc<Mutex<Vec<(Instant, Scaler)>>>,
@@ -219,6 +238,42 @@ fn target(format: wgpu::TextureFormat) -> Option<wgpu::ColorTargetState> {
     })
 }
 
+/// What the inputs pass's bindings read: the world's colour and depth, the entities' motion.
+#[derive(Clone, PartialEq, Eq)]
+struct InputKey {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    motion: Option<wgpu::TextureView>,
+    /// `fs_inputs` (the depth copied) rather than `fs_inputs_colour`: their layouts differ.
+    copies_depth: bool,
+}
+
+/// A fragment-stage binding of `ty`.
+fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    }
+}
+
+fn uniform() -> wgpu::BindingType {
+    wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    }
+}
+
+fn texture_binding(filterable: bool) -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable },
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    }
+}
+
 impl MetalFx {
     /// MetalFX on this device, its temporal scaler unless `spatial_only` asks for the spatial
     /// one or the device has none; an error says why it can't run.
@@ -241,20 +296,36 @@ impl MetalFx {
             &[target(LINEAR_FORMAT), target(MOTION_FORMAT)],
             true,
         );
-        let output = pipeline(
+        let inputs_colour = pipeline(
             device,
             &module,
-            "fs_output",
-            &[target(OUTPUT_FORMAT)],
+            "fs_inputs_colour",
+            &[target(LINEAR_FORMAT), target(MOTION_FORMAT)],
             false,
         );
-        let stretch = pipeline(
-            device,
-            &module,
-            "fs_stretch",
-            &[target(OUTPUT_FORMAT)],
-            false,
-        );
+        let output_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("MetalFX output"),
+            entries: &[
+                layout_entry(0, uniform()),
+                layout_entry(4, texture_binding(false)),
+            ],
+        });
+        let stretch_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("MetalFX stretch"),
+            entries: &[
+                layout_entry(0, uniform()),
+                layout_entry(4, texture_binding(false)),
+                layout_entry(5, texture_binding(true)),
+                layout_entry(
+                    6,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+            ],
+        });
+        let output = OutputPipelines::new(device, &module, &output_layout, "fs_output");
+        let stretch = OutputPipelines::new(device, &module, &stretch_layout, "fs_stretch");
+        // One made now, so a pass that fails to build shows here; the others as frames need them.
+        output.get(device, wgpu::TextureFormat::Rgba16Float, None);
         if let Some(e) = pollster::block_on(validation.pop()) {
             return Err(format!("its passes failed to build: {e}"));
         }
@@ -285,11 +356,13 @@ impl MetalFx {
         );
         Ok(Self {
             device: device.clone(),
-            queue: queue.clone(),
             library,
             inputs,
+            inputs_colour,
             output,
+            output_layout,
             stretch,
+            stretch_layout,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("MetalFX stretch"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -308,6 +381,7 @@ impl MetalFx {
             motion_sign: signs("HORIZON_METALFX_MOTION"),
             status: Mutex::new(Status::default()),
             retired: Arc::new(Mutex::new(Vec::new())),
+            ahead: Mutex::new(Vec::new()),
         })
     }
 
@@ -331,6 +405,12 @@ impl MetalFx {
     /// The spatial scaler upscales single frames: the world stays still for it.
     pub(super) fn jitters(&self) -> bool {
         !self.library.spatial_only()
+    }
+
+    /// The command buffers this frame finished so far, in order: the frame up to MetalFX's
+    /// inputs, then MetalFX's own.
+    pub(super) fn take_ahead(&self) -> Vec<wgpu::CommandBuffer> {
+        std::mem::take(&mut *self.ahead.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The F3 screen's upscaler line.
@@ -361,42 +441,40 @@ impl MetalFx {
         }
     }
 
-    /// MetalFX's resources for the world drawn at `render` and shown at `output`; `show`
-    /// binds the output for `Post::draw_onto`.
-    pub(super) fn targets(
-        &self,
-        render: [u32; 2],
-        output: [u32; 2],
-        show: impl FnOnce(&wgpu::TextureView) -> wgpu::BindGroup,
-    ) -> Targets {
+    /// MetalFX's resources for the world drawn at `render` and shown at `output`.
+    pub(super) fn targets(&self, render: [u32; 2], output: [u32; 2]) -> Targets {
         use wgpu::TextureUsages as U;
         let device = &self.device;
+        // The scaler first: its textures get the usages it asks for.
+        let mut scaler = self.library.scaler(render, output);
+        let usages = scaler.as_ref().map(Scaler::usages).unwrap_or_default();
         let input = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
-        let color = texture(device, "MetalFX colour", render, LINEAR_FORMAT, input);
-        let motion = texture(device, "MetalFX motion", render, MOTION_FORMAT, input);
-        let depth = texture(device, "MetalFX depth", render, DEPTH_FORMAT, input);
+        let color = texture(
+            device,
+            "MetalFX colour",
+            render,
+            LINEAR_FORMAT,
+            input | usages.color,
+        );
+        let motion = texture(
+            device,
+            "MetalFX motion",
+            render,
+            MOTION_FORMAT,
+            input | usages.motion,
+        );
+        // Read by `fs_output` (and `fs_stretch` for its size); written by MetalFX as it asks.
         let upscaled = texture(
             device,
             "MetalFX output",
             output,
             OUTPUT_FORMAT,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
-        );
-        // COPY_SRC: captures and a native pack's output may copy the output.
-        let shown = texture(
-            device,
-            "MetalFX output, the frame's encoding",
-            output,
-            OUTPUT_FORMAT,
-            U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC,
+            U::TEXTURE_BINDING | usages.output,
         );
         let v = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let (color_view, motion_view, depth_view, upscaled_view) =
-            (v(&color), v(&motion), v(&depth), v(&upscaled));
-        let output_view = v(&shown);
-        let mut scaler = self.library.scaler(render, output);
+        let (color_view, motion_view, upscaled_view) = (v(&color), v(&motion), v(&upscaled));
         if let Some(s) = &scaler
-            && let Err(e) = s.check_usages(&color, &depth, &motion, &upscaled)
+            && let Err(e) = s.check_usages(&color, None, &motion, &upscaled)
         {
             log::warn!("Horizon renderer: {e}; stretching the world");
             scaler = None;
@@ -414,8 +492,9 @@ impl MetalFx {
         let output_group = match path {
             Path::Stretch => device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("MetalFX stretch"),
-                layout: &self.stretch.get_bind_group_layout(0),
+                layout: &self.stretch_layout,
                 entries: &[
+                    entry(0, self.params.as_entire_binding()),
                     entry(4, wgpu::BindingResource::TextureView(&upscaled_view)),
                     entry(5, wgpu::BindingResource::TextureView(&color_view)),
                     entry(6, wgpu::BindingResource::Sampler(&self.sampler)),
@@ -423,7 +502,7 @@ impl MetalFx {
             }),
             _ => device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("MetalFX output"),
-                layout: &self.output.get_bind_group_layout(0),
+                layout: &self.output_layout,
                 entries: &[
                     entry(0, self.params.as_entire_binding()),
                     entry(4, wgpu::BindingResource::TextureView(&upscaled_view)),
@@ -437,12 +516,12 @@ impl MetalFx {
             color_view,
             motion,
             motion_view,
-            depth,
-            depth_view,
+            depth: std::sync::OnceLock::new(),
             upscaled,
-            show: show(&output_view),
-            output_view,
             output_group,
+            staged: Staged::default(),
+            usages,
+            input_group: Mutex::new(None),
             path,
             scaler,
             retired: self.retired.clone(),
@@ -476,16 +555,33 @@ impl MetalFx {
         }
     }
 
-    /// This frame through MetalFX: its inputs drawn, the frame's encoder submitted, MetalFX's
-    /// command buffer after it, and its output encoded into `output_view` in a new encoder.
-    pub(super) fn resolve<'t>(
+    /// The world's own depth texture where MetalFX can read it as it is (`Depth32Float` at
+    /// the render size, one sample, the usages it asks for): no copy of it is drawn then.
+    fn world_depth<'a>(
+        &self,
+        t: &Targets,
+        depth: &'a wgpu::TextureView,
+    ) -> Option<&'a wgpu::Texture> {
+        let texture = depth.texture();
+        (texture.format() == DEPTH_FORMAT
+            && texture.sample_count() == 1
+            && [texture.width(), texture.height()] == t.render
+            && texture.usage().contains(t.usages.depth))
+        .then_some(texture)
+    }
+
+    /// This frame through MetalFX onto `onto`: its inputs drawn, the frame's encoder finished
+    /// and MetalFX's command buffer made after it (both kept for `take_ahead`), and its output
+    /// encoded onto `onto` in a new encoder.
+    pub(super) fn resolve(
         &self,
         uploads: &mut super::super::upload::Uploads,
         encoder: &mut wgpu::CommandEncoder,
         frame: &super::UpscaleFrame<'_>,
-        t: &'t Targets,
+        t: &Targets,
         mut timing: Option<&mut super::super::pack_timing::PassTiming>,
-    ) -> &'t wgpu::BindGroup {
+        onto: Onto<'_, '_>,
+    ) {
         self.collect();
         let device = &self.device;
         let jitter = [0, 1].map(|i| frame.jitter_pixels[i] * self.jitter_sign[i]);
@@ -499,21 +595,53 @@ impl MetalFx {
             _pad: 0,
         };
         uploads.buffer(encoder, &self.params, 0, bytemuck::bytes_of(&params));
-        let inputs = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("MetalFX inputs"),
-            layout: &self.inputs.get_bind_group_layout(0),
-            entries: &[
-                entry(0, self.params.as_entire_binding()),
-                entry(1, wgpu::BindingResource::TextureView(frame.color)),
-                entry(2, wgpu::BindingResource::TextureView(frame.depth)),
-                entry(
-                    3,
-                    wgpu::BindingResource::TextureView(
-                        frame.object_motion.unwrap_or(&self.no_motion),
-                    ),
-                ),
-            ],
+        // The spatial scaler reads no depth; the temporal one the world's own where it can.
+        let world_depth = (t.path == Path::Temporal)
+            .then(|| self.world_depth(t, frame.depth))
+            .flatten();
+        let own_depth = (t.path == Path::Temporal && world_depth.is_none()).then(|| {
+            t.depth.get_or_init(|| {
+                let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | t.usages.depth;
+                let depth = texture(device, "MetalFX depth", t.render, DEPTH_FORMAT, usage);
+                let view = depth.create_view(&Default::default());
+                (depth, view)
+            })
         });
+        let key = InputKey {
+            color: frame.color.clone(),
+            depth: frame.depth.clone(),
+            motion: frame.object_motion.cloned(),
+            copies_depth: own_depth.is_some(),
+        };
+        let pipeline = if key.copies_depth {
+            &self.inputs
+        } else {
+            &self.inputs_colour
+        };
+        let inputs = {
+            let mut cached = t.input_group.lock().unwrap_or_else(|e| e.into_inner());
+            if cached.as_ref().is_none_or(|(k, _)| *k != key) {
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("MetalFX inputs"),
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        entry(0, self.params.as_entire_binding()),
+                        entry(1, wgpu::BindingResource::TextureView(frame.color)),
+                        entry(2, wgpu::BindingResource::TextureView(frame.depth)),
+                        entry(
+                            3,
+                            wgpu::BindingResource::TextureView(
+                                frame.object_motion.unwrap_or(&self.no_motion),
+                            ),
+                        ),
+                    ],
+                });
+                *cached = Some((key, group));
+            }
+            cached.as_ref().expect("set above").1.clone()
+        };
         {
             let attachment = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -529,27 +657,33 @@ impl MetalFx {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("MetalFX inputs"),
                 color_attachments: &[attachment(&t.color_view), attachment(&t.motion_view)],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &t.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
+                depth_stencil_attachment: own_depth.map(|(_, view)| {
+                    wgpu::RenderPassDepthStencilAttachment {
+                        view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }
                 }),
                 timestamp_writes: timing
                     .as_deref_mut()
                     .and_then(|t| t.writes("MetalFX inputs")),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.inputs);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &inputs, &[]);
             pass.draw(0..3, 0..1);
         }
         if let Some(scaler) = &t.scaler {
+            // The spatial scaler reads neither; the temporal one the depth checked above.
+            let depth = world_depth
+                .or(own_depth.map(|(d, _)| d))
+                .unwrap_or(&t.color);
             let fx_frame = horizon_metalfx::Frame {
                 color: &t.color,
-                depth: &t.depth,
+                depth,
                 motion: &t.motion,
                 exposure: &self.exposure,
                 output: &t.upscaled,
@@ -563,39 +697,26 @@ impl MetalFx {
                 Ok((commands, time)) => {
                     let world = std::mem::replace(
                         encoder,
-                        device.create_command_encoder(&Default::default()),
+                        device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("Horizon frame after MetalFX"),
+                        }),
                     );
                     uploads.finish(&world);
-                    self.queue.submit([world.finish(), commands]);
+                    let mut ahead = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
+                    ahead.push(world.finish());
+                    ahead.push(commands);
+                    drop(ahead);
                     let mut status = self.status.lock().unwrap_or_else(|e| e.into_inner());
                     status.pending = Some(time);
                 }
                 Err(e) => self.log_once(format!("MetalFX failed to encode ({e})")),
             }
         }
-        let pipeline = match t.path {
-            Path::Stretch => &self.stretch,
-            _ => &self.output,
+        let (pipelines, label) = match t.path {
+            Path::Stretch => (&self.stretch, "MetalFX stretch"),
+            _ => (&self.output, "MetalFX output"),
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("MetalFX output"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &t.output_view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            timestamp_writes: timing.and_then(|t| t.writes("MetalFX output")),
-            ..Default::default()
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &t.output_group, &[]);
-        pass.draw(0..3, 0..1);
-        drop(pass);
-        &t.show
+        pipelines.draw(device, encoder, onto, &t.output_group, label, timing);
     }
 }
 

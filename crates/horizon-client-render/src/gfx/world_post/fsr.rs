@@ -47,11 +47,17 @@
 //! - textures are sized to the frame, so a change of size, like a camera cut, starts the
 //!   history over instead of rescaling it;
 //! - RCAS sharpens the tone-mapped history, so it keeps its limits above paper white, and
-//!   runs a pixel a thread.
+//!   runs a pixel a fragment in the output pass (`fs_output`), which draws straight onto the
+//!   frame's target in its format with the gamma encoded, sharpened or not: no copy after;
+//! - the world's colour is decoded to linear light once, at the render size, as the inputs
+//!   are prepared, not in each of the accumulation's taps; the history's reprojection uses
+//!   FSR1's Lanczos 2 approximation (AMD's `REPROJECT_USE_LANCZOS_TYPE` 2), not `sin`.
 //! - the Upscaling Sharpness reaches RCAS in even steps (`super::sharpening_strength`), 0
 //!   being no RCAS, 1 AMD's strongest, not through AMD's remap to stops.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+
+use super::upscaler::{Onto, OutputPipelines, Staged};
 
 /// `fsr.wgsl`'s `Params`.
 #[repr(C)]
@@ -72,6 +78,73 @@ struct Params {
     has_reactive: u32,
 }
 
+/// The images of one or two channels, by the variable `fsr.wgsl` writes them through, and
+/// how many channels each holds. `fsr.wgsl` declares them `rgba16float`, which every device
+/// can write from a shader; where this one writes `r16float` and `rg16float` too (an adapter
+/// specific format feature: Vulkan and Metal desktop GPUs have it), they get those instead,
+/// at a half or a quarter of the memory traffic, the values the same.
+const NARROW: [(&str, u32); 6] = [
+    ("dilated_mv_out", 2),
+    ("luma_out", 1),
+    ("farthest_mip1_out", 1),
+    ("spd_out", 2),
+    ("shading_change_out", 1),
+    ("luma_instability_out", 1),
+];
+
+/// The formats of the images `NARROW` lists: one channel's and two channels'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Narrow {
+    one: wgpu::TextureFormat,
+    two: wgpu::TextureFormat,
+}
+
+impl Narrow {
+    const WIDE: Self = Self {
+        one: wgpu::TextureFormat::Rgba16Float,
+        two: wgpu::TextureFormat::Rgba16Float,
+    };
+    const NARROW: Self = Self {
+        one: wgpu::TextureFormat::R16Float,
+        two: wgpu::TextureFormat::Rg16Float,
+    };
+
+    /// The narrow formats where `device` can write them from a shader, else `rgba16float`.
+    fn of(device: &wgpu::Device) -> Self {
+        if !(device.features()).contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES) {
+            return Self::WIDE;
+        }
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        for format in [Self::NARROW.one, Self::NARROW.two] {
+            let _ = texture(device, "FSR 3.1 format probe", [1, 1], format, 1);
+        }
+        match pollster::block_on(scope.pop()) {
+            None => Self::NARROW,
+            Some(_) => Self::WIDE,
+        }
+    }
+
+    /// `fsr.wgsl` with its `NARROW` images declared in these formats.
+    fn source(self) -> String {
+        let mut source = include_str!("fsr.wgsl").to_owned();
+        if self == Self::WIDE {
+            return source;
+        }
+        for (name, channels) in NARROW {
+            let format = if channels == 1 {
+                "r16float"
+            } else {
+                "rg16float"
+            };
+            let wide = format!("var {name}: texture_storage_2d<rgba16float, write>;");
+            let narrow = format!("var {name}: texture_storage_2d<{format}, write>;");
+            debug_assert!(source.contains(&wide), "{name}");
+            source = source.replace(&wide, &narrow);
+        }
+        source
+    }
+}
+
 /// The shading change pyramid's levels the shading change pass samples.
 const SPD_LEVELS: u32 = 3;
 /// Light the world's frame stores is in vanilla's gamma.
@@ -87,13 +160,17 @@ struct Pipelines {
     prepare_reactivity: wgpu::ComputePipeline,
     luma_instability: wgpu::ComputePipeline,
     accumulate: wgpu::ComputePipeline,
-    rcas: wgpu::ComputePipeline,
 }
 
 /// FSR 3.1's GPU resources, absent where the device can't compile its passes.
 pub(super) struct Fsr {
     device: wgpu::Device,
     pipelines: Pipelines,
+    /// `fs_output` onto the frame's target, and its bindings' layout.
+    output: OutputPipelines,
+    output_layout: wgpu::BindGroupLayout,
+    /// The formats of its one- and two-channel images.
+    narrow: Narrow,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
 }
@@ -125,12 +202,37 @@ pub(super) struct Targets {
     luma_history: [wgpu::TextureView; 2],
     luma_instability: wgpu::TextureView,
     upscaled: [wgpu::TextureView; 2],
-    /// The upscaled world, in the frame's encoding: `Rgba16Float` at the output size.
-    pub output_view: wgpu::TextureView,
-    /// Bindings that show `output_view` (`Post::bind`).
-    show: wgpu::BindGroup,
+    /// The world's colour in linear light at the render size, its alpha kept.
+    linear: wgpu::TextureView,
+    /// The output in the frame's encoding, where something reads it as a texture.
+    pub(super) staged: Staged,
     rec_prev_depth: wgpu::Buffer,
     new_locks: wgpu::Buffer,
+    /// The bindings of the last inputs resolved, a set for each history slot: made again only
+    /// when the world's colour, depth or entity motion is another texture.
+    groups: RefCell<Option<(GroupKey, [Option<Groups>; 2])>>,
+}
+
+/// What a frame's bindings depend on beyond the targets: the world's colour and depth, and the
+/// entities' motion.
+#[derive(Clone, PartialEq, Eq)]
+struct GroupKey {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    motion: wgpu::TextureView,
+}
+
+/// One history slot's bindings, a group per stage.
+struct Groups {
+    autogen: wgpu::BindGroup,
+    prepare: wgpu::BindGroup,
+    luma_pyramid: wgpu::BindGroup,
+    pyramid: Vec<wgpu::BindGroup>,
+    shading_change: wgpu::BindGroup,
+    reactivity: wgpu::BindGroup,
+    instability: wgpu::BindGroup,
+    accumulate: wgpu::BindGroup,
+    output: wgpu::BindGroup,
 }
 
 /// `ffxFsr3UpscalerGetJitterPhaseCount`: the jitter's phases for this ratio.
@@ -208,11 +310,12 @@ fn whole(b: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
 impl Fsr {
     /// FSR's pipelines, or `None` (logged) where the device can't build them.
     pub(super) fn new(device: &wgpu::Device) -> Option<Self> {
+        let narrow = Narrow::of(device);
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("FSR 3.1 upscaler"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("fsr.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(narrow.source().into()),
         });
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -234,8 +337,37 @@ impl Fsr {
             prepare_reactivity: pipeline("prepare_reactivity_pass"),
             luma_instability: pipeline("luma_instability_pass"),
             accumulate: pipeline("accumulate_pass"),
-            rcas: pipeline("rcas_pass"),
         };
+        let sampled = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let output_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("FSR 3.1 output"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                sampled(37),
+                sampled(39),
+            ],
+        });
+        let output = OutputPipelines::new(device, &module, &output_layout, "fs_output");
+        // The format a frame without a pack draws onto, made now so a failure shows here.
+        output.get(device, wgpu::TextureFormat::Rgba16Float, None);
         let internal = pollster::block_on(internal.pop());
         if let Some(e) = internal.or(pollster::block_on(validation.pop())) {
             log::warn!("Horizon renderer: FSR 3.1 upscaling unavailable ({e})");
@@ -244,6 +376,9 @@ impl Fsr {
         Some(Self {
             device: device.clone(),
             pipelines,
+            output,
+            output_layout,
+            narrow,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("FSR 3.1 linear clamp"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -264,24 +399,23 @@ impl Fsr {
         &self.device
     }
 
-    /// FSR's resources for the world drawn at `render` in `format` and shown at `output`;
-    /// `show` binds the output for `Post::draw_onto`.
+    /// FSR's resources for the world drawn at `render` in `format` and shown at `output`.
     pub(super) fn targets(
         &self,
         render: [u32; 2],
         output: [u32; 2],
         format: wgpu::TextureFormat,
-        show: impl FnOnce(&wgpu::TextureView) -> wgpu::BindGroup,
     ) -> Targets {
         let device = &self.device;
         let v = |t: wgpu::Texture| t.create_view(&Default::default());
         use wgpu::TextureFormat::{R32Float, Rgba8Unorm, Rgba16Float};
+        let Narrow { one, two } = self.narrow;
         let half = render.map(|x| x / 2);
         let spd = texture(
             device,
             "FSR 3.1 shading change pyramid",
             half,
-            Rgba16Float,
+            two,
             SPD_LEVELS.min(half[0].max(half[1]).max(1).ilog2() + 1),
         );
         let spd_levels = (0..spd.mip_level_count())
@@ -310,7 +444,6 @@ impl Fsr {
         });
         let pair =
             |label: &str, size, format| [0, 1].map(|_| v(texture(device, label, size, format, 1)));
-        let output_view = v(texture(device, "FSR 3.1 output", output, Rgba16Float, 1));
         let pixels = |s: [u32; 2]| u64::from(s[0].max(1)) * u64::from(s[1].max(1));
         Targets {
             render,
@@ -327,13 +460,7 @@ impl Fsr {
                 R32Float,
                 1,
             )),
-            dilated_mv: v(texture(
-                device,
-                "FSR 3.1 dilated motion",
-                render,
-                Rgba16Float,
-                1,
-            )),
+            dilated_mv: v(texture(device, "FSR 3.1 dilated motion", render, two, 1)),
             farthest_depth: v(texture(
                 device,
                 "FSR 3.1 farthest depth",
@@ -345,19 +472,13 @@ impl Fsr {
                 device,
                 "FSR 3.1 farthest depth mip 1",
                 half,
-                Rgba16Float,
+                one,
                 1,
             )),
-            luma: pair("FSR 3.1 luma", render, Rgba16Float),
+            luma: pair("FSR 3.1 luma", render, one),
             spd_all: spd.create_view(&Default::default()),
             spd_levels,
-            shading_change: v(texture(
-                device,
-                "FSR 3.1 shading change",
-                half,
-                Rgba16Float,
-                1,
-            )),
+            shading_change: v(texture(device, "FSR 3.1 shading change", half, one, 1)),
             shading_change_size: half,
             accumulation: pair("FSR 3.1 accumulation", render, Rgba8Unorm),
             reactive_masks: v(texture(
@@ -368,18 +489,19 @@ impl Fsr {
                 1,
             )),
             luma_history: pair("FSR 3.1 luma history", render, Rgba16Float),
-            luma_instability: v(texture(
+            luma_instability: v(texture(device, "FSR 3.1 luma instability", render, one, 1)),
+            upscaled: pair("FSR 3.1 history", output, Rgba16Float),
+            linear: v(texture(
                 device,
-                "FSR 3.1 luma instability",
+                "FSR 3.1 linear colour",
                 render,
                 Rgba16Float,
                 1,
             )),
-            upscaled: pair("FSR 3.1 history", output, Rgba16Float),
-            show: show(&output_view),
-            output_view,
+            staged: Staged::default(),
             rec_prev_depth: storage(device, "FSR 3.1 previous depth", pixels(render) * 4),
             new_locks: storage(device, "FSR 3.1 new locks", pixels(output) * 4),
+            groups: RefCell::new(None),
         }
     }
 }
@@ -421,22 +543,160 @@ fn stage_timing() -> bool {
     })
 }
 
-impl super::UpscalerBackend for Fsr {
-    type Target = Targets;
-
-    fn name(&self) -> &'static str {
-        "FSR 3.1"
+impl Fsr {
+    /// History slot `i`'s bindings for `key`'s inputs into `t`.
+    fn groups(&self, t: &Targets, key: &GroupKey, i: usize) -> Groups {
+        let device = &self.device;
+        let p = &self.pipelines;
+        let params = || whole(&self.params);
+        let sampler = || wgpu::BindingResource::Sampler(&self.sampler);
+        let group = |layout: &wgpu::BindGroupLayout, entries: &[(u32, wgpu::BindingResource)]| {
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|(binding, resource)| wgpu::BindGroupEntry {
+                    binding: *binding,
+                    resource: resource.clone(),
+                })
+                .collect();
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("FSR 3.1"),
+                layout,
+                entries: &entries,
+            })
+        };
+        let of = |pipeline: &wgpu::ComputePipeline| pipeline.get_bind_group_layout(0);
+        let previous = 1 - i;
+        Groups {
+            autogen: group(
+                &of(&p.autogen_reactive),
+                &[
+                    (0, params()),
+                    (2, view(&key.color)),
+                    (5, view(&t.opaque_view)),
+                    (6, view(&t.reactive)),
+                ],
+            ),
+            prepare: group(
+                &of(&p.prepare_inputs),
+                &[
+                    (0, params()),
+                    (2, view(&key.color)),
+                    (3, view(&key.depth)),
+                    (4, view(&key.motion)),
+                    (8, view(&t.dilated_depth)),
+                    (9, view(&t.dilated_mv)),
+                    (10, whole(&t.rec_prev_depth)),
+                    (11, view(&t.farthest_depth)),
+                    (12, view(&t.luma[i])),
+                    (38, view(&t.linear)),
+                ],
+            ),
+            luma_pyramid: group(
+                &of(&p.luma_pyramid),
+                &[
+                    (0, params()),
+                    (15, view(&t.farthest_depth)),
+                    (16, view(&t.farthest_mip1)),
+                ],
+            ),
+            pyramid: (0..t.spd_levels.len())
+                .map(|level| {
+                    let out = (19, view(&t.spd_levels[level].0));
+                    if level == 0 {
+                        group(
+                            &of(&p.shading_change_pyramid_first),
+                            &[
+                                (0, params()),
+                                (14, view(&t.dilated_mv)),
+                                (17, view(&t.luma[i])),
+                                (18, view(&t.luma[previous])),
+                                out,
+                            ],
+                        )
+                    } else {
+                        group(
+                            &of(&p.shading_change_pyramid),
+                            &[out, (20, view(&t.spd_levels[level - 1].0))],
+                        )
+                    }
+                })
+                .collect(),
+            shading_change: group(
+                &of(&p.shading_change),
+                &[
+                    (0, params()),
+                    (1, sampler()),
+                    (21, view(&t.spd_all)),
+                    (22, view(&t.shading_change)),
+                ],
+            ),
+            reactivity: group(
+                &of(&p.prepare_reactivity),
+                &[
+                    (0, params()),
+                    (1, sampler()),
+                    (7, view(&t.reactive)),
+                    (10, whole(&t.rec_prev_depth)),
+                    (13, view(&t.dilated_depth)),
+                    (14, view(&t.dilated_mv)),
+                    (17, view(&t.luma[i])),
+                    (23, view(&t.shading_change)),
+                    (24, view(&t.accumulation[previous])),
+                    (25, view(&t.accumulation[i])),
+                    (26, view(&t.reactive_masks)),
+                    (28, whole(&t.new_locks)),
+                ],
+            ),
+            instability: group(
+                &of(&p.luma_instability),
+                &[
+                    (0, params()),
+                    (1, sampler()),
+                    (14, view(&t.dilated_mv)),
+                    (17, view(&t.luma[i])),
+                    (27, view(&t.reactive_masks)),
+                    (29, view(&t.luma_history[previous])),
+                    (30, view(&t.luma_history[i])),
+                    (31, view(&t.luma_instability)),
+                ],
+            ),
+            accumulate: group(
+                &of(&p.accumulate),
+                &[
+                    (0, params()),
+                    (1, sampler()),
+                    (14, view(&t.dilated_mv)),
+                    (27, view(&t.reactive_masks)),
+                    (28, whole(&t.new_locks)),
+                    (32, view(&t.luma_instability)),
+                    (33, view(&t.farthest_mip1)),
+                    (34, view(&t.upscaled[previous])),
+                    (35, view(&t.upscaled[i])),
+                    (39, view(&t.linear)),
+                ],
+            ),
+            output: group(
+                &self.output_layout,
+                &[
+                    (0, params()),
+                    (37, view(&t.upscaled[i])),
+                    (39, view(&t.linear)),
+                ],
+            ),
+        }
     }
 
-    fn resolve<'t>(
+    /// This frame upscaled onto `onto`: FSR's compute passes, then its output pass, which
+    /// sharpens (RCAS) and encodes the history onto the target.
+    pub(super) fn resolve(
         &self,
         uploads: &mut super::super::upload::Uploads,
         encoder: &mut wgpu::CommandEncoder,
         frame: &super::UpscaleFrame<'_>,
-        t: &'t Targets,
-        timing: Option<&mut super::super::pack_timing::PassTiming>,
-    ) -> &'t wgpu::BindGroup {
-        let device = &self.device;
+        t: &Targets,
+        mut timing: Option<&mut super::super::pack_timing::PassTiming>,
+        onto: Onto<'_, '_>,
+    ) {
         let has_reactive = t.opaque_copied.replace(false);
         let render = t.render.map(|v| v as i32);
         let output = t.output.map(|v| v as i32);
@@ -470,151 +730,22 @@ impl super::UpscalerBackend for Fsr {
             has_reactive: u32::from(has_reactive),
         };
         uploads.buffer(encoder, &self.params, 0, bytemuck::bytes_of(&params));
-        let sharpening = params.rcas_sharpness > 0.0;
         // AMD's "Clear Reconstructed Previous Nearest Depth", every frame: 0 is the farthest
         // inverted depth.
         encoder.clear_buffer(&t.rec_prev_depth, 0, None);
         let i = (frame.index % 2) as usize;
-        let previous = 1 - i;
-        let object_motion = frame.object_motion.unwrap_or(&t.no_motion);
-        let p = &self.pipelines;
-        let params = || whole(&self.params);
-        let sampler = || wgpu::BindingResource::Sampler(&self.sampler);
-        let group = |pipeline: &wgpu::ComputePipeline, entries: &[(u32, wgpu::BindingResource)]| {
-            let entries: Vec<_> = entries
-                .iter()
-                .map(|(binding, resource)| wgpu::BindGroupEntry {
-                    binding: *binding,
-                    resource: resource.clone(),
-                })
-                .collect();
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("FSR 3.1"),
-                layout: &pipeline.get_bind_group_layout(0),
-                entries: &entries,
-            })
+        let key = GroupKey {
+            color: frame.color.clone(),
+            depth: frame.depth.clone(),
+            motion: frame.object_motion.unwrap_or(&t.no_motion).clone(),
         };
-        let autogen = has_reactive.then(|| {
-            group(
-                &p.autogen_reactive,
-                &[
-                    (0, params()),
-                    (2, view(frame.color)),
-                    (5, view(&t.opaque_view)),
-                    (6, view(&t.reactive)),
-                ],
-            )
-        });
-        let prepare = group(
-            &p.prepare_inputs,
-            &[
-                (0, params()),
-                (2, view(frame.color)),
-                (3, view(frame.depth)),
-                (4, view(object_motion)),
-                (8, view(&t.dilated_depth)),
-                (9, view(&t.dilated_mv)),
-                (10, whole(&t.rec_prev_depth)),
-                (11, view(&t.farthest_depth)),
-                (12, view(&t.luma[i])),
-            ],
-        );
-        let luma_pyramid = group(
-            &p.luma_pyramid,
-            &[
-                (0, params()),
-                (15, view(&t.farthest_depth)),
-                (16, view(&t.farthest_mip1)),
-            ],
-        );
-        let pyramid: Vec<_> = (0..t.spd_levels.len())
-            .map(|level| {
-                let out = (19, view(&t.spd_levels[level].0));
-                if level == 0 {
-                    group(
-                        &p.shading_change_pyramid_first,
-                        &[
-                            (0, params()),
-                            (14, view(&t.dilated_mv)),
-                            (17, view(&t.luma[i])),
-                            (18, view(&t.luma[previous])),
-                            out,
-                        ],
-                    )
-                } else {
-                    group(
-                        &p.shading_change_pyramid,
-                        &[out, (20, view(&t.spd_levels[level - 1].0))],
-                    )
-                }
-            })
-            .collect();
-        let shading_change = group(
-            &p.shading_change,
-            &[
-                (0, params()),
-                (1, sampler()),
-                (21, view(&t.spd_all)),
-                (22, view(&t.shading_change)),
-            ],
-        );
-        let reactivity = group(
-            &p.prepare_reactivity,
-            &[
-                (0, params()),
-                (1, sampler()),
-                (7, view(&t.reactive)),
-                (10, whole(&t.rec_prev_depth)),
-                (13, view(&t.dilated_depth)),
-                (14, view(&t.dilated_mv)),
-                (17, view(&t.luma[i])),
-                (23, view(&t.shading_change)),
-                (24, view(&t.accumulation[previous])),
-                (25, view(&t.accumulation[i])),
-                (26, view(&t.reactive_masks)),
-                (28, whole(&t.new_locks)),
-            ],
-        );
-        let instability = group(
-            &p.luma_instability,
-            &[
-                (0, params()),
-                (1, sampler()),
-                (14, view(&t.dilated_mv)),
-                (17, view(&t.luma[i])),
-                (27, view(&t.reactive_masks)),
-                (29, view(&t.luma_history[previous])),
-                (30, view(&t.luma_history[i])),
-                (31, view(&t.luma_instability)),
-            ],
-        );
-        let accumulate = group(
-            &p.accumulate,
-            &[
-                (0, params()),
-                (1, sampler()),
-                (2, view(frame.color)),
-                (14, view(&t.dilated_mv)),
-                (27, view(&t.reactive_masks)),
-                (28, whole(&t.new_locks)),
-                (32, view(&t.luma_instability)),
-                (33, view(&t.farthest_mip1)),
-                (34, view(&t.upscaled[previous])),
-                (35, view(&t.upscaled[i])),
-                (36, view(&t.output_view)),
-            ],
-        );
-        let sharpen = sharpening.then(|| {
-            group(
-                &p.rcas,
-                &[
-                    (0, params()),
-                    (2, view(frame.color)),
-                    (36, view(&t.output_view)),
-                    (37, view(&t.upscaled[i])),
-                ],
-            )
-        });
+        let mut cache = t.groups.borrow_mut();
+        if cache.as_ref().is_none_or(|(k, _)| *k != key) {
+            *cache = Some((key.clone(), [None, None]));
+        }
+        let (_, slots) = cache.as_mut().expect("set above");
+        let g = &*slots[i].get_or_insert_with(|| self.groups(t, &key, i));
+        let p = &self.pipelines;
         let groups = |size: [u32; 2]| (size[0].div_ceil(8), size[1].div_ceil(8));
         let (rx, ry) = groups(t.render);
         let (ox, oy) = groups(t.output);
@@ -622,12 +753,12 @@ impl super::UpscalerBackend for Fsr {
         // The dispatches in AMD's order, each with the name F3 times it under where stages are
         // timed (`stage_timing`).
         let mut steps: Vec<Step<'_>> = Vec::with_capacity(12);
-        if let Some(autogen) = &autogen {
-            steps.push(("reactive", &p.autogen_reactive, autogen, (rx, ry)));
+        if has_reactive {
+            steps.push(("reactive", &p.autogen_reactive, &g.autogen, (rx, ry)));
         }
-        steps.push(("inputs", &p.prepare_inputs, &prepare, (rx, ry)));
-        steps.push(("luma pyramid", &p.luma_pyramid, &luma_pyramid, half));
-        for (level, (group, (_, size))) in pyramid.iter().zip(&t.spd_levels).enumerate() {
+        steps.push(("inputs", &p.prepare_inputs, &g.prepare, (rx, ry)));
+        steps.push(("luma pyramid", &p.luma_pyramid, &g.luma_pyramid, half));
+        for (level, (group, (_, size))) in g.pyramid.iter().zip(&t.spd_levels).enumerate() {
             let pipeline = if level == 0 {
                 &p.shading_change_pyramid_first
             } else {
@@ -638,20 +769,17 @@ impl super::UpscalerBackend for Fsr {
         steps.push((
             "shading change",
             &p.shading_change,
-            &shading_change,
+            &g.shading_change,
             groups(t.shading_change_size),
         ));
-        steps.push(("reactivity", &p.prepare_reactivity, &reactivity, (rx, ry)));
+        steps.push(("reactivity", &p.prepare_reactivity, &g.reactivity, (rx, ry)));
         steps.push((
             "luma instability",
             &p.luma_instability,
-            &instability,
+            &g.instability,
             (rx, ry),
         ));
-        steps.push(("accumulate", &p.accumulate, &accumulate, (ox, oy)));
-        if let Some(sharpen) = &sharpen {
-            steps.push(("RCAS", &p.rcas, sharpen, (ox, oy)));
-        }
+        steps.push(("accumulate", &p.accumulate, &g.accumulate, (ox, oy)));
         let run = |pass: &mut wgpu::ComputePass<'_>, (_, pipeline, group, (x, y)): &Step<'_>| {
             if *x == 0 || *y == 0 {
                 return;
@@ -663,13 +791,13 @@ impl super::UpscalerBackend for Fsr {
         let staged = timing
             .as_ref()
             .is_some_and(|t| stage_timing() && t.recording());
-        match timing {
+        match timing.as_deref_mut() {
             Some(timing) if staged => {
                 // A pass per stage, each timed: F3 lists `FSR 3.1 accumulate` and the others.
                 let mut i = 0;
                 while i < steps.len() {
                     let name = steps[i].0;
-                    let label = format!("{} {name}", self.name());
+                    let label = format!("FSR 3.1 {name}");
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some(&label),
                         timestamp_writes: timing.compute_writes(&label),
@@ -683,14 +811,21 @@ impl super::UpscalerBackend for Fsr {
             timing => {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("FSR 3.1 upscaler"),
-                    timestamp_writes: timing.and_then(|t| t.compute_writes(self.name())),
+                    timestamp_writes: timing.and_then(|t| t.compute_writes("FSR 3.1")),
                 });
                 for step in &steps {
                     run(&mut pass, step);
                 }
             }
         }
-        &t.show
+        self.output.draw(
+            &self.device,
+            encoder,
+            onto,
+            &g.output,
+            "FSR 3.1 output",
+            timing,
+        );
     }
 }
 
@@ -698,15 +833,18 @@ impl super::UpscalerBackend for Fsr {
 mod tests {
     use super::*;
 
+    /// Both forms of the shader are valid: its images in `rgba16float`, and narrowed.
     #[test]
     fn shader_validates() {
-        let module = naga::front::wgsl::parse_str(include_str!("fsr.wgsl")).unwrap();
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
-        )
-        .validate(&module)
-        .unwrap();
+        for narrow in [Narrow::WIDE, Narrow::NARROW] {
+            let module = naga::front::wgsl::parse_str(&narrow.source()).unwrap();
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
+            )
+            .validate(&module)
+            .unwrap();
+        }
     }
 
     /// `ffxFsr3UpscalerGetJitterPhaseCount` truncates `8 * ratio²`: 8 at Native AA, 18 at

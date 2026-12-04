@@ -37,7 +37,10 @@
 // - out-of-bounds loads, empty divisions and an out-of-range local array index that
 //   AMD's hardware turns into 0 are made explicit;
 // - RCAS sharpens the history tone-mapped (`c / (1 + max)`), so light above paper white
-//   keeps its sharpening limits, and the output is clamped to half float's range.
+//   keeps its sharpening limits, and the output is clamped to half float's range; it runs in
+//   `fs_output`, the fragment pass that encodes the history onto the frame's target;
+// - the colour is decoded once, at render size, in `prepare_inputs_pass` (`linear_color`),
+//   and the history is reprojected with FSR1's Lanczos 2 approximation.
 
 struct Params {
     // This frame's unjittered clip space to the previous frame's.
@@ -105,8 +108,12 @@ struct Params {
 @group(0) @binding(33) var farthest_mip1: texture_2d<f32>;
 @group(0) @binding(34) var history: texture_2d<f32>;
 @group(0) @binding(35) var upscaled_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(36) var output_out: texture_storage_2d<rgba16float, write>;
+// The upscaled history `fs_output` sharpens and encodes onto the frame.
 @group(0) @binding(37) var rcas_input: texture_2d<f32>;
+// The world's colour decoded to linear light once, at render size (`prepare_inputs_pass`),
+// its alpha kept: what the accumulation's 9 taps and the output's alpha read.
+@group(0) @binding(38) var linear_color_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(39) var linear_color: texture_2d<f32>;
 
 // ffx_fsr3upscaler_common.h
 const FP16_MIN: f32 = 6.10e-05;
@@ -420,8 +427,12 @@ fn prepare_inputs_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(dilated_depth_out, p, vec4(nearest, 0.0, 0.0, 0.0));
     let farthest_in_meters = min(get_view_space_depth_in_meters(farthest), FP16_MAX);
     textureStore(farthest_depth_out, p, vec4(farthest_in_meters, 0.0, 0.0, 0.0));
+    // The colour decoded once for the accumulation, within half float (rule 5).
+    let raw = textureLoad(input_color, p, 0);
+    let linear = decode(raw.rgb);
+    textureStore(linear_color_out, p, vec4(min(linear, vec3(FP16_MAX)), raw.a));
     // GetCurrentFrameLuma: linear light (`decode`).
-    let current_luma = rgb_to_luma(max(vec3(0.0), load_input_color(p)));
+    let current_luma = rgb_to_luma(max(vec3(0.0), linear));
     textureStore(luma_out, p, vec4(current_luma, 0.0, 0.0, 0.0));
 }
 
@@ -799,19 +810,7 @@ fn luma_instability_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 // ffx_fsr3upscaler_sample.h
 
-fn lanczos2_no_clamp(x: f32) -> f32 {
-    let pi = 3.141592653589793;
-    if abs(x) < EPSILON {
-        return 1.0;
-    }
-    return (sin(pi * x) / (pi * x)) * (sin(0.5 * pi * x) / (0.5 * pi * x));
-}
-
-fn lanczos2(x: f32) -> f32 {
-    return lanczos2_no_clamp(min(abs(x), 2.0));
-}
-
-// FSR1's approximation; x2 is x * x.
+// FSR1's approximation of Lanczos 2; x2 is x * x.
 fn lanczos2_approx_sq(x2_in: f32) -> f32 {
     let x2 = min(x2_in, 4.0);
     let a = (2.0 / 5.0) * x2 - 1.0;
@@ -819,12 +818,16 @@ fn lanczos2_approx_sq(x2_in: f32) -> f32 {
     return ((25.0 / 16.0) * a * a - (25.0 / 16.0 - 1.0)) * (b * b);
 }
 
-fn lanczos2_row(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, t: f32) -> vec4<f32> {
-    let w0 = lanczos2(-1.0 - t);
-    let w1 = lanczos2(-0.0 - t);
-    let w2 = lanczos2(1.0 - t);
-    let w3 = lanczos2(2.0 - t);
-    return (w0 * c0 + w1 * c1 + w2 * c2 + w3 * c3) / (w0 + w1 + w2 + w3);
+// The four taps' Lanczos 2 weights at fraction `t` (FSR1's approximation, AMD's
+// `FFX_FSR3UPSCALER_OPTION_REPROJECT_USE_LANCZOS_TYPE` 2), normalised: every row and the
+// column share them.
+fn lanczos2_weights(t: f32) -> vec4<f32> {
+    let x = vec4(-1.0 - t, -t, 1.0 - t, 2.0 - t);
+    let x2 = min(x * x, vec4(4.0));
+    let a = (2.0 / 5.0) * x2 - 1.0;
+    let b = (1.0 / 4.0) * x2 - 1.0;
+    let w = ((25.0 / 16.0) * a * a - (25.0 / 16.0 - 1.0)) * (b * b);
+    return w / (w.x + w.y + w.z + w.w);
 }
 
 // ClampCoord, kept inside the texture where it is under 3 texels wide.
@@ -837,30 +840,30 @@ fn load_history(p: vec2<i32>, offset: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
     return textureLoad(history, clamp_coord(p, offset, size), 0);
 }
 
-// DeclareCustomTextureSample(HistorySample, Lanczos2, FetchHistorySamples): the reference
-// Lanczos 2 over 4x4 texels, deringed by the 2x2 around the sample.
+// DeclareCustomTextureSample(HistorySample, Lanczos2Approx, FetchHistorySamples): Lanczos 2
+// over 4x4 texels, a row at a time, deringed by the 2x2 around the sample (the rows' centre
+// taps, not loaded again).
 fn history_sample(uv: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
     var px = uv * vec2<f32>(size) - 0.5;
     let frac = fract(px);
     px = clamp(px, vec2(0.0), vec2<f32>(size - 1));
     let p = vec2<i32>(floor(px));
-    var rows: array<vec4<f32>, 4>;
+    let wx = lanczos2_weights(frac.x);
+    let wy = lanczos2_weights(frac.y);
+    var color = vec4(0.0);
+    var lo = vec4(FP32_MAX);
+    var hi = vec4(-FP32_MAX);
     for (var y = 0; y < 4; y++) {
-        rows[y] = lanczos2_row(
-            load_history(p, vec2(-1, y - 1), size),
-            load_history(p, vec2(0, y - 1), size),
-            load_history(p, vec2(1, y - 1), size),
-            load_history(p, vec2(2, y - 1), size),
-            frac.x,
-        );
+        let c0 = load_history(p, vec2(-1, y - 1), size);
+        let c1 = load_history(p, vec2(0, y - 1), size);
+        let c2 = load_history(p, vec2(1, y - 1), size);
+        let c3 = load_history(p, vec2(2, y - 1), size);
+        color += wy[y] * (wx.x * c0 + wx.y * c1 + wx.z * c2 + wx.w * c3);
+        if y == 1 || y == 2 {
+            lo = min(lo, min(c1, c2));
+            hi = max(hi, max(c1, c2));
+        }
     }
-    var color = lanczos2_row(rows[0], rows[1], rows[2], rows[3], frac.y);
-    let d0 = load_history(p, vec2(0, 0), size);
-    let d1 = load_history(p, vec2(1, 0), size);
-    let d2 = load_history(p, vec2(0, 1), size);
-    let d3 = load_history(p, vec2(1, 1), size);
-    let lo = min(min(d0, d1), min(d2, d3));
-    let hi = max(max(d0, d1), max(d2, d3));
     return clamp(color, lo, hi);
 }
 
@@ -927,8 +930,9 @@ fn rectification_box_compute_variance(b: ptr<function, RectificationBox>) {
 
 // ffx_fsr3upscaler_upsample.h
 
+// The colour `prepare_inputs_pass` decoded: linear light, never negative.
 fn load_prepared_color(p: vec2<i32>) -> vec3<f32> {
-    return rgb_to_ycocg(max(vec3(0.0), load_input_color(p)) * EXPOSURE);
+    return rgb_to_ycocg(textureLoad(linear_color, p, 0).rgb * EXPOSURE);
 }
 
 fn compute_upsampled_color_and_weight(params_in: CommonParams, data: ptr<function, PassData>) {
@@ -1061,12 +1065,6 @@ fn compute_base_accumulation_weight(p: CommonParams, data: ptr<function, PassDat
     (*data).history_weight = base;
 }
 
-// The alpha of the rendered pixel nearest this output pixel's sample, as TAA keeps it (it
-// holds HDR's light marks).
-fn input_alpha(lr_uv_jittered: vec2<f32>) -> f32 {
-    let q = clamp(vec2<i32>(floor(lr_uv_jittered * vec2<f32>(render_size()))), vec2(0), render_size() - 1);
-    return textureLoad(input_color, q, 0).a;
-}
 
 @compute @workgroup_size(8, 8)
 fn accumulate_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -1118,10 +1116,6 @@ fn accumulate_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     accumulate_colors(&data);
     let color = sanitize(data.history_color / EXPOSURE);
     textureStore(upscaled_out, hr, vec4(color, max(0.0, data.lock)));
-    // Without RCAS this is the output.
-    if params.rcas_sharpness <= 0.0 {
-        textureStore(output_out, hr, vec4(encode(color), input_alpha(p.lr_uv_jittered)));
-    }
     new_locks[upscale_index(hr)] = 0.0;
 }
 
@@ -1133,12 +1127,8 @@ fn rcas_load(p: vec2<i32>) -> vec3<f32> {
     return tonemap(textureLoad(rcas_input, q, 0).rgb * EXPOSURE);
 }
 
-@compute @workgroup_size(8, 8)
-fn rcas_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let p = vec2<i32>(gid.xy);
-    if !is_on_screen(p, upscale_size()) {
-        return;
-    }
+// FsrRcasF on the pixel at `p` of the history, tone-mapped.
+fn rcas(p: vec2<i32>) -> vec3<f32> {
     let b = rcas_load(p + vec2(0, -1));
     let d = rcas_load(p + vec2(-1, 0));
     let e = rcas_load(p);
@@ -1168,7 +1158,34 @@ fn rcas_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Within the ring and the pixel, below 1, before the tone curve is undone.
     c = clamp(c, vec3(0.0), max(max(mx4, e), vec3(0.0)));
     c = min(c, vec3(1.0 - TONEMAP_EPSILON));
-    let color = inverse_tonemap(c) / EXPOSURE;
+    return inverse_tonemap(c) / EXPOSURE;
+}
+
+// The alpha of the rendered pixel nearest this output pixel's sample, as TAA keeps it (it
+// holds HDR's light marks).
+fn input_alpha(lr_uv_jittered: vec2<f32>) -> f32 {
+    let q = clamp(vec2<i32>(floor(lr_uv_jittered * vec2<f32>(render_size()))), vec2(0), render_size() - 1);
+    return textureLoad(linear_color, q, 0).a;
+}
+
+@vertex
+fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+}
+
+// The output, a fragment a pixel straight onto the frame's target in its format: the
+// history sharpened by RCAS where the Upscaling Sharpness asks for it, encoded in the frame's
+// gamma, with the input's alpha.
+@fragment
+fn fs_output(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(position.xy);
+    var color: vec3<f32>;
+    if params.rcas_sharpness > 0.0 {
+        color = rcas(p);
+    } else {
+        color = textureLoad(rcas_input, clamp(p, vec2(0), upscale_size() - 1), 0).rgb / EXPOSURE;
+    }
     let lr_uv = (vec2<f32>(p) + 0.5) / vec2<f32>(upscale_size()) + params.jitter / vec2<f32>(render_size());
-    textureStore(output_out, p, vec4(encode(color), input_alpha(lr_uv)));
+    return vec4(encode(color), input_alpha(lr_uv));
 }
