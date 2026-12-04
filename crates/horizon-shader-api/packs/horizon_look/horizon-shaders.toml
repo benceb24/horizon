@@ -22,6 +22,14 @@ file = "material.wgsl"
 files = ["lighting.wgsl"]
 file = "entity.wgsl"
 
+# WP2: sun shadows.
+[shadow]
+resolution = 1024
+distance = 64.0
+option = "hl_shadows"
+resolution_option = "hl_shadow_resolution"
+distance_option = "hl_shadow_distance"
+
 [tonemap]
 file = "tonemap.wgsl"
 
@@ -61,10 +69,36 @@ min = -0.25
 max = 0.25
 step = 0.05
 
+# WP2: sun shadows.
+[[options]]
+id = "hl_shadows"
+name = "Shadows"
+type = "bool"
+default = true
+
+[[options]]
+id = "hl_shadow_resolution"
+name = "Shadow Resolution"
+type = "choice"
+values = ["1024", "1536", "2048"]
+default = "1024"
+
+[[options]]
+id = "hl_shadow_distance"
+name = "Shadow Distance"
+type = "choice"
+values = ["64", "96", "128"]
+default = "64"
+
 [[pages]]
 id = "main"
 name = "Color grading"
-items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth"]
+items = ["hl_exposure", "hl_contrast", "hl_saturation", "hl_warmth", "page:shadows"]
+
+[[pages]]
+id = "shadows"
+name = "Shadows"
+items = ["hl_shadows", "hl_shadow_resolution", "hl_shadow_distance"]
 
 [budget]
 gpu_ms = 0.4
