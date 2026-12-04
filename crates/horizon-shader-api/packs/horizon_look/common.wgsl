@@ -9,15 +9,18 @@ fn hl_atmosphere(direction: vec3<f32>) -> vec3<f32> {
     let elevation = smoothstep(0.0, 0.85, max(direction.y, 0.0));
     let horizon = mix(vec3(0.008, 0.013, 0.031), vec3(0.54, 0.72, 0.92), daylight);
     let zenith = mix(vec3(0.0015, 0.003, 0.010), vec3(0.10, 0.32, 0.77), daylight);
-    let toward_sun = max(dot(direction, frame.sun_direction), 0.0);
+    let moonlight = 1.0 - smoothstep(-0.45, -0.30, sun_height);
+    let light = select(frame.sun_direction, frame.moon_direction, sun_height < -0.30);
+    let toward_light = max(dot(direction, light), 0.0);
     let twilight = 1.0 - smoothstep(0.04, 0.30, abs(sun_height));
-    let band = (1.0 - smoothstep(0.0, 0.25, abs(direction.y))) * toward_sun;
-    let sun_squared = toward_sun * toward_sun;
-    let sun_fourth = sun_squared * sun_squared;
-    let sun_eighth = sun_fourth * sun_fourth;
-    let glow = sun_eighth * sun_eighth;
+    let band = (1.0 - smoothstep(0.0, 0.25, abs(direction.y))) * toward_light;
+    let light_squared = toward_light * toward_light;
+    let light_fourth = light_squared * light_squared;
+    let light_eighth = light_fourth * light_fourth;
+    let glow = light_eighth * light_eighth;
     let sky = mix(mix(horizon, zenith, elevation), vec3(0.88, 0.21, 0.055), 0.7 * twilight * band) +
-        vec3(0.72, 0.24, 0.07) * twilight * glow + vec3(0.16, 0.12, 0.07) * daylight * glow;
+        (vec3(0.72, 0.24, 0.07) * twilight + vec3(0.16, 0.12, 0.07) * daylight +
+            vec3(0.018, 0.024, 0.046) * moonlight) * glow;
     return mix(sky, frame.fog_color, frame.rain);
 }
 
