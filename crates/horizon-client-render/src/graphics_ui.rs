@@ -127,6 +127,7 @@ pub enum H {
     Weather,
     AnimatedTextures,
     DitherCutoutMips,
+    ConnectedTextures,
     PresentMode,
     Pacing,
     Workers,
@@ -391,6 +392,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             H::DitherCutoutMips,
                             Low,
                             "Keeps fine plants in high-res packs from fading far away.",
+                        ),
+                        h(
+                            H::ConnectedTextures,
+                            None,
+                            "Joins glass and stained glass into one clean pane, without a resource pack.",
                         ),
                     ],
                 ),
@@ -968,6 +974,7 @@ impl H {
             H::Weather => labelled("Weather", on_off(g.weather)),
             H::AnimatedTextures => labelled("Animated Textures", on_off(g.animated_textures)),
             H::DitherCutoutMips => labelled("Distant Plant Dither", on_off(g.dither_cutout_mips)),
+            H::ConnectedTextures => labelled("Connected Textures", on_off(g.connected_textures)),
             H::PresentMode => labelled("Present Mode", g.present_mode.label()),
             H::Pacing => labelled(
                 "Frame Pacing",
@@ -1131,6 +1138,7 @@ impl H {
             H::AnimatedTextures => g.animated_textures = !g.animated_textures,
             H::DynamicResolution => g.dynamic_resolution = !g.dynamic_resolution,
             H::DitherCutoutMips => g.dither_cutout_mips = !g.dither_cutout_mips,
+            H::ConnectedTextures => g.connected_textures = !g.connected_textures,
             H::PresentMode => g.present_mode = step(&PresentMode::ALL, g.present_mode, back),
             // Off, FXAA, TAA, FSR 3.1, and 4x MSAA where the renderer can draw it.
             H::Antialiasing => {
@@ -1326,6 +1334,7 @@ impl Item {
             Item::Horizon(H::AnimatedTextures) => g.animated_textures,
             Item::Horizon(H::DynamicResolution) => g.dynamic_resolution,
             Item::Horizon(H::DitherCutoutMips) => g.dither_cutout_mips,
+            Item::Horizon(H::ConnectedTextures) => g.connected_textures,
             Item::Horizon(H::BatteryMode) => g.battery,
             Item::Horizon(H::ShadowCache) => g.shadow_cache,
             Item::Horizon(H::TranslucentBatching) => {
