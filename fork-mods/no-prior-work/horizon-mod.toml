@@ -1,0 +1,13 @@
+id = "no_prior_work"
+name = "No Prior Work"
+version = "1.0.0"
+description = "Anvil uses no longer make an item's next repair dearer: no prior work penalty, so tools never become \"Too Expensive!\" from repeated repairs."
+authors = ["Horizon fork"]
+license = "MIT"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "693a39025444d5f2a071e6c038a31b0d9ef2b94aa8f657859a01eac3c56426c3ecad189a6e8e00105a429293a69967e03028e0f6931e77c22b457c41cd415902"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
