@@ -403,6 +403,7 @@ impl Settings {
             .map(crate::graphics::Graphics::load)
             .unwrap_or_default();
         crate::mipmap::set_dither_cutouts(horizon.dither_cutout_mips);
+        crate::connected::builtin::set(horizon.connected_textures);
         if let Some(dir) = path.parent() {
             let (key, _) = crate::shader_pack_list::resolve(
                 &crate::logging::shared_dir(dir).join(crate::shader_pack_list::DIR),

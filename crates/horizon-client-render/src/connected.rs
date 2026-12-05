@@ -5,6 +5,8 @@
 //!
 //! The rules and the tile geometry are `horizon_optifine::ctm`'s.
 
+pub mod builtin;
+
 use crate::resource_source::ResourceSource;
 use crate::sprites::Sprites;
 use horizon_optifine::ctm::{

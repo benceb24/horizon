@@ -973,6 +973,38 @@ impl Sprites {
         };
         self.register(resource, decoded)
     }
+    /// Makes still textures from the sprite `from` (`ns:path`, its first frame, which must be
+    /// square) ready for [`Sprites::insert_file`] under each of `names`, the `i`th being
+    /// `derive(i, pixels, side)`: tiles generated from the active packs' own texture, with no file.
+    pub(crate) fn provide_derived(
+        &mut self,
+        from: &str,
+        names: &[String],
+        derive: impl Fn(usize, &[u8], u32) -> Vec<u8>,
+    ) -> Result<()> {
+        let decoded = Self::decode(&self.source, from)?;
+        let [side, height] = decoded.frame_size;
+        if side != height {
+            return Err(format!("sprite {from} isn't square").into());
+        }
+        for (i, name) in names.iter().enumerate() {
+            let pixels = derive(i, &decoded.frames[0], side);
+            let alphas = || pixels.iter().skip(3).step_by(4);
+            let tile = crate::sprite_cache::Decoded {
+                side,
+                frame_size: [side, side],
+                animation: None,
+                strategy: decoded.strategy,
+                alpha_cutoff_bias: decoded.alpha_cutoff_bias,
+                has_transparent: alphas().any(|&a| a == 0),
+                opaque: alphas().all(|&a| a == 255),
+                translucent: alphas().any(|&a| a != 0 && a != 255),
+                frames: vec![pixels],
+            };
+            self.ready.insert(name.clone(), tile);
+        }
+        Ok(())
+    }
     /// The tiles of the texture `name` (`ns:path`) cut into a `columns` x `rows` grid, row by
     /// row from the top left: a Fusion connecting texture's sheet. Each tile is its own layer
     /// (named `fusion/<ns>/<path>#<tile>`); a fully transparent one is `None`, as Fusion skips
