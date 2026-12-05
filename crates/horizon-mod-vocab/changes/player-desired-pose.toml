@@ -1,0 +1,2 @@
+ids = ["hook:player_desired_pose", "type:PlayerDesiredPoseEvent", "method:Hooks::player_desired_pose"]
+why = "Adds player_desired_pose: a mod may change the pose Player.updatePlayerPose wants (standing or crouching) before vanilla's fit checks, so a player can crawl on demand (a Crawl mod). Both sides, loop context, asked from the client's prediction and the server's copy of each player so their boxes agree. New hook: no existing hook version changes."

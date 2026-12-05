@@ -1,0 +1,5 @@
+{
+  "key.crawl.crawl": "Crawl",
+  "crawl.setting.hold": "Hold to crawl",
+  "crawl.setting.hold.tooltip": "Crawl only while the key is held, instead of pressing it once to crawl and again to stand up."
+}

@@ -1,0 +1,13 @@
+id = "crawl"
+name = "Crawl"
+version = "1.0.0"
+description = "Press a key (C by default) to crawl, as under a trapdoor, without the trapdoor. Needs the mod on the server too."
+authors = ["Horizon fork"]
+license = "MIT"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "53735452d78906cc50480eeefff1c47a879ac854e85c94846d3d5ced06154a857af07ec4c02b142469ae099ea3c90a3904f58fb3538783503dae9504bb92b2ae"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

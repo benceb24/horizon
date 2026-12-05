@@ -42,6 +42,10 @@ pub struct NativeClientHooks {
         fn(&LoopContext, BlockStateId, BlockPos, BlockStateId, &mut bool),
     pub friction: fn(&LoopContext, u32, &str, BlockPos, BlockStateId, &mut f32),
     pub player_stays_on_ground_surface: fn(&LoopContext, u32, &mut bool),
+    /// Whether a mod listens to `player_desired_pose`: the pose update asks it only then.
+    pub player_desired_pose_listened: fn() -> bool,
+    /// `player_desired_pose`: the player's id and the pose it wants, vanilla's on arrival.
+    pub player_desired_pose: fn(&LoopContext, u32, &mut mod_api::Pose),
     pub ender_entity_teleport: fn(&LoopContext, u32, &str, [f64; 3], &mut [f64; 3], &mut bool),
     pub fluid_flow: fn(&LoopContext, &str, BlockPos, &mut [f64; 3]),
     pub sound_type: fn(
@@ -326,6 +330,18 @@ pub(crate) fn player_stays_on_ground_surface(
 ) {
     if let Some(hooks) = HOOKS.get() {
         (hooks.player_stays_on_ground_surface)(context, entity, staying);
+    }
+}
+
+pub(crate) fn player_desired_pose_listened() -> bool {
+    HOOKS
+        .get()
+        .is_some_and(|hooks| (hooks.player_desired_pose_listened)())
+}
+
+pub(crate) fn player_desired_pose(context: &LoopContext, entity: u32, pose: &mut mod_api::Pose) {
+    if let Some(hooks) = HOOKS.get() {
+        (hooks.player_desired_pose)(context, entity, pose);
     }
 }
 

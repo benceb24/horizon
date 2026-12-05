@@ -123,6 +123,15 @@ pub fn native_player_stays_on_ground_surface(
     crate::native_client_hooks::player_stays_on_ground_surface(context, entity, staying);
 }
 
+/// The player's pose update picked the pose it wants (`Player.getDesiredPose`, standing or
+/// crouching); mods may change it before vanilla's fit checks (beyond NeoForge: there is no
+/// counterpart). Fires on replayed ticks too, so a listener must be a pure function of its inputs
+/// and the mod's own state.
+#[inline(never)]
+pub fn native_player_desired_pose(context: &LoopContext, entity: u32, pose: &mut mod_api::Pose) {
+    crate::native_client_hooks::player_desired_pose(context, entity, pose);
+}
+
 /// The current a fluid block pushes with (`FlowingFluid.getFlow`) is about to push an entity
 /// (beyond NeoForge: there is no counterpart). Mods may change it. Fires on replayed ticks too, so a
 /// listener must be a pure function of its inputs.
