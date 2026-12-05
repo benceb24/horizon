@@ -264,6 +264,7 @@ impl MotionWorld<'_, '_, '_> {
         } else {
             Pose::Standing
         };
+        let desired = self.mod_desired_pose(desired);
         if !self.player.spectator {
             let d_dim = self.player.dimensions_for_pose(desired)?;
             let swim_dim = self.player.dimensions_for_pose(Pose::Swimming)?;
@@ -285,6 +286,25 @@ impl MotionWorld<'_, '_, '_> {
             Pose::Swimming
         };
         self.player.set_pose(pose)
+    }
+    /// `player_desired_pose`: a mod may change a standing or crouching player's wish (to crawl,
+    /// say) before the fit checks; flying, spectating and riding players keep vanilla's.
+    fn mod_desired_pose(&self, desired: Pose) -> Pose {
+        if !matches!(desired, Pose::Standing | Pose::Crouching)
+            || self.player.flying
+            || self.player.spectator
+            || self.player.is_passenger
+            || !crate::native_client_hooks::player_desired_pose_listened()
+        {
+            return desired;
+        }
+        let mut pose = mod_api::Pose::from(desired);
+        crate::motion::native_player_desired_pose(
+            self.loop_context,
+            self.player.entity_id as u32,
+            &mut pose,
+        );
+        Pose::from(pose)
     }
     /// The end of a server's copy of a player's tick (`ServerPlayer.doTick`
     /// runs `Player.tick`): `LivingEntity.aiStep` counts a Riptide spin down,
