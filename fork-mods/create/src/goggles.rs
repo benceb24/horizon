@@ -60,8 +60,17 @@ fn speed_color(rpm: f32) -> &'static str {
     }
 }
 
-/// The goggle lines for the block `path` with block entity data `nbt`.
+/// The goggle lines for the block `path` with block entity data `nbt`: the port's own, then
+/// the features' (`features::Goggles`).
 pub fn lines(host: &dyn Host, path: &str, state: mod_api::BlockState, nbt: &Compound) -> Vec<Text> {
+    let mut out = own_lines(host, path, state, nbt);
+    for g in crate::features::goggles(path) {
+        (g.lines)(host, state, nbt, &mut out);
+    }
+    out
+}
+
+fn own_lines(host: &dyn Host, path: &str, state: mod_api::BlockState, nbt: &Compound) -> Vec<Text> {
     let mut out = Vec::new();
     if matches!(path, "fluid_tank" | "creative_fluid_tank") {
         // `FluidTankBlockEntity.addToGoggleTooltip` (the controller holds the fluid).

@@ -22,6 +22,8 @@ pub mod piston;
 pub mod psi;
 pub mod pulley;
 pub mod storage;
+pub mod seats;
+pub mod more;
 
 use std::collections::{HashSet, VecDeque};
 

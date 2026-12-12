@@ -230,7 +230,8 @@ impl Models {
         let mut out = Vec::new();
         let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
         let logistics = crate::render_logistics::PARTS.map(|(part, model)| (part, model, Dir::Up));
-        for (part, model, native) in PARTS.into_iter().chain(large).chain(logistics) {
+        let features = crate::features::parts();
+        for (part, model, native) in PARTS.into_iter().chain(large).chain(logistics).chain(features) {
             for d in Dir::ALL {
                 out.push(StandaloneModelForm::Rotated {
                     id: model_id(part, d),
@@ -250,7 +251,8 @@ impl Models {
         refs.clear();
         let large = LARGE_WHEELS.map(|(part, model)| (part, model, Dir::Up));
         let logistics = crate::render_logistics::PARTS.map(|(part, model)| (part, model, Dir::Up));
-        for (part, _, _) in PARTS.into_iter().chain(large).chain(logistics) {
+        let features = crate::features::parts();
+        for (part, _, _) in PARTS.into_iter().chain(large).chain(logistics).chain(features) {
             for d in Dir::ALL {
                 let id = model_id(part, d);
                 if let Ok(id_value) =
@@ -1630,6 +1632,11 @@ pub fn draw_carried_actor(
                 .map(|info| harvester_roll(&info, pos, facing, draw.animation_time(), draw.partial()))
                 .unwrap_or(0.0);
             draw_harvester_blade(models, draw, facing, angle);
+        }
+        Kind::Feature(i) => {
+            if let Some(f) = crate::features::actors().get(usize::from(i)).and_then(|a| a.draw) {
+                f(host, &mut crate::features::ActorDraw { pos, structure: id, facing, draw });
+            }
         }
         _ => {}
     }

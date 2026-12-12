@@ -55,6 +55,10 @@ pub fn on_use(
     if items::item_id(&*host, stack) != "create:wrench" {
         return None;
     }
+    // A feature's block turns by its own rules (`Feature::wrench`).
+    if let Some(answer) = crate::features::FEATURES.iter().find_map(|f| f.wrench(host, click)) {
+        return Some(answer);
+    }
     let player = host.players().acting_player()?;
     let level = player.level(&*host)?;
     let face = Dir::from_offset(click.hit.face)?;

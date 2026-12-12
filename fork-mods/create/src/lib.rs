@@ -4,6 +4,9 @@
 //! - [`kinetics`]: the kinetic network (rotation, speed, stress), solved on the server.
 //! - [`placement`]: how Create's blocks orient themselves when placed.
 //! - [`render`]: the turning parts, drawn on the client.
+//! - [`features`]: the seams later parts plug into (hooks and tables, run after the port's own).
+//! - [`ui`], [`fx`], [`saved`], [`nbt_file`]: Create's screen kit, sounds and particles, world
+//!   data that survives a reload, NBT files.
 
 use std::sync::Arc;
 
@@ -17,20 +20,33 @@ use mod_api::{
 
 pub mod client_use;
 pub mod contraptions;
+pub mod decoration;
+pub mod equipment;
+pub mod features;
 pub mod fluids;
+pub mod fx;
 pub mod goggles;
 pub mod kinetics;
 pub mod logistics;
+pub mod nbt_file;
+pub mod packages;
 pub mod placement;
 pub mod placement_helpers;
+pub mod ponder;
 pub mod processing;
 pub mod recipes;
+pub mod redstone;
 pub mod render;
 pub mod render_logistics;
+pub mod saved;
+pub mod schematics;
+pub mod trains;
+pub mod ui;
 pub mod viewer;
 pub mod wrench;
 
-use kinetics::kinds::{Generator, KINETIC_BLOCKS};
+use features::FEATURES;
+use kinetics::kinds::{Generator, all_kinetic_blocks};
 use kinetics::world::{self as kw, Kinetics};
 
 /// A valve handle's ticks before it can be used again (`ValveHandleBlockEntity.cooldown`).
@@ -1217,7 +1233,7 @@ impl BlockPart for KineticEntity {}
 fn path_of(host: &dyn Host, state: BlockState) -> Option<&'static str> {
     let states = host.block_states();
     let name = mod_api::BlockMetadata::name(&states, state.block()).ok()?;
-    KINETIC_BLOCKS
+    all_kinetic_blocks()
         .iter()
         .copied()
         .find(|p| name.strip_prefix("create:") == Some(*p))
@@ -1256,6 +1272,7 @@ impl BlockEntityPart for KineticEntity {
                 | "turntable"
                 | "mechanical_crafter"
         ) || path.ends_with("valve_handle")
+            || features::kinetic_block(path).is_some_and(|k| k.ticks)
         {
             event.ticks = true;
         }
@@ -1272,6 +1289,14 @@ impl BlockEntityPart for KineticEntity {
         let Some(desc) = kw::describe_state(&*host, state) else {
             return;
         };
+        // A feature's kinetic block ticks by its own rules.
+        if let Some(k) = path_of(&*host, state).and_then(features::kinetic_block) {
+            match k.tick {
+                Some(tick) => tick(host, event),
+                None => *event.reply = mod_api::BlockEntityTickReply::Unchanged,
+            }
+            return;
+        }
         if path_of(&*host, state) == Some("mechanical_crafter") {
             let time = level.game_time(&*host).unwrap_or(0);
             if processing::crafter::tick(host, level, pos, &mut event.entity.nbt, time) {
@@ -1713,6 +1738,12 @@ impl BlockEntityPart for KineticEntity {
                 tag.insert(key.into(), v.clone());
             }
         }
+        // What features' kinetic blocks send (the event doesn't name the block: any present).
+        for key in features::kinetic_blocks().iter().flat_map(|k| k.sync.iter()) {
+            if let Some(v) = nbt.get(&(*key).into()) {
+                tag.insert((*key).into(), v.clone());
+            }
+        }
         Some(tag)
     }
 
@@ -1760,11 +1791,12 @@ impl BlockEntityPart for KineticEntity {
             let name = mod_api::BlockMetadata::name(&states, event.state.block());
             // Saws keep their own renderer here (their blade stands still, as an inactive
             // `SawRenderer.renderInContraption` draws it): `draw_actors` has none for them.
-            let actor = |n: &str| {
-                !matches!(
-                    contraptions::actors::Kind::of(n),
-                    None | Some(contraptions::actors::Kind::Saw)
-                )
+            let actor = |n: &str| match contraptions::actors::Kind::of(n) {
+                None | Some(contraptions::actors::Kind::Saw) => false,
+                Some(contraptions::actors::Kind::Feature(i)) => {
+                    features::actors().get(usize::from(i)).is_some_and(|a| a.draw.is_some())
+                }
+                Some(_) => true,
             };
             if let Ok(n) = &name
                 && actor(n)
@@ -1798,6 +1830,12 @@ impl BlockEntityPart for KineticEntity {
         render_logistics::draw_saw_items(host, event);
         render_logistics::draw_crafter_items(host, event);
         render_logistics::draw_crafter_parts(host, &self.models, event);
+        if let Some(draw) = kw::create_path(event.block)
+            .and_then(features::kinetic_block)
+            .and_then(|k| k.draw)
+        {
+            draw(host, event);
+        }
     }
 }
 
@@ -1939,18 +1977,467 @@ impl BlockEntityPart for BasinEntity {
     }
 }
 
+/// The port's own answers to the hooks that features also answer (`features`): `Hooks` runs
+/// these first.
+impl Mod {
+    /// `ArmInteractionPointHandler.rightClickingBlocksSelectsThem`: with an arm in hand, a click
+    /// on a block it can work with picks it instead of using it.
+    fn own_right_click_block(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::RightClickBlockEvent<'_>,
+    ) -> mod_api::Flow {
+        let host = match host {
+            HostSide::Server(h) => {
+                if logistics::arm_item::right_click(HostSide::Server(&mut *h), event)
+                    == mod_api::Flow::Cancel
+                {
+                    return mod_api::Flow::Cancel;
+                }
+                HostSide::Server(h)
+            }
+            HostSide::Client(h) => {
+                // A carried inventory nearer than the block clicked takes the click.
+                let block = h.camera().map(|c| {
+                    let p = event.click.hit.point;
+                    (0..3).map(|i| (p[i] - c.position[i]).powi(2)).sum::<f64>().sqrt()
+                });
+                if contraptions::interact::client_use(h, block) {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return mod_api::Flow::Cancel;
+                }
+                if logistics::arm_item::right_click(HostSide::Client(&mut *h), event)
+                    == mod_api::Flow::Cancel
+                {
+                    return mod_api::Flow::Cancel;
+                }
+                HostSide::Client(h)
+            }
+        };
+        logistics::value_settings::right_click(host, event)
+    }
+
+    /// Create's client-side answers to clicks on its blocks (`client_use`).
+    fn own_use_item_on_block(
+        &self,
+        mut host: HostSide,
+        event: &mut mod_api::UseItemOnBlockEvent<'_>,
+    ) -> mod_api::Flow {
+        // `ManualApplicationRecipe`: casings from stripped logs and the like.
+        if event.phase == mod_api::UsePhase::Block {
+            let answer = match &host {
+                HostSide::Client(h) => processing::application::client_answer(&**h, &self.book, event.click),
+                HostSide::Server(_) => None,
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            if let HostSide::Server(h) = &mut host
+                && let Some(a) = processing::application::apply(&mut **h, &self.book, event.click)
+            {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            // `CartAssemblerBlockItem` on a rail, a rail item on an assembler.
+            let answer = match &mut host {
+                HostSide::Client(h) => contraptions::cart::client_answer(&**h, event.click),
+                HostSide::Server(h) => contraptions::cart::place_on_rail(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            // `MinecartContraptionItem.useOn`: a picked-up cart contraption put back on a rail.
+            let answer = match &mut host {
+                HostSide::Client(h) => contraptions::cart::client_place_answer(&**h, event.click),
+                HostSide::Server(h) => contraptions::cart::place_contraption(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+            // `PlacementHelpers`: shafts and cogwheels extending what they are used on.
+            let answer = match &mut host {
+                HostSide::Client(h) => placement_helpers::for_click(&**h, event.click)
+                    .map(|_| InteractionResult::Success),
+                HostSide::Server(h) => placement_helpers::place(&mut **h, event.click),
+            };
+            if let Some(a) = answer {
+                *event.cancellation_result = a;
+                return mod_api::Flow::Cancel;
+            }
+        }
+        if let HostSide::Client(h) = &host
+            && let Some(answer) = client_use::answer(&**h, event)
+        {
+            *event.cancellation_result = answer;
+            return mod_api::Flow::Cancel;
+        }
+        let HostSide::Client(host) = host else {
+            return mod_api::Flow::Continue;
+        };
+        let click = event.click;
+        if event.phase == mod_api::UsePhase::Block
+            && let Some(level) = host.level(click.dimension.key().id())
+            && let Some(stack) = click.stack
+            && matches!(stack.item().id(host).as_str(), "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:bucket")
+            && fluids::tank::uses_bucket(host, level, click.pos, &stack.item().id(host))
+        {
+            // The server fills the tank on UseItemOn. Once it does, the client
+            // must not also send UseItem, which empties a creative bucket beside it.
+            *event.cancellation_result = InteractionResult::Success;
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+    /// Drops Create adds in code: `BeltBlock.getDrops` adds the shaft of a part on a pulley;
+    /// `ClipboardBlock.getDrops` drops the clipboard (its loot table is empty).
+    fn own_block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> mod_api::Flow {
+        let Some([shaft, clipboard]) = DROP_KEYS.get().copied() else {
+            return mod_api::Flow::Continue;
+        };
+        let key = match level.state_block(event.state) {
+            Some("create:belt") if level.state_property(event.state, "part") != Some("middle") => shaft,
+            Some("create:clipboard") => clipboard,
+            _ => return mod_api::Flow::Continue,
+        };
+        if let Some(stack) = mod_api::ItemStack::new(key, 1) {
+            let p = event.pos;
+            let at = [p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 0.5];
+            event.drops.push(mod_api::ItemDrop::new(stack, at, [0.0, 0.1, 0.0], 10));
+        }
+        mod_api::Flow::Continue
+    }
+
+    /// Super glue's clicks (`SuperGlueSelectionHandler.onMouseInput` from
+    /// `InputEvent.InteractionKeyMappingTriggered`).
+    fn own_interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        if contraptions::glue_view::mouse_input(host, event.key, event.hand) {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
+    }
+
+    /// Super glue in the off hand glues a placed block to what it was placed against
+    /// (`SuperGlueHandler.glueListensForBlockPlacement`).
+    fn own_entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+        // The placing player is the acting one (`BlockItem.place`); mobs place with none.
+        let Some(player) = event.placer.and(host.players().acting_player()) else {
+            return mod_api::Flow::Continue;
+        };
+        if GLUE.placed(host, player, [event.pos.x, event.pos.y, event.pos.z]) {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
+    }
+
+
+    fn own_right_click_item(
+        &self,
+        host: HostSide,
+        event: &mut mod_api::RightClickItemEvent<'_>,
+    ) -> mod_api::Flow {
+        let host = match host {
+            HostSide::Client(h) => {
+                if contraptions::interact::client_use(h, None) {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return mod_api::Flow::Cancel;
+                }
+                HostSide::Client(h)
+            }
+            other => other,
+        };
+        logistics::filter_screen::right_click(host, event)
+    }
+
+    /// A wrench used on a cart carrying a contraption picks both up
+    /// (`MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`).
+    fn own_entity_interact(
+        &self,
+        mut host: HostSide,
+        event: &mut mod_api::EntityInteractEvent<'_>,
+    ) -> Option<InteractionResult> {
+        match &mut host {
+            HostSide::Client(h) => contraptions::cart::client_pickup_answer(&**h, event.entity, event.stack),
+            HostSide::Server(h) => contraptions::cart::pick_up(&mut **h, event.dimension, event.entity, event.stack),
+        }
+    }
+
+
+    fn own_screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        if host.mod_screen() == Some("create")
+            && logistics::filter_screen::is_open()
+            && logistics::filter_screen::clicked(
+                host,
+                event.button as i32,
+                event.screen.mouse,
+                host.modifiers().shift(),
+            )
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+
+    fn own_screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseScrolledPreEvent<'_>,
+    ) -> mod_api::Flow {
+        if host.mod_screen() == Some("create")
+            && logistics::filter_screen::scrolled(host, event.screen.mouse, event.scroll[1] as f32)
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+
+    fn own_screen_mouse_button_released_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        if host.mod_screen() == Some("create")
+            && logistics::value_settings::mouse_released(
+                event.button as i32,
+                event.screen.mouse,
+                host.modifiers().shift(),
+            )
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+
+    fn own_level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
+        let HostSide::Server(host) = host else { return };
+        if !event.level.in_place(&*host) {
+            return;
+        }
+        for (dimension, pos) in contraptions::psi::take_changed() {
+            self.kinetics.sync(&dimension, pos);
+        }
+        let removed: Vec<[i32; 3]> = {
+            let mut all = REMOVED_BEARINGS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all
+                .drain(..)
+                .partition(|(dim, _)| dim == event.level.dimension_id());
+            *all = rest;
+            mine.into_iter().map(|(_, p)| p).collect()
+        };
+        for pos in removed {
+            contraptions::bearing::removed(host, event.level, pos);
+        }
+        if event.level.game_time(&*host).unwrap_or(0) % 20 == 0 {
+            contraptions::bearing::sweep(host, event.level);
+        }
+        for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
+            self.kinetics.sync(&dimension, pos);
+            if kinetic {
+                self.kinetics.changed(&dimension, pos);
+            }
+        }
+        self.kinetics.tick(host, event.level);
+        contraptions::gantry::tick_level(host, event.level);
+        {
+            let glue = GLUE.of(&*host, event.level.dimension_id());
+            contraptions::cart::tick_level(host, event.level, &glue);
+        }
+        contraptions::interact::tick(host);
+        contraptions::glue_view::tick(host, event.level, &GLUE);
+        fluids::reactions::apply(host, event.level);
+        let level = event.level;
+        // Parts removed where this level no longer has one: their structures split.
+        let gone = |host: &dyn Host, pos: [i32; 3], ids: &[&str]| {
+            level.is_loaded(host, pos)
+                && !level
+                    .block(host, pos)
+                    .is_some_and(|b| ids.contains(&b.id(host).as_str()))
+        };
+        // Removals with no data kept (`/setblock`): a neighbouring part knows the structure.
+        let at: Vec<_> = {
+            let mut all = REMOVED_AT.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all
+                .drain(..)
+                .partition(|(dim, _, _)| dim == level.dimension_id());
+            *all = rest;
+            mine
+        };
+        for (_, path, pos) in at {
+            if path == "crushing_wheel" {
+                processing::crusher::removed(host, level, pos);
+                continue;
+            }
+            let kept_tank = REMOVED_TANK_DATA
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(p, _)| p.pos == pos);
+            let kept_vault = REMOVED_VAULTS.lock().unwrap().iter().any(|p| p.pos == pos);
+            if kept_tank || kept_vault {
+                continue;
+            }
+            for d in fluids::DIRECTIONS {
+                let n = fluids::offset(pos, d);
+                if path == "item_vault" {
+                    if let Some(p) = logistics::vault::part_at(&*host, level, n) {
+                        let removed = logistics::vault::Part { pos, ..p };
+                        logistics::vault::removed(host, level, removed);
+                        break;
+                    }
+                } else if let Some(p) =
+                    fluids::tank::part_at(&*host, level, n, &format!("create:{path}"))
+                {
+                    let removed = fluids::tank::Part {
+                        pos,
+                        fluid: None,
+                        ..p
+                    };
+                    fluids::tank::removed(host, level, removed, &format!("create:{path}"));
+                    break;
+                }
+            }
+        }
+        let removals: Vec<_> = {
+            let mut all = REMOVED_TANK_DATA.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
+                gone(
+                    &*host,
+                    p.pos,
+                    &["create:fluid_tank", "create:creative_fluid_tank"],
+                )
+            });
+            *all = rest;
+            mine
+        };
+        for (mut part, fluid) in removals {
+            let path = if part.creative {
+                "creative_fluid_tank"
+            } else {
+                "fluid_tank"
+            };
+            part.fluid = fluid.and_then(|t| {
+                fluids::from_nbt(
+                    &*host,
+                    match &t {
+                        mod_api::Tag::List(l) => l.first(),
+                        _ => None,
+                    },
+                )
+            });
+            fluids::tank::removed(host, level, part, &format!("create:{path}"));
+        }
+        fluids::tank::form_pending(host, level);
+        let vaults: Vec<_> = {
+            let mut all = REMOVED_VAULTS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all
+                .drain(..)
+                .partition(|p| gone(&*host, p.pos, &["create:item_vault"]));
+            *all = rest;
+            mine
+        };
+        for part in vaults {
+            logistics::vault::removed(host, level, part);
+        }
+        logistics::vault::form_pending(host, level);
+        let belts: Vec<_> = {
+            let mut all = REMOVED_BELTS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
+                level.is_loaded(&*host, *p)
+                    && level
+                        .block(&*host, *p)
+                        .is_none_or(|b| b.id(&*host) != "create:belt")
+            });
+            *all = rest;
+            mine
+        };
+        let stacks: Vec<_> = {
+            let mut all = REMOVED_STACKS.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
+                level.is_loaded(&*host, *p)
+                    && level.block(&*host, *p).is_none_or(|b| {
+                        !matches!(
+                            b.id(&*host).as_str(),
+                            "create:mechanical_arm"
+                                | "create:deployer"
+                                | "create:mechanical_saw"
+                                | "create:crushing_wheel"
+                                | "create:item_drain"
+                                | "create:brass_tunnel"
+                        )
+                    })
+            });
+            *all = rest;
+            mine
+        };
+        for (p, c) in stacks {
+            if let Some(mod_api::Tag::Compound(item)) = c.get(&"Item".into())
+                && let Some(stack) = mod_api::ItemStack::from_nbt(&*host, item)
+            {
+                let _ = level.spawn_item(
+                    host,
+                    p[0] as f64 + 0.5,
+                    p[1] as f64 + 0.5,
+                    p[2] as f64 + 0.5,
+                    stack,
+                    10,
+                );
+            }
+        }
+        for (p, inv) in belts {
+            let mut nbt = Compound::new();
+            nbt.insert(logistics::belt::INVENTORY.into(), inv);
+            for t in logistics::belt::read_items(&*host, &nbt) {
+                let _ = level.spawn_item(
+                    host,
+                    p[0] as f64 + 0.5,
+                    p[1] as f64 + 0.8,
+                    p[2] as f64 + 0.5,
+                    t.stack,
+                    10,
+                );
+            }
+        }
+        self.fluids.tick(host, level);
+    }
+}
+
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
     /// Every server data load: the recipes machines cache are read again on next use.
     fn add_server_reload_listeners(
         &self,
-        _host: &dyn Host,
+        host: &dyn Host,
         _event: &mut mod_api::AddServerReloadListenersEvent<'_>,
     ) {
         processing::recipes::data_loaded();
+        for f in FEATURES {
+            f.server_reload(host);
+        }
     }
 
-    fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
+    fn register(&self, registrar: &mut dyn Registrar, context: &RegistrationContext) {
+        features::set_shared(features::Shared {
+            kinetics: Arc::clone(&self.kinetics),
+            fluids: Arc::clone(&self.fluids),
+            models: Arc::clone(&self.models),
+            book: Arc::clone(&self.book),
+        });
         recipes::register(registrar);
         logistics::value_settings::register(registrar);
         contraptions::interact::register(registrar);
@@ -1959,7 +2446,7 @@ impl Hooks for Mod {
 
         let kind = registrar
             .block_entity_type("kinetic")
-            .blocks(KINETIC_BLOCKS)
+            .blocks(all_kinetic_blocks())
             .build();
         let attached = registrar.block_entity_part(
             &kind,
@@ -2250,7 +2737,7 @@ impl Hooks for Mod {
         let millstone = registrar.block_key("create:millstone");
         registrar.block_container(&millstone, processing::millstone::container());
 
-        let mut paths: Vec<&'static str> = KINETIC_BLOCKS.to_vec();
+        let mut paths: Vec<&'static str> = all_kinetic_blocks().to_vec();
         paths.push("depot");
         paths.push("basin");
         paths.push("blaze_burner");
@@ -2286,7 +2773,7 @@ impl Hooks for Mod {
         }
         for path in paths {
             let key = registrar.block_key(&format!("create:{path}"));
-            let kinetic = KINETIC_BLOCKS.contains(&path);
+            let kinetic = all_kinetic_blocks().contains(&path);
             registrar.block_part(
                 key,
                 CreateBlock {
@@ -2297,6 +2784,10 @@ impl Hooks for Mod {
                     fluids: Arc::clone(&self.fluids),
                 },
             );
+        }
+        fx::register(registrar);
+        for f in FEATURES {
+            f.register(registrar, context);
         }
     }
 
@@ -2309,137 +2800,38 @@ impl Hooks for Mod {
             .types
             .extend(logistics::filter::COMPONENTS.iter().map(|s| s.to_string()));
         event.types.push(processing::assembly::COMPONENT.to_string());
+        for f in FEATURES {
+            f.component_types(&mut event.types);
+        }
     }
 
-    /// `ArmInteractionPointHandler.rightClickingBlocksSelectsThem`: with an arm in hand, a click
-    /// on a block it can work with picks it instead of using it.
     fn right_click_block(
         &self,
-        host: HostSide,
+        mut host: HostSide,
         event: &mut mod_api::RightClickBlockEvent<'_>,
     ) -> mod_api::Flow {
-        let host = match host {
-            HostSide::Server(h) => {
-                if logistics::arm_item::right_click(HostSide::Server(&mut *h), event)
-                    == mod_api::Flow::Cancel
-                {
-                    return mod_api::Flow::Cancel;
-                }
-                HostSide::Server(h)
-            }
-            HostSide::Client(h) => {
-                // A carried inventory nearer than the block clicked takes the click.
-                let block = h.camera().map(|c| {
-                    let p = event.click.hit.point;
-                    (0..3).map(|i| (p[i] - c.position[i]).powi(2)).sum::<f64>().sqrt()
-                });
-                if contraptions::interact::client_use(h, block) {
-                    *event.cancellation_result = InteractionResult::Success;
-                    return mod_api::Flow::Cancel;
-                }
-                if logistics::arm_item::right_click(HostSide::Client(&mut *h), event)
-                    == mod_api::Flow::Cancel
-                {
-                    return mod_api::Flow::Cancel;
-                }
-                HostSide::Client(h)
-            }
-        };
-        logistics::value_settings::right_click(host, event)
+        if self.own_right_click_block(host.reborrow(), event) == mod_api::Flow::Cancel {
+            return mod_api::Flow::Cancel;
+        }
+        features::first_cancel(|f| f.right_click_block(host.reborrow(), event))
     }
 
-    /// Create's client-side answers to clicks on its blocks (`client_use`).
     fn use_item_on_block(
         &self,
         mut host: HostSide,
         event: &mut mod_api::UseItemOnBlockEvent<'_>,
     ) -> mod_api::Flow {
-        // `ManualApplicationRecipe`: casings from stripped logs and the like.
-        if event.phase == mod_api::UsePhase::Block {
-            let answer = match &host {
-                HostSide::Client(h) => processing::application::client_answer(&**h, &self.book, event.click),
-                HostSide::Server(_) => None,
-            };
-            if let Some(a) = answer {
-                *event.cancellation_result = a;
-                return mod_api::Flow::Cancel;
-            }
-            if let HostSide::Server(h) = &mut host
-                && let Some(a) = processing::application::apply(&mut **h, &self.book, event.click)
-            {
-                *event.cancellation_result = a;
-                return mod_api::Flow::Cancel;
-            }
-            // `CartAssemblerBlockItem` on a rail, a rail item on an assembler.
-            let answer = match &mut host {
-                HostSide::Client(h) => contraptions::cart::client_answer(&**h, event.click),
-                HostSide::Server(h) => contraptions::cart::place_on_rail(&mut **h, event.click),
-            };
-            if let Some(a) = answer {
-                *event.cancellation_result = a;
-                return mod_api::Flow::Cancel;
-            }
-            // `MinecartContraptionItem.useOn`: a picked-up cart contraption put back on a rail.
-            let answer = match &mut host {
-                HostSide::Client(h) => contraptions::cart::client_place_answer(&**h, event.click),
-                HostSide::Server(h) => contraptions::cart::place_contraption(&mut **h, event.click),
-            };
-            if let Some(a) = answer {
-                *event.cancellation_result = a;
-                return mod_api::Flow::Cancel;
-            }
-            // `PlacementHelpers`: shafts and cogwheels extending what they are used on.
-            let answer = match &mut host {
-                HostSide::Client(h) => placement_helpers::for_click(&**h, event.click)
-                    .map(|_| InteractionResult::Success),
-                HostSide::Server(h) => placement_helpers::place(&mut **h, event.click),
-            };
-            if let Some(a) = answer {
-                *event.cancellation_result = a;
-                return mod_api::Flow::Cancel;
-            }
-        }
-        if let HostSide::Client(h) = &host
-            && let Some(answer) = client_use::answer(&**h, event)
-        {
-            *event.cancellation_result = answer;
+        if self.own_use_item_on_block(host.reborrow(), event) == mod_api::Flow::Cancel {
             return mod_api::Flow::Cancel;
         }
-        let HostSide::Client(host) = host else {
-            return mod_api::Flow::Continue;
-        };
-        let click = event.click;
-        if event.phase == mod_api::UsePhase::Block
-            && let Some(level) = host.level(click.dimension.key().id())
-            && let Some(stack) = click.stack
-            && matches!(stack.item().id(host).as_str(), "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:bucket")
-            && fluids::tank::uses_bucket(host, level, click.pos, &stack.item().id(host))
-        {
-            // The server fills the tank on UseItemOn. Once it does, the client
-            // must not also send UseItem, which empties a creative bucket beside it.
-            *event.cancellation_result = InteractionResult::Success;
-            return mod_api::Flow::Cancel;
-        }
-        mod_api::Flow::Continue
+        features::first_cancel(|f| f.use_item_on_block(host.reborrow(), event))
     }
 
-    /// Drops Create adds in code: `BeltBlock.getDrops` adds the shaft of a part on a pulley;
-    /// `ClipboardBlock.getDrops` drops the clipboard (its loot table is empty).
     fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> mod_api::Flow {
-        let Some([shaft, clipboard]) = DROP_KEYS.get().copied() else {
-            return mod_api::Flow::Continue;
-        };
-        let key = match level.state_block(event.state) {
-            Some("create:belt") if level.state_property(event.state, "part") != Some("middle") => shaft,
-            Some("create:clipboard") => clipboard,
-            _ => return mod_api::Flow::Continue,
-        };
-        if let Some(stack) = mod_api::ItemStack::new(key, 1) {
-            let p = event.pos;
-            let at = [p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 0.5];
-            event.drops.push(mod_api::ItemDrop::new(stack, at, [0.0, 0.1, 0.0], 10));
+        if self.own_block_drops(level, event) == mod_api::Flow::Cancel {
+            return mod_api::Flow::Cancel;
         }
-        mod_api::Flow::Continue
+        features::first_cancel(|f| f.block_drops(level, event))
     }
 
     /// `SandPaperItem.finishUsingItem`: the polish lands and the paper wears.
@@ -2469,40 +2861,36 @@ impl Hooks for Mod {
         }
         viewer::client_tick(host);
         contraptions::glue_view::client_tick(host);
+        for f in FEATURES {
+            f.client_tick(host);
+        }
     }
 
-    /// Super glue's clicks (`SuperGlueSelectionHandler.onMouseInput` from
-    /// `InputEvent.InteractionKeyMappingTriggered`).
     fn interaction_key_mapping_triggered(
         &self,
         host: &mut dyn ClientHost,
         event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
     ) -> mod_api::Flow {
-        if contraptions::glue_view::mouse_input(host, event.key, event.hand) {
-            mod_api::Flow::Cancel
-        } else {
-            mod_api::Flow::Continue
+        if self.own_interaction_key_mapping_triggered(host, event) == mod_api::Flow::Cancel {
+            return mod_api::Flow::Cancel;
         }
+        features::first_cancel(|f| f.interaction_key(host, event))
     }
 
-    /// Super glue in the off hand glues a placed block to what it was placed against
-    /// (`SuperGlueHandler.glueListensForBlockPlacement`).
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
-        // The placing player is the acting one (`BlockItem.place`); mobs place with none.
-        let Some(player) = event.placer.and(host.players().acting_player()) else {
-            return mod_api::Flow::Continue;
-        };
-        if GLUE.placed(host, player, [event.pos.x, event.pos.y, event.pos.z]) {
-            mod_api::Flow::Cancel
-        } else {
-            mod_api::Flow::Continue
+        if self.own_entity_place(host, event) == mod_api::Flow::Cancel {
+            return mod_api::Flow::Cancel;
         }
+        features::first_cancel(|f| f.entity_place(host, event))
     }
 
     /// The turntable turning the local player's view (`TurntableHandler`).
     fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut mod_api::RenderFramePreEvent) {
         let ticks = event.elapsed.as_secs_f32() * 20.0;
         kinetics::turntable::client_frame(host, ticks, event.world_partial_tick);
+        for f in FEATURES {
+            f.render_frame_pre(host, event);
+        }
     }
 
     fn recipes_received(&self, _host: &mut dyn ClientHost, _event: &mut mod_api::RecipesReceivedEvent<'_>) {
@@ -2518,52 +2906,57 @@ impl Hooks for Mod {
     fn gui_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent<'_>) {
         goggles::render(host, event);
         logistics::value_hover::render(host, event);
+        for f in FEATURES {
+            f.gui_render(host, event);
+        }
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
         logistics::value_settings::render(host, event);
         logistics::filter_screen::render(host, event);
+        for f in FEATURES {
+            f.screen_render(host, event);
+        }
     }
 
     fn right_click_item(
         &self,
-        host: HostSide,
+        mut host: HostSide,
         event: &mut mod_api::RightClickItemEvent<'_>,
     ) -> mod_api::Flow {
-        let host = match host {
-            HostSide::Client(h) => {
-                if contraptions::interact::client_use(h, None) {
-                    *event.cancellation_result = InteractionResult::Success;
-                    return mod_api::Flow::Cancel;
-                }
-                HostSide::Client(h)
-            }
-            other => other,
-        };
-        logistics::filter_screen::right_click(host, event)
+        if self.own_right_click_item(host.reborrow(), event) == mod_api::Flow::Cancel {
+            return mod_api::Flow::Cancel;
+        }
+        features::first_cancel(|f| f.right_click_item(host.reborrow(), event))
     }
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         contraptions::glue_view::draw(host, &mut *event.draw);
         logistics::value_hover::draw(host, &mut *event.draw);
         placement_helpers::draw(host, &mut *event.draw);
+        for f in FEATURES {
+            f.world_draw(host, event);
+        }
     }
 
-    /// A wrench used on a cart carrying a contraption picks both up
-    /// (`MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`).
     fn entity_interact(
         &self,
         mut host: HostSide,
         event: &mut mod_api::EntityInteractEvent<'_>,
     ) -> Option<InteractionResult> {
-        match &mut host {
-            HostSide::Client(h) => contraptions::cart::client_pickup_answer(&**h, event.entity, event.stack),
-            HostSide::Server(h) => contraptions::cart::pick_up(&mut **h, event.dimension, event.entity, event.stack),
+        if let Some(answer) = self.own_entity_interact(host.reborrow(), event) {
+            return Some(answer);
         }
+        FEATURES.iter().find_map(|f| f.entity_interact(host.reborrow(), event))
     }
 
-    fn right_click_empty(&self, host: &mut dyn ClientHost, _event: &mut mod_api::RightClickEmptyEvent) {
-        let _ = contraptions::interact::client_use(host, None);
+    fn right_click_empty(&self, host: &mut dyn ClientHost, event: &mut mod_api::RightClickEmptyEvent) {
+        if contraptions::interact::client_use(host, None) {
+            return;
+        }
+        for f in FEATURES {
+            f.right_click_empty(host, event);
+        }
     }
 
     fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent) {
@@ -2575,29 +2968,78 @@ impl Hooks for Mod {
             event.button,
             event.mode,
         );
+        for f in FEATURES {
+            f.menu_clicked(host, event);
+        }
     }
 
     fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut mod_api::MenuClosedEvent) {
         contraptions::interact::closed(host, event.uuid, event.window);
+        for f in FEATURES {
+            f.menu_closed(host, event);
+        }
     }
 
+    fn movement_input(&self, host: &dyn ClientHost, event: &mut mod_api::MovementInputEvent) {
+        for f in FEATURES {
+            f.movement_input(host, event);
+        }
+    }
+
+    fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
+        features::first_cancel(|f| f.mouse_scrolling(host, event))
+    }
+
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut mod_api::ItemTooltipEvent<'_>) {
+        for f in FEATURES {
+            f.item_tooltip(host, event);
+        }
+    }
+
+    fn item_attribute_modifier(&self, event: &mut mod_api::ItemAttributeModifierEvent<'_>) {
+        for f in FEATURES {
+            f.item_attribute_modifier(event);
+        }
+    }
+
+    fn register_commands(&self, host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
+        for f in FEATURES {
+            f.register_commands(host, event);
+        }
+    }
+
+    fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut mod_api::RunModCommandEvent<'_>) -> mod_api::Flow {
+        features::first_cancel(|f| f.run_mod_command(host, event))
+    }
+
+    fn register_particle_providers(
+        &self,
+        context: &RegistrationContext,
+        event: &mut mod_api::RegisterParticleProvidersEvent<'_>,
+    ) {
+        for f in FEATURES {
+            f.register_particle_providers(context, event);
+        }
+    }
+
+    /// World data (`saved::Saved`) written with the world's own save.
+    fn world_saved(&self, host: &mut dyn ServerHost, _event: &mut mod_api::WorldSavedEvent) {
+        saved::flush_all(&*host);
+    }
+
+    /// The world closes: world data is written and forgotten, so the next world reads its own.
+    fn server_stopping(&self, host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
+        saved::close_all(&*host);
+    }
     fn screen_mouse_button_pressed_pre(
         &self,
         host: &dyn ClientHost,
         event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>,
     ) -> mod_api::Flow {
-        if host.mod_screen() == Some("create")
-            && logistics::filter_screen::is_open()
-            && logistics::filter_screen::clicked(
-                host,
-                event.button as i32,
-                event.screen.mouse,
-                host.modifiers().shift(),
-            )
-        {
+        if self.own_screen_mouse_button_pressed_pre(host, event) == mod_api::Flow::Cancel {
             return mod_api::Flow::Cancel;
         }
-        mod_api::Flow::Continue
+        features::first_cancel(|f| f.screen_mouse_pressed(host, event))
     }
 
     fn screen_mouse_scrolled_pre(
@@ -2605,12 +3047,10 @@ impl Hooks for Mod {
         host: &dyn ClientHost,
         event: &mut mod_api::ScreenMouseScrolledPreEvent<'_>,
     ) -> mod_api::Flow {
-        if host.mod_screen() == Some("create")
-            && logistics::filter_screen::scrolled(host, event.screen.mouse, event.scroll[1] as f32)
-        {
+        if self.own_screen_mouse_scrolled_pre(host, event) == mod_api::Flow::Cancel {
             return mod_api::Flow::Cancel;
         }
-        mod_api::Flow::Continue
+        features::first_cancel(|f| f.screen_mouse_scrolled(host, event))
     }
 
     fn screen_mouse_button_released_pre(
@@ -2618,16 +3058,34 @@ impl Hooks for Mod {
         host: &dyn ClientHost,
         event: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>,
     ) -> mod_api::Flow {
-        if host.mod_screen() == Some("create")
-            && logistics::value_settings::mouse_released(
-                event.button as i32,
-                event.screen.mouse,
-                host.modifiers().shift(),
-            )
-        {
+        if self.own_screen_mouse_button_released_pre(host, event) == mod_api::Flow::Cancel {
             return mod_api::Flow::Cancel;
         }
-        mod_api::Flow::Continue
+        features::first_cancel(|f| f.screen_mouse_released(host, event))
+    }
+
+    fn screen_mouse_dragged_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.screen_mouse_dragged(host, event))
+    }
+
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenKeyPressedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.screen_key_pressed(host, event))
+    }
+
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::ScreenCharTypedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.screen_char_typed(host, event))
     }
 
     /// Lava meeting honey or chocolate (`fluids::reactions`).
@@ -2638,197 +3096,15 @@ impl Hooks for Mod {
         }
         mod_api::Flow::Continue
     }
-
-    fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
+    fn level_tick_post(&self, mut host: HostSide, event: &mut LevelTickPostEvent) {
+        self.own_level_tick_post(host.reborrow(), event);
         let HostSide::Server(host) = host else { return };
-        if !event.level.in_place(&*host) {
+        if !event.level.in_place(&*host) || !features::game_time_advanced(&*host, event.level) {
             return;
         }
-        for (dimension, pos) in contraptions::psi::take_changed() {
-            self.kinetics.sync(&dimension, pos);
+        for f in FEATURES {
+            f.level_tick(host, event.level);
         }
-        let removed: Vec<[i32; 3]> = {
-            let mut all = REMOVED_BEARINGS.lock().unwrap();
-            let (mine, rest): (Vec<_>, Vec<_>) = all
-                .drain(..)
-                .partition(|(dim, _)| dim == event.level.dimension_id());
-            *all = rest;
-            mine.into_iter().map(|(_, p)| p).collect()
-        };
-        for pos in removed {
-            contraptions::bearing::removed(host, event.level, pos);
-        }
-        if event.level.game_time(&*host).unwrap_or(0) % 20 == 0 {
-            contraptions::bearing::sweep(host, event.level);
-        }
-        for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
-            self.kinetics.sync(&dimension, pos);
-            if kinetic {
-                self.kinetics.changed(&dimension, pos);
-            }
-        }
-        self.kinetics.tick(host, event.level);
-        contraptions::gantry::tick_level(host, event.level);
-        {
-            let glue = GLUE.of(&*host, event.level.dimension_id());
-            contraptions::cart::tick_level(host, event.level, &glue);
-        }
-        contraptions::interact::tick(host);
-        contraptions::glue_view::tick(host, event.level, &GLUE);
-        fluids::reactions::apply(host, event.level);
-        let level = event.level;
-        // Parts removed where this level no longer has one: their structures split.
-        let gone = |host: &dyn Host, pos: [i32; 3], ids: &[&str]| {
-            level.is_loaded(host, pos)
-                && !level
-                    .block(host, pos)
-                    .is_some_and(|b| ids.contains(&b.id(host).as_str()))
-        };
-        // Removals with no data kept (`/setblock`): a neighbouring part knows the structure.
-        let at: Vec<_> = {
-            let mut all = REMOVED_AT.lock().unwrap();
-            let (mine, rest): (Vec<_>, Vec<_>) = all
-                .drain(..)
-                .partition(|(dim, _, _)| dim == level.dimension_id());
-            *all = rest;
-            mine
-        };
-        for (_, path, pos) in at {
-            if path == "crushing_wheel" {
-                processing::crusher::removed(host, level, pos);
-                continue;
-            }
-            let kept_tank = REMOVED_TANK_DATA
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(p, _)| p.pos == pos);
-            let kept_vault = REMOVED_VAULTS.lock().unwrap().iter().any(|p| p.pos == pos);
-            if kept_tank || kept_vault {
-                continue;
-            }
-            for d in fluids::DIRECTIONS {
-                let n = fluids::offset(pos, d);
-                if path == "item_vault" {
-                    if let Some(p) = logistics::vault::part_at(&*host, level, n) {
-                        let removed = logistics::vault::Part { pos, ..p };
-                        logistics::vault::removed(host, level, removed);
-                        break;
-                    }
-                } else if let Some(p) =
-                    fluids::tank::part_at(&*host, level, n, &format!("create:{path}"))
-                {
-                    let removed = fluids::tank::Part {
-                        pos,
-                        fluid: None,
-                        ..p
-                    };
-                    fluids::tank::removed(host, level, removed, &format!("create:{path}"));
-                    break;
-                }
-            }
-        }
-        let removals: Vec<_> = {
-            let mut all = REMOVED_TANK_DATA.lock().unwrap();
-            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
-                gone(
-                    &*host,
-                    p.pos,
-                    &["create:fluid_tank", "create:creative_fluid_tank"],
-                )
-            });
-            *all = rest;
-            mine
-        };
-        for (mut part, fluid) in removals {
-            let path = if part.creative {
-                "creative_fluid_tank"
-            } else {
-                "fluid_tank"
-            };
-            part.fluid = fluid.and_then(|t| {
-                fluids::from_nbt(
-                    &*host,
-                    match &t {
-                        mod_api::Tag::List(l) => l.first(),
-                        _ => None,
-                    },
-                )
-            });
-            fluids::tank::removed(host, level, part, &format!("create:{path}"));
-        }
-        fluids::tank::form_pending(host, level);
-        let vaults: Vec<_> = {
-            let mut all = REMOVED_VAULTS.lock().unwrap();
-            let (mine, rest): (Vec<_>, Vec<_>) = all
-                .drain(..)
-                .partition(|p| gone(&*host, p.pos, &["create:item_vault"]));
-            *all = rest;
-            mine
-        };
-        for part in vaults {
-            logistics::vault::removed(host, level, part);
-        }
-        logistics::vault::form_pending(host, level);
-        let belts: Vec<_> = {
-            let mut all = REMOVED_BELTS.lock().unwrap();
-            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
-                level.is_loaded(&*host, *p)
-                    && level
-                        .block(&*host, *p)
-                        .is_none_or(|b| b.id(&*host) != "create:belt")
-            });
-            *all = rest;
-            mine
-        };
-        let stacks: Vec<_> = {
-            let mut all = REMOVED_STACKS.lock().unwrap();
-            let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(p, _)| {
-                level.is_loaded(&*host, *p)
-                    && level.block(&*host, *p).is_none_or(|b| {
-                        !matches!(
-                            b.id(&*host).as_str(),
-                            "create:mechanical_arm"
-                                | "create:deployer"
-                                | "create:mechanical_saw"
-                                | "create:crushing_wheel"
-                                | "create:item_drain"
-                                | "create:brass_tunnel"
-                        )
-                    })
-            });
-            *all = rest;
-            mine
-        };
-        for (p, c) in stacks {
-            if let Some(mod_api::Tag::Compound(item)) = c.get(&"Item".into())
-                && let Some(stack) = mod_api::ItemStack::from_nbt(&*host, item)
-            {
-                let _ = level.spawn_item(
-                    host,
-                    p[0] as f64 + 0.5,
-                    p[1] as f64 + 0.5,
-                    p[2] as f64 + 0.5,
-                    stack,
-                    10,
-                );
-            }
-        }
-        for (p, inv) in belts {
-            let mut nbt = Compound::new();
-            nbt.insert(logistics::belt::INVENTORY.into(), inv);
-            for t in logistics::belt::read_items(&*host, &nbt) {
-                let _ = level.spawn_item(
-                    host,
-                    p[0] as f64 + 0.5,
-                    p[1] as f64 + 0.8,
-                    p[2] as f64 + 0.5,
-                    t.stack,
-                    10,
-                );
-            }
-        }
-        self.fluids.tick(host, level);
     }
 
     /// Create's world fluids flow with their own `_flow` sprites (`CreateRegistrate.standardFluid`).
@@ -2848,10 +3124,13 @@ impl Hooks for Mod {
 
     fn standalone_models(
         &self,
-        _context: &RegistrationContext,
+        context: &RegistrationContext,
         event: &mut StandaloneModelsEvent<'_>,
     ) {
         event.forms.extend(render::Models::forms());
+        for f in FEATURES {
+            f.standalone_models(context, event);
+        }
     }
 
     fn model_baking_completed(
@@ -2860,5 +3139,8 @@ impl Hooks for Mod {
         _event: &mut ModelBakingCompletedEvent,
     ) {
         self.models.resolve(&*host);
+        for f in FEATURES {
+            f.models_baked(host);
+        }
     }
 }
