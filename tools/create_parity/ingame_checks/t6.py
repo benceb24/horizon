@@ -58,6 +58,16 @@ def put_signal(item, x, z, side_dz, from_dx=-1):
     return (x, z + 2 * side_dz)
 
 
+def close_up(x, z):
+    """The camera north of the signals (at z+4), close and a little above them."""
+    to_hand_empty()
+    cmd(f'setblock {x + 8} {Y + 1} {z} minecraft:barrier')
+    cmd(f'tp @s {x + 8.5} {Y + 2} {z + 0.5}')
+    time.sleep(0.4)
+    ctl('look-at', x + 8.5, Y + 0.5, z + 4.5)
+    time.sleep(1.5)
+
+
 def check_signals():
     x, z = 160, 0
     arena(x, z)
@@ -93,10 +103,14 @@ def check_signals():
     east = sa == 'RED'
     out.append(('a train between the signals: the one guarding that block turns red, the other stays green',
                 (sa, sb) in (('RED', 'GREEN'), ('GREEN', 'RED')), f'{sa} {sb}'))
-    ctl('look-at', x + 8.5, Y, z + 5)
-    to_hand_empty()
-    time.sleep(1.5)
+    close_up(x, z)
     out.append(('screenshot: one red light (look at it)', True, shot('red_light')))
+    # The lamps face along the track: from the west, along the row of signals.
+    cmd(f'tp @s {x + 3.5} {Y} {z + 3.5}')
+    time.sleep(0.4)
+    ctl('look-at', x + 6.5, Y + 0.6, z + 4.5)
+    time.sleep(1.5)
+    out.append(('screenshot: the lamps from along the track, one lit red (look at it)', True, shot('red_lamps')))
     # The comparator beside the red one (placed before the train came, it hears the change).
     red, green = (a, b) if east else (b, a)
     comp = nbt(red[0], Y, red[1] - 1, 'OutputSignal')
@@ -109,14 +123,17 @@ def check_signals():
     # A lever beside a signal powers it: forced red.
     lever = (green[0] + 1, green[1])
     cmd(f'setblock {lever[0]} {Y} {lever[1]} minecraft:lever[face=floor,facing=north]')
-    cmd(f'tp @s {lever[0] + 0.5} {Y} {lever[1] - 2.0}')
+    cmd(f'setblock {lever[0]} {Y + 1} {lever[1] - 3} minecraft:barrier')
+    cmd(f'tp @s {lever[0] + 0.5} {Y + 2} {lever[1] - 2.5}')
     time.sleep(0.5)
-    flip_lever(lever[0], Y, lever[1])
+    to_hand_empty()
+    ctl('interact', lever[0], Y, lever[1], 'up')
     wait_ticks(5)
     out.append(('a lever on beside a signal: powered and red',
                 'powered=true' in block(green[0], Y, green[1]) and state(*green) == 'RED',
-                f'{block(green[0], Y, green[1])} {state(*green)}'))
-    flip_lever(lever[0], Y, lever[1])
+                f'{block(green[0], Y, green[1])} {state(*green)} {block(*lever[:1], Y, lever[1])}'))
+    to_hand_empty()
+    ctl('interact', lever[0], Y, lever[1], 'up')
     wait_ticks(10)
     out.append(('the lever off: unpowered (4 ticks later) and green again',
                 'powered=false' in block(green[0], Y, green[1]) and state(*green) == 'GREEN',
@@ -133,18 +150,16 @@ def check_signals():
     ctl('mouse', 'right', 'click')
     wait_ticks(5)
     bar = action_bar()
-    out.append(('a wrench on a signal: it turns into a cross signal ("Cross Signal" in the action bar)',
-                'cross_signal' in block(first[0], Y, first[1]) and ('ross' in bar or 'cross_signal' in bar),
+    out.append(('a wrench on a signal: it turns into a cross signal ("Allow passage if section fully traversable")',
+                'cross_signal' in block(first[0], Y, first[1]) and ('traversable' in bar or 'cross_signal' in bar),
                 f'{block(first[0], Y, first[1])} {bar}'))
     occupy(*after)
     s1, s2 = state(*first), state(*second)
-    out.append(('a train after the second signal: the second is red, the cross signal before it yellow',
-                s2 == 'RED' and s1 == 'YELLOW', f'{s1} {s2}'))
-    to_hand_empty()
-    cmd(f'tp @s {x + 8.5} {Y + 7} {z + 11.5}')
-    ctl('look-at', x + 8.5, Y, z + 5)
-    time.sleep(1.5)
-    out.append(('screenshot: cross signal (yellow: light off) and red signal (look at it)', True, shot('chain')))
+    # Create's cross signal: green only when every path after it is free; its one path is red.
+    out.append(('a train after the second signal: the second is red, the cross signal before it red too',
+                s2 == 'RED' and s1 == 'RED', f'{s1} {s2}'))
+    close_up(x, z)
+    out.append(('screenshot: cross signal and the signal after it, both red (look at it)', True, shot('chain')))
     # A reload keeps the signals' groups and states.
     reload_world()
     unoccupy()
@@ -152,7 +167,7 @@ def check_signals():
     n2, g2, graphs2, text = report()
     out.append(('after a reload: same groups, the cross signal stays, the chain still works',
                 g2 == g1 and 'cross_signal' in block(first[0], Y, first[1]) and state(*second) == 'RED'
-                and state(*first) == 'YELLOW', f'{g2} {g1} {state(*first)} {state(*second)} ' + text[-200:]))
+                and state(*first) == 'RED', f'{g2} {g1} {state(*first)} {state(*second)} ' + text[-200:]))
     unoccupy()
     # A second row beside the first, with its own signal, keeps to itself.
     hold('create:track', 64)

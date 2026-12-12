@@ -230,11 +230,10 @@ impl BlockPart for SignalBlock {
     /// `neighborChanged`: power comes at once (here: the next tick), goes 4 ticks later.
     fn neighbor_changed(&self, level: &mut dyn mod_api::LevelTicksHost, event: &mut mod_api::NeighborChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
+        // The neighbours' signal is read in the tick (the level given here has no signal
+        // reads): power comes the next tick, goes 4 ticks after.
         let powered = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
-        let neighbor = neighbor_signal(level, pos);
-        if powered != neighbor {
-            level.schedule_block_tick(pos, self.key, if powered { 4 } else { 1 });
-        }
+        level.schedule_block_tick(pos, self.key, if powered { 4 } else { 1 });
     }
 
     /// `tick`: the block's power follows its neighbours.
