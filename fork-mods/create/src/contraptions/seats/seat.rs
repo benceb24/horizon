@@ -575,9 +575,32 @@ fn tick_seat(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) -> boo
         return true;
     };
     let pos = at.map(|v| v.floor() as i32);
+    if !riders.is_empty() && !is_seat(&block_id(&*host, level, pos)) {
+        // A contraption put together with the seat takes its sitter along (`Contraption.addBlock`
+        // gathering the seated passengers, `initialPassengers`).
+        if let Some((sid, local)) = carried_seat_at(&*host, level, pos) {
+            let _ = seat.eject_passengers(host);
+            let _ = seat.discard(host);
+            for r in riders.iter().take(1) {
+                sit_on_structure(host, sid, local, *r);
+            }
+            return false;
+        }
+    }
     if riders.is_empty() || !is_seat(&block_id(&*host, level, pos)) {
         let _ = seat.discard(host);
         return false;
     }
     true
+}
+
+/// The free carried seat of a structure that is where the level's block `pos` was.
+fn carried_seat_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<(MovingStructureId, [i32; 3])> {
+    let centre = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    host.level_structures(level).into_iter().find_map(|sid| {
+        let info = host.structure_info(sid)?;
+        let l = info.to_local(centre);
+        let local = l.map(|v| v.floor() as i32);
+        (seats_of(&info.data).contains(&local) && attached_at(host, sid, local).is_none()).then_some((sid, local))
+    })
 }
