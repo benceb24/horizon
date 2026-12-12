@@ -50,6 +50,9 @@ const LAUNCH: &str = "HorizonLaunch";
 const SCAN: &str = "HorizonScan";
 /// Port: the held stack's `beltPosition`.
 const HELD_POS: &str = "HorizonHeldPos";
+/// Port: the `beltPosition` of each incoming stack (`DepotBehaviour.incoming`), kept in slots 1..
+/// in this order so they drop with the block.
+const INCOMING_POS: &str = "HorizonIncoming";
 /// Port: the launched item that is `trackedItem`.
 const TRACKED: &str = "HorizonTracked";
 
@@ -295,8 +298,18 @@ fn take_into(
     let went = room.min(stack.count());
     if !simulate {
         match &mut slots[depot::HELD] {
-            Some(held) => {
-                let _ = held.grow(went);
+            Some(_) => {
+                // `incoming.add`: it slides in on its own and joins the held stack in the middle.
+                let Some(free) = (1..slots.len()).find(|&i| slots[i].is_none()) else {
+                    return Some(stack);
+                };
+                let mut s = stack.clone();
+                let _ = s.set_count(went);
+                slots[free] = Some(s);
+                let mut at = incoming_positions(nbt);
+                at.resize(free - 1, 0.5);
+                at.push(pos_on_arrival);
+                set_incoming_positions(nbt, &at);
             }
             slot @ None => {
                 let mut s = stack.clone();
@@ -307,6 +320,22 @@ fn take_into(
         }
     }
     stack.shrink(went)
+}
+
+/// The incoming stacks' positions, for slots 1.. in order.
+fn incoming_positions(nbt: &Compound) -> Vec<f32> {
+    match nbt.get(&INCOMING_POS.into()) {
+        Some(Tag::List(l)) => l.iter().map(|t| if let Tag::Float(f) = t { f32::from_bits(*f) } else { 0.5 }).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn set_incoming_positions(nbt: &mut Compound, at: &[f32]) {
+    if at.is_empty() {
+        nbt.remove(&INCOMING_POS.into());
+    } else {
+        nbt.insert(INCOMING_POS.into(), Tag::List(at.iter().map(|f| f32_tag(*f)).collect()));
+    }
 }
 
 /// `DirectBeltInputBehaviour.handleInsertion` into the ejector at `pos` from outside its tick
@@ -508,7 +537,8 @@ impl Tick<'_> {
     /// `launchItems` (no belt funnel on top).
     fn launch_items(&mut self) {
         let mut flying = read_launched(&*self.host, self.nbt);
-        let taken: Vec<ItemStack> = self.slots.iter_mut().filter_map(|s| s.take()).collect();
+        // `addToLaunchedItems(heldItemStack)`: the incoming stacks stay.
+        let taken: Vec<ItemStack> = self.slots.first_mut().and_then(Option::take).into_iter().collect();
         for stack in taken {
             // `addToLaunchedItems`.
             let mut tracked = false;
@@ -639,6 +669,60 @@ impl Tick<'_> {
         self.activate();
     }
 
+    /// `DepotBehaviour.tick` over `incoming`: each slides to the middle, then becomes the held
+    /// stack, joins it, or drops when it can't.
+    fn tick_incoming(&mut self) {
+        let mut at = incoming_positions(self.nbt);
+        if at.is_empty() && self.slots.iter().skip(1).all(Option::is_none) {
+            return;
+        }
+        at.resize(self.slots.len().saturating_sub(1), 0.5);
+        let mut changed = false;
+        for i in 1..self.slots.len() {
+            let Some(stack) = self.slots[i].clone() else { continue };
+            let p = at[i - 1];
+            let diff = 0.5 - p;
+            if diff > 1.0 / 512.0 {
+                at[i - 1] = p + diff / 4.0;
+            }
+            if diff >= 0.0625 {
+                continue;
+            }
+            self.slots[i] = None;
+            changed = true;
+            match &mut self.slots[depot::HELD] {
+                slot @ None => {
+                    *slot = Some(stack);
+                    self.nbt.insert(HELD_POS.into(), f32_tag(at[i - 1]));
+                }
+                Some(held) if held.is_stackable_with(&stack)
+                    && held.count() + stack.count() <= self.host.max_stack_size(held.item()).unwrap_or(64) =>
+                {
+                    let _ = held.grow(stack.count());
+                }
+                Some(_) => {
+                    let c = center(self.pos);
+                    let _ = self.level.spawn_item_with_motion(self.host, c[0], c[1] + 0.5, c[2], stack, [0.0, 0.0, 0.0], 10);
+                }
+            }
+        }
+        // Keep the remaining stacks in order, from slot 1.
+        let mut rest: Vec<(ItemStack, f32)> = Vec::new();
+        for i in 1..self.slots.len() {
+            if let Some(s) = self.slots[i].take() {
+                rest.push((s, at[i - 1]));
+            }
+        }
+        let positions: Vec<f32> = rest.iter().map(|(_, p)| *p).collect();
+        for (i, (s, _)) in rest.into_iter().enumerate() {
+            self.slots[i + 1] = Some(s);
+        }
+        set_incoming_positions(self.nbt, &positions);
+        if changed {
+            self.refresh_display();
+        }
+    }
+
     /// Items landing on the lid (`SharedDepotBlockMethods.onLanded`), and the held stack
     /// sliding to the middle (`DepotBehaviour.tick`).
     fn catch_items(&mut self) {
@@ -652,6 +736,7 @@ impl Tick<'_> {
             // Put in by a hopper or funnel (`DepotItemHandler`: a new `TransportedItemStack`).
             self.nbt.insert(HELD_POS.into(), f32_tag(0.0));
         }
+        self.tick_incoming();
         if State::of(self.nbt) != State::Charged {
             return;
         }

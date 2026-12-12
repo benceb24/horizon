@@ -171,7 +171,8 @@ def check_chutes():
     ctl('look-at', c[0] + 0.5, Y + 3, c[1] + 0.5)
     wait_ticks(30)
     out.append(('(shot) items rising in the chutes', True, str(shot('chute_fan_up'))))
-    wait_ticks(150)
+    # Create lifts one item per ~35 ticks up three chutes (run.py k2_chute_fan_up).
+    wait_ticks(330)
     chest = nbt(c[0], Y + 5, c[1], 'Items')
     out.append(('the items go up into the chest on top', 'iron_ingot' in chest and 'count: 8' in chest, chest))
     # Diagonal: a chute on a chest; the player holding a chute clicks its east side.
@@ -198,7 +199,7 @@ def check_chutes():
     # Reload: both still run.
     cmd(f'data merge block {c[0] - 1} {Y + 2} {c[1]} {{Items:[{{Slot:0b,id:"minecraft:copper_ingot",count:4}}]}}')
     reload_world()
-    wait_ticks(160)
+    wait_ticks(240)
     chest = nbt(c[0], Y + 5, c[1], 'Items')
     out.append(('after a reload the fan still lifts items', 'copper_ingot' in chest, chest))
     # Break a chute of the column while items pass.
