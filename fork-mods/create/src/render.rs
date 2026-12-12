@@ -27,7 +27,7 @@ pub struct Models {
 
 /// The parts, each with the direction it points to in its own file: Create's `partialFacing`
 /// draws a part pointing south, `partialFacingVertical` one pointing up.
-const PARTS: [(&str, &str, Dir); 56] = [
+const PARTS: [(&str, &str, Dir); 57] = [
     ("boiler_gauge", "create:block/steam_engine/gauge", Dir::East),
     ("boiler_dial", "create:block/steam_engine/gauge_dial", Dir::East),
     ("steam_piston", "create:block/steam_engine/piston", Dir::Up),
@@ -46,6 +46,7 @@ const PARTS: [(&str, &str, Dir); 56] = [
     ("saw_v_inactive", "create:block/mechanical_saw/blade_vertical_inactive", Dir::South),
     // `PumpRenderer`: `partialFacing` of a cog whose axis runs south.
     ("pump_cog", "create:block/mechanical_pump/cog", Dir::South),
+    ("valve_pointer", "create:block/fluid_valve/pointer", Dir::Up),
     (
         "blaze_inert",
         "create:block/blaze_burner/blaze/inert",
@@ -489,6 +490,11 @@ pub fn draw(
                     let _ = draw.terrain_model(model, TerrainModelOptions::default());
                     draw.still();
                 }
+            }
+            if state_is(host, state, "create:fluid_valve")
+                && let Some(facing) = prop("facing").and_then(|f| Dir::parse(&f))
+            {
+                draw_valve_pointer(models, facing, axis, nbt, draw);
             }
         }
         Look::ShaftFacing => {
@@ -1560,6 +1566,31 @@ fn draw_saw(
 }
 
 /// `AngleHelper.horizontalAngle`.
+/// `FluidValveRenderer`: the pointer turns about the block centre from 0 (shut) to -90 degrees
+/// (open) by the synced `Pointer.Value`, a quarter turn more when the pipe is vertical or the
+/// shaft runs along x.
+fn draw_valve_pointer(models: &Models, facing: Dir, shaft: Axis, nbt: &Compound, draw: &mut dyn BlockEntityDrawContext) {
+    let Some(model) = models.get("valve_pointer", Dir::Up) else { return };
+    let value = match nbt.get(&"Pointer".into()) {
+        Some(mod_api::Tag::Compound(c)) => get_f32(c, "Value").clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    let pipe_vertical = facing.axis() != Axis::Y && shaft != Axis::Y;
+    let offset = if pipe_vertical || shaft == Axis::X { 90.0 } else { 0.0 };
+    let tilt = match facing {
+        Dir::Up => 0.0,
+        Dir::Down => 180.0,
+        _ => 90.0,
+    };
+    let centre = [0.5; 3];
+    draw.push();
+    draw.rotate_about(Axis::Y.unit(), horizontal_angle(facing), centre);
+    draw.rotate_about(Axis::X.unit(), tilt, centre);
+    draw.rotate_about(Axis::Y.unit(), offset - 90.0 * value, centre);
+    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+    draw.pop();
+}
+
 fn horizontal_angle(d: Dir) -> f32 {
     match d {
         Dir::South | Dir::Up | Dir::Down => 0.0,
