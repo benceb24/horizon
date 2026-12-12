@@ -41,8 +41,11 @@ pub enum Rule {
     Tunnel,
     /// `RotatedPillarKineticBlock`: line up with a neighbour's shaft.
     Pillar,
-    /// `GearboxBlock`: always axis Y.
+    /// `GearboxBlock`: always axis Y; from the vertical gearbox item (`VerticalGearboxItem`) a
+    /// horizontal axis across the shafts beside it, or the look's clockwise axis.
     Gearbox,
+    /// `SequencedGearshiftBlock`: a pillar on `axis` x/z or `vertical`.
+    SequencedGearshift,
     /// `HandCrankBlock`: on the clicked face, or towards the shaft beside it.
     Crank,
     /// `DirectionalKineticBlock`: away from the shaft beside it, or from the player's look
@@ -127,6 +130,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         | "andesite_encased_large_cogwheel"
         | "brass_encased_large_cogwheel" => Rule::EncasedCog,
         "gearbox" => Rule::Gearbox,
+        "sequenced_gearshift" => Rule::SequencedGearshift,
         "hand_crank" => Rule::Crank,
         "creative_motor" => Rule::Motor,
         // `WaterWheelBlock` sets its facing positive after the directional rule, but drops the
@@ -279,6 +283,9 @@ pub fn horizontal_looking(yaw: f32) -> Dir {
     [Dir::South, Dir::West, Dir::North, Dir::East][i as usize]
 }
 
+/// The vertical gearbox item, set at registration.
+pub static VERTICAL_GEARBOX: std::sync::OnceLock<mod_api::ItemKey> = std::sync::OnceLock::new();
+
 /// The empty blaze burner's item, set at registration.
 pub static EMPTY_BURNER: std::sync::OnceLock<mod_api::ItemKey> = std::sync::OnceLock::new();
 
@@ -425,7 +432,41 @@ pub fn place(
             };
             set.push(("facing", facing.name()));
         }
+        Rule::Gearbox if ctx.item.is_some() && ctx.item == VERTICAL_GEARBOX.get().copied() => {
+            // `VerticalGearboxItem.updateCustomBlockEntityTag`: the one horizontal axis of the
+            // shafts facing it (in `Iterate.horizontalDirections` order), turned a quarter.
+            let mut preferred: Option<Axis> = None;
+            for side in [Dir::South, Dir::West, Dir::North, Dir::East] {
+                if shaft_towards(level, add(pos, side.normal()), side.opposite()) {
+                    if preferred.is_some_and(|a| a != side.axis()) {
+                        preferred = None;
+                        break;
+                    }
+                    preferred = Some(side.axis());
+                }
+            }
+            let axis = match preferred {
+                // `getDirection().getClockWise().getAxis()`.
+                None if horizontal_looking(ctx.yaw).axis() == Axis::X => Axis::Z,
+                None => Axis::X,
+                Some(Axis::X) => Axis::Z,
+                Some(_) => Axis::X,
+            };
+            set.push(("axis", axis.name()));
+        }
         Rule::Gearbox => set.push(("axis", "y")),
+        Rule::SequencedGearshift => {
+            // `getStateForPlacement`: the shaft line's axis unless sneaking, else the look's;
+            // vertical takes the horizontal facing's axis (`withAxis`).
+            let axis = match preferred_axis(level, pos) {
+                Some(a) if !sneaking => a,
+                _ => looking.axis(),
+            };
+            let vertical = axis == Axis::Y;
+            let horizontal = if vertical { horizontal_looking(ctx.yaw).axis() } else { axis };
+            set.push(("vertical", if vertical { "true" } else { "false" }));
+            set.push(("axis", horizontal.name()));
+        }
         Rule::Down => set.push(("facing", "down")),
         Rule::Tunnel => {
             let below = [pos[0], pos[1] - 1, pos[2]];
