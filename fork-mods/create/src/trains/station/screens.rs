@@ -49,6 +49,9 @@ struct Ui {
     station_name: String,
     /// Where the window was last drawn.
     origin: [f32; 2],
+    /// The assembly screen opened to disassemble: the train still in the station's data is the
+    /// one going (`blockEntity.imminentTrain = null`), until the data says it's gone.
+    leaving: bool,
 }
 
 const NAME_COLOR: u32 = 0xFF59_2424;
@@ -126,7 +129,7 @@ fn new_ui(host: &dyn ClientHost, dim: String, pos: [i32; 3], assembly: bool) -> 
     train_name.text_color = TRAIN_NAME_COLOR;
     train_name.active = false;
     let train_name = widgets.add_text_field(train_name);
-    Ui { dim, pos, assembly, widgets, name, train_name, train: None, switching: false, station_name, origin: [0.0; 2] }
+    Ui { dim, pos, assembly, widgets, name, train_name, train: None, switching: false, station_name, origin: [0.0; 2], leaving: false }
 }
 
 /// `removed`: what closing a screen sends.
@@ -182,7 +185,14 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         }
         // `AssemblyScreen.tick`: a train made here goes back to the station screen.
         if let Some(ui) = guard.as_mut()
+            && ui.leaving
+            && !station::client_data(&*host, ui.pos).is_some_and(|d| d.contains_key(&"HorizonTrain".into()))
+        {
+            ui.leaving = false;
+        }
+        if let Some(ui) = guard.as_mut()
             && ui.assembly
+            && !ui.leaving
             && station::client_data(&*host, ui.pos).is_some_and(|d| d.contains_key(&"HorizonTrain".into()))
         {
             let name = ui.station_name.clone();
@@ -516,6 +526,7 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
         ui.switching = true;
         let mut old = std::mem::replace(ui, new_ui(host, ui.dim.clone(), ui.pos, true));
         removed(host, &mut old);
+        ui.leaving = old.train.is_some();
         event.cancelled = true;
         return Flow::Cancel;
     }

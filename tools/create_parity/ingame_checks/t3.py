@@ -115,7 +115,7 @@ def check_station_assembly():
     arena(x, z)
     out = []
     # The track: a row east-west at z+4.
-    cmd(f'fill {x - 2} {Y} {z + 4} {x + 16} {Y} {z + 4} {TRACK}[shape=xo]')
+    cmd(f'fill {x - 8} {Y} {z + 4} {x + 16} {Y} {z + 4} {TRACK}[shape=xo]')
     wait_ticks(5)
     target = (x + 4, Y, z + 4)
     # The station item clicked on the track from its west side, looking east, then placed beside it.
@@ -126,8 +126,8 @@ def check_station_assembly():
     data = station_data(station)
     out.append(('the station placed with its item is bound to the track', 'TargetTrack' in data,
                 f'{block(*station)} {data[-200:]}'))
-    cmd(f'tp @s {x + 6.5} {Y + 3} {z + 10.5}')
-    ctl('look-at', x + 4.5, Y, z + 5)
+    cmd(f'tp @s {x + 4.5} {Y + 2} {z + 8.5}')
+    ctl('look-at', x + 4.5, Y, z + 4.5)
     time.sleep(1.5)
     out.append(('screenshot of the station: flag and track overlay (look at it)', True, shot('station_overlay')))
 
@@ -163,8 +163,12 @@ def check_station_assembly():
     def track_at(i):
         return (target[0] + dx * (i + 1), Y, target[2] + dz * (i + 1))
 
-    cmd(f'tp @s {x + 6.5} {Y + 4} {z + 10.5}')
-    ctl('look-at', x + 9, Y, z + 4.5)
+    def look_along(y_off=0):
+        mid = track_at(2)
+        cmd(f'tp @s {mid[0] + 0.5} {Y + 5} {z + 12.5}')
+        ctl('look-at', mid[0] + 0.5, Y + y_off, z + 4.5)
+
+    look_along()
     time.sleep(1.5)
     out.append(('screenshot of the assembly overlay on the track (look at it)', True, shot('assembly_overlay')))
 
@@ -203,12 +207,11 @@ def check_station_assembly():
     out.append(('casing four blocks on makes the second bogey', 'bogey' in block(*bogey1), block(*bogey1)))
     # The wrench switches a bogey's size.
     hold('create:wrench', 1)
-    click_block(*bogey1, face='up', stand=(t4[0] + 0.5, Y, t4[2] + 2.5))
+    click_block(*bogey1, face='south', stand=(t4[0] + 0.5, Y, t4[2] + 2.5))
     out.append(('the wrench makes the second bogey large', 'large_bogey' in block(*bogey1), block(*bogey1)))
-    click_block(*bogey1, face='up', stand=(t4[0] + 0.5, Y, t4[2] + 2.5))
+    click_block(*bogey1, face='south', stand=(t4[0] + 0.5, Y, t4[2] + 2.5))
     out.append(('again: small', 'small_bogey' in block(*bogey1), block(*bogey1)))
-    cmd(f'tp @s {x + 6.5} {Y + 3} {z + 10.5}')
-    ctl('look-at', x + 7, Y + 1, z + 4.5)
+    look_along(1)
     time.sleep(1.5)
     out.append(('screenshot of the two bogeys on the track (look at it)', True, shot('bogeys')))
 
@@ -220,7 +223,7 @@ def check_station_assembly():
     cmd(f'setblock {bogey0[0]} {Y + 3} {bogey0[2]} minecraft:oak_fence')
     wait_ticks(3)
     hold('create:super_glue', 1)
-    cmd(f'tp @s {x + 6.5} {Y + 1} {z + 8.5}')
+    cmd(f'tp @s {(xa + xb) / 2 + 0.5} {Y + 1} {z + 8.5}')
     time.sleep(0.5)
     ctl('look-at-block', *bogey0, 'south')
     wait_ticks(4)
@@ -248,8 +251,7 @@ def check_station_assembly():
     out.append(('the station screen shows the train (a train name field)', 'HorizonTrain' in nbt(*station), nbt(*station, 'HorizonTrain')))
     ctl('close', check=False)
     wait_ticks(5)
-    cmd(f'tp @s {x + 6.5} {Y + 3} {z + 10.5}')
-    ctl('look-at', x + 7, Y + 1, z + 4.5)
+    look_along(1)
     time.sleep(1.5)
     out.append(('screenshot of the assembled train (look at it)', True, shot('train')))
     # A reload keeps the parked train.
@@ -270,8 +272,7 @@ def check_station_assembly():
     diff = {p: (before[p], after[p]) for p in before if before[p].split('[')[0] != after[p].split('[')[0]}
     out.append(('disassembly puts every block back where it was', not diff, json.dumps({str(k): v for k, v in diff.items()})[:400]))
     out.append(('after disassembly the station is in assembly mode again', 'assembling=true' in block(*station), block(*station)))
-    cmd(f'tp @s {x + 6.5} {Y + 3} {z + 10.5}')
-    ctl('look-at', x + 7, Y + 1, z + 4.5)
+    look_along(1)
     time.sleep(1.5)
     out.append(('screenshot after disassembly (look at it)', True, shot('disassembled')))
     return out
