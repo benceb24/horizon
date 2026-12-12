@@ -41,7 +41,10 @@ is running; you cannot reach another mod's files.
 Keep map tiles, waypoints, seeds and exports out of settings and config files:
 
 - `Host::data_files()` is available on both sides, rooted at `<game directory>/horizon-mod-data/<mod id>/`.
-  A client-only mod can key its own subfolders by server or save and dimension.
+  A client-only mod can key its own subfolders by server or save and dimension. A folder button
+  (Create's schematic folder) calls `ClientHost::open_data_folder("schematics")` from the click's
+  handler to show that folder in the system's file browser; outside the player's own input it does
+  nothing.
 - `ServerHost::world_data_files()` is server-only, rooted at `<world>/horizon-mod-data/<mod id>/`.
   Its contents are copied, deleted and backed up with the save. Without a current world it refuses calls with
   `ConfigFileError::NoWorld`; a client has no world-folder service.

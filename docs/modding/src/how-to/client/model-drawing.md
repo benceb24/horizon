@@ -47,6 +47,17 @@ forms rebake from current resources on every successful load. Resolve result ids
 `model_baking_completed`; reload invalidates old handles and failed reloads retain them.
 This API bakes quads only, not a mod-defined baked result type.
 
+## Any block state as a model
+
+`host.render_assets().block_state_models(state, pos)` returns the `ModelRef`s block state
+`state` draws at `pos`: one for a plain variant, one per matching multipart part, and the
+position's pick among weighted variants (`BlockRenderDispatcher`'s). Draw them like standalone
+models: `BlockEntityDrawContext::model` or `terrain_model`, `WorldDrawContext::draw_model_instances`
+or an instance group. A schematic hologram or a placement preview resolves them once per state
+(per position for weighted blocks) and keeps them until `model_baking_completed`. Biome tints are
+not applied (pass one as the tint), and a model with translucent faces (glass) is refused by the
+instance draws, as any translucent model is: ghost (alpha below 1) instance drawing is not there yet.
+
 ## Wrapping already baked geometry
 
 Native client mods can implement `modify_baking_result` to inspect or reshape the block and
