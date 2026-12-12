@@ -44,6 +44,8 @@ pub const SCHEMATIC_AND_QUILL: &str = "create:schematic_and_quill";
 pub const EMPTY_SCHEMATIC: &str = "create:empty_schematic";
 pub const TABLE: &str = "create:schematic_table";
 pub const TABLE_MENU: &str = "create:schematic_table";
+/// The tool wheel's key mapping (`create.keyinfo.toolmenu`), Left Alt unless rebound.
+pub const TOOL_MENU_KEY: &str = "toolmenu";
 
 /// `AllDataComponents.SCHEMATIC_*`.
 pub const DEPLOYED: &str = "create:schematic_deployed";
@@ -298,6 +300,13 @@ impl crate::features::Feature for Schematics {
 
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         let _ = SCHEMATIC_KEY.set(registrar.item_key(SCHEMATIC));
+        // `AllKeys.TOOL_MENU`: hold to focus the schematic tool wheel.
+        registrar.register_key_mapping(
+            mod_api::KeyRegistration::new(TOOL_MENU_KEY, "key.keyboard.left.alt")
+                .label("create.keyinfo.toolmenu")
+                .category("Create")
+                .context(mod_api::KeyConflictContext::InGame),
+        );
         server::register(registrar);
         register_payloads(registrar);
     }

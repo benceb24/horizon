@@ -14,5 +14,5 @@ BLOCKS = {
     "schematic_table": {"properties": {"push_reaction": "IMMOVEABLE"}},
 }
 
-SHAPES = {"schematic_table": _s.horizontal([[4, 0, 4, 12, 12, 12], [0, 11, 2, 16, 14, 14]], base="south")}
+SHAPES = {"schematic_table": _s.table("facing", _s.horizontal([[4, 0, 4, 12, 12, 12], [0, 11, 2, 16, 14, 14]], base="south"))}
 COLLISION = {"schematic_table": _s.fixed([[4, 0, 4, 12, 2, 12], [5, 2, 5, 11, 14, 11]])}

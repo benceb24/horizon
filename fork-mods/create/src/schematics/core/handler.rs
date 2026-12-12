@@ -355,7 +355,7 @@ fn mark_dirty(h: &mut Handler) {
 pub fn client_tick(host: &mut dyn ClientHost) {
     let stack = super::held(&*host, super::SCHEMATIC).filter(|s| Item::of(s).file.is_some());
     let slot = host.local_player().and_then(|p| p.selected_slot(&*host)).unwrap_or(0);
-    let alt = host.is_key_down("key.keyboard.left.alt");
+    let alt = host.is_down("create", super::TOOL_MENU_KEY);
     let mut send: Option<Sync> = None;
     {
         let mut guard = STATE.lock().unwrap();
@@ -850,7 +850,8 @@ pub fn gui_render(host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent
         let text = if h.focused {
             ui::plain(host, &ui::lang("gui.toolmenu.cycle"))
         } else {
-            ui::plain(host, &Text::translate("create.gui.toolmenu.focusKey".to_owned(), vec![Text::literal("Left Alt")]))
+            let key = host.mod_key("create", super::TOOL_MENU_KEY).map(|(k, _)| key_name(&k)).unwrap_or_else(|| "Left Alt".into());
+            ui::plain(host, &Text::translate("create.gui.toolmenu.focusKey".to_owned(), vec![Text::literal(key)]))
         };
         let tw = draw.text_width(&text);
         draw.text(&text, [(sw / 2.0 - tw / 2.0).floor(), y - 10.0], 0xFFCC_DDFF, true);
@@ -873,6 +874,18 @@ pub fn gui_render(host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent
         draw.sprite(Icon::SHEET, [icon.u, icon.v, 16.0, 16.0], [at, ty + 12.0, 16.0, 16.0], Some(a));
         draw.sprite(Icon::SHEET, [icon.u, icon.v, 16.0, 16.0], [at, ty + 11.0, 16.0, 16.0], Some(a | 0xFF_FFFF));
     }
+}
+
+/// A key's name as Controls shows it, roughly (`key.keyboard.left.alt` → `Left Alt`).
+fn key_name(key: &str) -> String {
+    let rest = key.strip_prefix("key.keyboard.").or_else(|| key.strip_prefix("key.mouse.")).unwrap_or(key);
+    rest.split('.')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `SchematicItem.appendHoverText`: the file's name.
