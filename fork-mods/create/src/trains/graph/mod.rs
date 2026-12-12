@@ -159,12 +159,12 @@ impl BlockPart for TrackPart {
     }
 }
 
-/// A track block's state as the graph compares them: its block, then every property but `turn`.
+/// A track block's state as the graph compares them: its block, `shape`, `waterlogged`, `turn`.
 fn track_state(host: &dyn ServerHost, state: BlockState) -> Option<(String, Vec<Option<String>>)> {
     let states = host.block_states();
     let name = mod_api::BlockMetadata::name(&states, state.block()).ok()?.to_owned();
     tracks::material_of(&name)?;
-    let props = ["shape", "waterlogged"]
+    let props = ["shape", "waterlogged", "turn"]
         .iter()
         .map(|k| state.property(&states, k).ok().flatten().map(str::to_owned))
         .collect();
@@ -191,6 +191,20 @@ fn apply(host: &mut dyn ServerHost, level: LevelRef) {
             Change::State(pos, old, new) => {
                 let (o, n) = (track_state(host, old), track_state(host, new));
                 if o == n {
+                    continue;
+                }
+                // `onPlace` / `onRemove` compare the states without `HAS_BE` (`turn`). A change of
+                // `turn` alone is T1 adding a block's first curve (`addConnection`, which schedules
+                // `onRailAdded`) or removing its last (`CurvedTrackDestroyPacket`, which runs
+                // `onRailRemoved` first): handled the same way here, in case T1 doesn't call
+                // [`schedule`] / [`rail_removed`] itself.
+                let sans_turn = |s: &Option<(String, Vec<Option<String>>)>| s.as_ref().map(|(n, p)| (n.clone(), p[..2].to_vec()));
+                let turn_only = sans_turn(&o) == sans_turn(&n);
+                let curve_added = turn_only && n.as_ref().is_some_and(|(_, p)| p[2].as_deref() == Some("true"));
+                if curve_added {
+                    if !added.contains(&pos) {
+                        added.push(pos);
+                    }
                     continue;
                 }
                 if let Some((name, props)) = &o {

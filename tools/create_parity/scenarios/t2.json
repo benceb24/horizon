@@ -1,0 +1,272 @@
+{
+ "feature": "t2",
+ "scenarios": [
+  {
+   "name": "t2_short_row",
+   "what": "Five straight tracks along x: one graph, two nodes.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,0) @(4,0,0) create:track[shape=xo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_long_row",
+   "what": "Forty tracks along x: a node every 16 blocks.",
+   "informational": true,
+   "setup": [
+    "fill @(1,0,0) @(40,0,0) create:track[shape=xo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_row_z",
+   "what": "Twenty tracks along z.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,0) @(0,0,19) create:track[shape=zo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_two_rows",
+   "what": "Two rows with a gap: two graphs.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,0) @(2,0,0) create:track[shape=xo]",
+    "fill @(4,0,0) @(6,0,0) create:track[shape=xo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_merge",
+   "what": "Two rows, then the gap filled: the graphs merge.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,0) @(2,0,0) create:track[shape=xo]",
+    "fill @(4,0,0) @(6,0,0) create:track[shape=xo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "cmd": "setblock @(3,0,0) create:track[shape=xo]"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_split",
+   "what": "A row broken in the middle splits, then shrinks from an end.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,0) @(8,0,0) create:track[shape=xo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "cmd": "setblock @(4,0,0) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "cmd": "setblock @(0,0,0) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_crossing",
+   "what": "A plain crossing: a node at the centre and four ends.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,2) @(4,0,2) create:track[shape=xo]",
+    "setblock @(2,0,0) create:track[shape=zo]",
+    "setblock @(2,0,1) create:track[shape=zo]",
+    "setblock @(2,0,3) create:track[shape=zo]",
+    "setblock @(2,0,4) create:track[shape=zo]",
+    "setblock @(2,0,2) create:track[shape=cr_o]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_diagonals",
+   "what": "Diagonal rows both ways.",
+   "informational": true,
+   "setup": [
+    "setblock @(0,0,0) create:track[shape=pd]",
+    "setblock @(1,0,1) create:track[shape=pd]",
+    "setblock @(2,0,2) create:track[shape=pd]",
+    "setblock @(3,0,3) create:track[shape=pd]",
+    "setblock @(4,0,4) create:track[shape=pd]",
+    "setblock @(5,0,5) create:track[shape=pd]",
+    "setblock @(0,0,10) create:track[shape=nd]",
+    "setblock @(1,0,9) create:track[shape=nd]",
+    "setblock @(2,0,8) create:track[shape=nd]",
+    "setblock @(3,0,7) create:track[shape=nd]",
+    "setblock @(4,0,6) create:track[shape=nd]",
+    "setblock @(5,0,5) create:track[shape=nd]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_slope",
+   "what": "A flat track, three ascending north, a flat track on top.",
+   "informational": true,
+   "setup": [
+    "setblock @(0,0,1) create:track[shape=zo]",
+    "setblock @(0,0,0) create:track[shape=an]",
+    "setblock @(0,1,-1) create:track[shape=an]",
+    "setblock @(0,2,-2) create:track[shape=an]",
+    "setblock @(0,3,-3) create:track[shape=zo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_parallel",
+   "what": "Three parallel rows: three graphs, then the middle one removed.",
+   "informational": true,
+   "setup": [
+    "fill @(0,0,0) @(5,0,0) create:track[shape=xo]",
+    "fill @(0,0,2) @(5,0,2) create:track[shape=xo]",
+    "fill @(0,0,4) @(5,0,4) create:track[shape=xo]"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "cmd": "fill @(0,0,2) @(5,0,2) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_curve",
+   "what": "A quarter turn of radius 8 (Connections copied as Create writes them) between two straight tracks, with rows beyond.",
+   "informational": true,
+   "setup": [
+    "fill @(-3,0,0) @(-1,0,0) create:track[shape=xo]",
+    "fill @(8,0,9) @(8,0,11) create:track[shape=zo]",
+    "setblock @(0,0,0) create:track[shape=xo,turn=true]{Connections:[{Positions:[{Pos:[I;0,0,0]},{Pos:[I;8,0,8]}],Starts:[{V:[1.0d,0.0d,0.5d]},{V:[8.5d,0.0d,8.0d]}],Axes:[{V:[1.0d,0.0d,0.0d]},{V:[0.0d,0.0d,-1.0d]}],Normals:[{V:[0.0d,1.0d,0.0d]},{V:[0.0d,1.0d,0.0d]}],Primary:1b,Girder:0b,Material:\"create:andesite\"}]}",
+    "setblock @(8,0,8) create:track[shape=zo,turn=true]{Connections:[{Positions:[{Pos:[I;0,0,0]},{Pos:[I;-8,0,-8]}],Starts:[{V:[0.5d,0.0d,0.0d]},{V:[-7.0d,0.0d,-7.5d]}],Axes:[{V:[0.0d,0.0d,-1.0d]},{V:[1.0d,0.0d,0.0d]}],Normals:[{V:[0.0d,1.0d,0.0d]},{V:[0.0d,1.0d,0.0d]}],Primary:0b,Girder:0b,Material:\"create:andesite\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  },
+  {
+   "name": "t2_curve_removed",
+   "what": "The quarter turn, then one of its ends broken: the curve's edge goes.",
+   "informational": true,
+   "setup": [
+    "fill @(-3,0,0) @(-1,0,0) create:track[shape=xo]",
+    "fill @(8,0,9) @(8,0,11) create:track[shape=zo]",
+    "setblock @(0,0,0) create:track[shape=xo,turn=true]{Connections:[{Positions:[{Pos:[I;0,0,0]},{Pos:[I;8,0,8]}],Starts:[{V:[1.0d,0.0d,0.5d]},{V:[8.5d,0.0d,8.0d]}],Axes:[{V:[1.0d,0.0d,0.0d]},{V:[0.0d,0.0d,-1.0d]}],Normals:[{V:[0.0d,1.0d,0.0d]},{V:[0.0d,1.0d,0.0d]}],Primary:1b,Girder:0b,Material:\"create:andesite\"}]}",
+    "setblock @(8,0,8) create:track[shape=zo,turn=true]{Connections:[{Positions:[{Pos:[I;0,0,0]},{Pos:[I;-8,0,-8]}],Starts:[{V:[0.5d,0.0d,0.0d]},{V:[-7.0d,0.0d,-7.5d]}],Axes:[{V:[0.0d,0.0d,-1.0d]},{V:[1.0d,0.0d,0.0d]}],Normals:[{V:[0.0d,1.0d,0.0d]},{V:[0.0d,1.0d,0.0d]}],Primary:0b,Girder:0b,Material:\"create:andesite\"}]}"
+   ],
+   "steps": [
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "cmd": "setblock @(8,0,8) minecraft:air"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "cmd": "create trains"
+    }
+   ]
+  }
+ ]
+}
