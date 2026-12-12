@@ -1056,3 +1056,87 @@ pub fn board(_host: &dyn Host, _found: crate::logistics::value_box::Found, _nbt:
         icons: [0.0, 0.0],
     }
 }
+
+/// The ejector's item capability (`DepotItemHandler` over its `DepotBehaviour`): what goes in
+/// takes the belt input's way (only while charged, up to `maxStackSize`), from `side` (the face
+/// touched; None: from above). Its held stack can be taken.
+pub struct EjectorItems {
+    pub level: LevelRef,
+    pub pos: [i32; 3],
+    pub side: Option<mod_api::Direction>,
+}
+
+impl mod_api::ResourceHandler<mod_api::ItemResource> for EjectorItems {
+    fn size(&self, _host: &mut dyn ServerHost) -> usize {
+        1
+    }
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<mod_api::ItemResource> {
+        if index != 0 {
+            return None;
+        }
+        let slots = depot::read_slots(&*host, self.level, self.pos, 1)?;
+        slots.into_iter().next().flatten().map(|s| mod_api::ItemResource::of(&s))
+    }
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        if index != 0 {
+            return 0;
+        }
+        depot::read_slots(&*host, self.level, self.pos, 1)
+            .and_then(|s| s.into_iter().next().flatten())
+            .map_or(0, |s| s.count())
+    }
+    fn capacity(&self, host: &mut dyn ServerHost, _index: usize, resource: &mod_api::ItemResource) -> u32 {
+        host.max_stack_size(resource.item()).unwrap_or(64)
+    }
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        _tx: &mod_api::Transaction,
+        index: usize,
+        resource: &mod_api::ItemResource,
+        amount: u32,
+    ) -> u32 {
+        let Some(stack) = resource.to_stack(amount) else {
+            return 0;
+        };
+        if index != 0 || amount == 0 {
+            return 0;
+        }
+        // The way it moves: away from the face it comes through.
+        let moving = self
+            .side
+            .and_then(|d| Dir::parse(crate::fluids::dir_name(d)))
+            .map_or(Dir::Down, Dir::opposite);
+        let rest = insert(host, self.level, self.pos, stack, moving, false);
+        amount - rest.map_or(0, |r| r.count())
+    }
+    fn extract(
+        &self,
+        host: &mut dyn ServerHost,
+        _tx: &mod_api::Transaction,
+        index: usize,
+        resource: &mod_api::ItemResource,
+        amount: u32,
+    ) -> u32 {
+        let Some(mut slots) = depot::read_slots(&*host, self.level, self.pos, depot::SLOTS) else {
+            return 0;
+        };
+        let Some(held) = slots.get_mut(depot::HELD).filter(|_| index == 0) else {
+            return 0;
+        };
+        let Some(mut s) = held.take() else {
+            return 0;
+        };
+        if !resource.matches(&s) {
+            return 0;
+        }
+        let took = amount.min(s.count());
+        if took < s.count() {
+            let _ = s.set_count(s.count() - took);
+            *held = Some(s);
+        }
+        depot::write_slots(host, self.level, self.pos, &slots);
+        crate::features::shared().kinetics.sync(self.level.dimension_id(), self.pos);
+        took
+    }
+}

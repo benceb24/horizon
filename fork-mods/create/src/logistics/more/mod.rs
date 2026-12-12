@@ -64,6 +64,10 @@ impl Feature for More {
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         let ejector = registrar.block_key(ejector::ID);
         registrar.block_container(&ejector, crate::processing::depot::container());
+        registrar.block_capability_before_game(&mod_api::ITEMS, &ejector, |_, at, _, _| {
+            Some(Box::new(ejector::EjectorItems { level: at.level, pos: at.pos, side: at.side })
+                as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
+        });
         // `ChuteItemHandler`: a chute takes a stack only while empty.
         for name in ["create:chute", "create:smart_chute"] {
             let key = registrar.block_key(name);
