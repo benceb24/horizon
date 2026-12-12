@@ -473,12 +473,22 @@ def check_viewer():
         ctl('screenshot', str(path))
         return path
 
+    def enabled(widget):
+        return any(w.get('id') == widget and w.get('enabled', True) for w in ctl('ui').get('widgets', []))
+
     def page_to(label):
         # Harness fix (S0b): the panel's first page no longer holds andesite casing (more items
-        # came first), so page to it as the millstone always was.
+        # came first), so look for it on every page, from the first.
+        for _ in range(30):
+            if not enabled('previous-page'):
+                break
+            ctl('click', 'previous-page')
+            time.sleep(0.3)
         for _ in range(30):
             if label in labels():
                 return True
+            if not enabled('next-page'):
+                return False
             ctl('click', 'next-page')
             time.sleep(0.3)
         return label in labels()
@@ -1316,6 +1326,13 @@ def survival_walk(out):
     made, attempts, steps = 0, 0, []
     while made == 0 and attempts < 3:
         attempts += 1
+        if attempts > 1:
+            # Harness fix (S0b): the walk crafts the parts of one assembly (5 cogwheels, 5 large
+            # cogwheels, 5 nuggets). A scrap roll (Create's 28 in 148) left nothing for the next sheet
+            # ("no create:cogwheel to hold"): a retry gets its parts by command.
+            for item in ('create:cogwheel', 'create:large_cogwheel', 'minecraft:iron_nugget'):
+                cmd(f'give @s {item} 5')
+            time.sleep(0.5)
         to_hand('create:golden_sheet', 1)
         ctl('interact', *depot, 'up')
         wait_ticks(2)
@@ -2001,6 +2018,7 @@ def check_harvester_upgrade():
     shot = WORK / 'harvester_upgrade.png'
     clean_shot(shot)
     out.append(('upgraded: screenshot of both blades (look at it)', shot.exists(), str(shot)))
+    return out  # harness fix (S0b): it returned None, which stopped the whole run
 
 
 # --- super glue: Create's player flow (`SuperGlueSelectionHandler`) ---------------------------------------
@@ -2368,3 +2386,10 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'bearing_user': check_bearing_user, 'bearing_upgrade': check_bearing_upgrade,
           'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade,
           'glue': check_glue}
+
+# `ingame.py smoke`: about 3 minutes with the game's start (g0 under load ~30), one or two checks per
+# area: kinetics, processing, fluids, belts, crafters, wrench, the recipe viewer, deployer, bearing
+# contraptions and their chest, gantry, carts.
+SMOKE = ['depot', 'chain', 'water_wheel', 'saw', 'buckets', 'casing', 'wrench_drops', 'belts', 'crafters',
+         'turntable', 'viewer', 'deployer_down', 'contraption_parts', 'contraption_chest', 'gantry_parts',
+         'cart_pickup', 'bearing_crank']
