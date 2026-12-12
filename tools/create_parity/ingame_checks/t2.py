@@ -129,17 +129,27 @@ def check_track_graph():
     row(x + 2, x + 8, z + 2)
     n4, _, _, text = report()
     out.append(('a parallel row two blocks away is a second network', n4 == before + 2, text[-300:]))
-    # A 90 degree turn between two tracks (T1's connection): one network with the curve's nodes.
+    # A 90 degree turn between two tracks (T1's connection, as `connect` in t1.py): one network with
+    # the curve's nodes. The arena's floor ends at z+16: more floor south of it, so the player
+    # clicking the second end from the south stands on it.
+    cmd(f'fill {x - 2} {Y - 1} {z + 17} {x + 16} {Y - 1} {z + 22} minecraft:stone')
+    cmd(f'fill {x - 2} {Y} {z + 17} {x + 16} {Y + 8} {z + 22} minecraft:air')
     lay(x + 2, z + 6, 1, 0)
     lay(x + 12, z + 16, 0, 1)
     click_track(x + 2, z + 6, -1, 0)
     click_track(x + 12, z + 16, 0, 1)
+    wait_ticks(5)
     bar = action_bar()
-    curved = 'turn=true' in block(x + 2, Y, z + 6)
+    # The curve starts where T1's straight pieces end (`end1Extent`), not at the clicked track.
+    west = curve_end(x + 2, z + 6, 1, 0)
+    south = curve_end(x + 12, z + 16, 0, -1)
+    curved = west is not None and south is not None
     n5, _, graphs5, text = report()
     out.append(('a 90 degree curve (10 by 10) between two tracks is one network with at least 3 nodes',
                 curved and n5 == before + 3 and any(g[0] >= 3 for g in graphs5), f'curve placed {curved} {bar}; ' + text[-300:]))
-    ctl('tp', x + 7.5, Y + 12, z + 21.5)
+    cmd(f'setblock {x + 7} {Y + 11} {z + 21} minecraft:barrier')
+    cmd(f'tp @s {x + 7.5} {Y + 12} {z + 21.5}')
+    time.sleep(0.5)
     ctl('look-at', x + 7, Y, z + 8)
     time.sleep(1.5)
     out.append(('screenshot of the rows and the curve (look at it)', True, shot('graph_rows')))
@@ -147,12 +157,27 @@ def check_track_graph():
     reload_world()
     n6, _, graphs6, text = report()
     out.append(('after a reload the report is the same', n6 == n5 and sorted(graphs6) == sorted(graphs5), text[-300:]))
-    # Breaking the curve's end track takes the curve off (the curve's network loses it).
-    mine_from_south(x + 12, Y, z + 16)
+    # Breaking the track the curve starts from takes the curve off: its other end lets go, and the
+    # straight pieces either side are networks of two nodes each.
+    if south is not None:
+        mine_from_south(x + 12, Y, south)
+    wait_ticks(5)
     n7, _, graphs7, text = report()
-    out.append(('the curve broken at one end: no network has the curve\'s nodes any more',
-                n7 == before + 3 and not any(g[0] >= 3 for g in graphs7), f"{block(x + 12, Y, z + 16)} " + text[-300:]))
+    gone = curve_end(x + 2, z + 6, 1, 0) is None
+    out.append(('the curve broken at one end: the other end lets go, no network has the curve\'s nodes any more',
+                curved and gone and n7 == before + 4 and not any(g[0] >= 3 for g in graphs7),
+                f"{south} {block(x + 12, Y, south or 0)} " + text[-300:]))
     return out
+
+
+def curve_end(x, z, dx, dz, reach=12, y=Y):
+    """The z (or x, walking along x) of the first track holding a curve (turn=true) from x y z along
+    (dx, dz); None when there is none."""
+    for i in range(reach):
+        at = (x + dx * i, y, z + dz * i)
+        if 'turn=true' in block(*at):
+            return at[2] if dz else at[0]
+    return None
 
 
 def selected_pos():
