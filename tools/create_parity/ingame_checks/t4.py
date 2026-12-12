@@ -32,6 +32,13 @@ def shot(name, hud=False):
     return str(path)
 
 
+def stand(x, y, z):
+    """Puts the player on a barrier at (x, y, z) so a camera spot in the air holds still."""
+    bx, by, bz = int(x // 1), int(y // 1) - 1, int(z // 1)
+    cmd(f'setblock {bx} {by} {bz} minecraft:barrier')
+    cmd(f'tp @s {bx + 0.5} {by + 1} {bz + 0.5}')
+
+
 def floor(x0, z0, x1, z1):
     """Stone at Y-1 and air above over the box, force-loaded."""
     cmd(f'forceload add {x0} {z0} {x1} {z1}')
@@ -240,8 +247,11 @@ def check_train_runs():
                 ridden is not None and moved is not None and abs(ridden - moved) <= 2.0 and p1[1] > Y + 2.5,
                 f'rider moved {ridden} (train {moved}); from {rider0} to {p1}'))
     # Look at it from beside while it runs.
-    cmd(f'tp @s {f1[0] + 18} {Y + 4} {z + 14.5}')
-    ctl('look-at', f1[0] + 14, Y + 1, z + 4.5)
+    # Stand on a barrier ahead of it and a bit to the side (a creative player falls otherwise).
+    bx = int(f1[0]) + 16
+    cmd(f'setblock {bx} {Y + 3} {z + 10} minecraft:barrier')
+    cmd(f'tp @s {bx + 0.5} {Y + 4} {z + 10.5}')
+    ctl('look-at', bx - 6, Y + 1.5, z + 4.5)
     time.sleep(0.4)
     out.append(('screenshot of the running train from beside (look at it)', True, shot('running')))
     # A reload mid-run: it keeps going.
@@ -268,8 +278,12 @@ def check_train_runs():
         time.sleep(0.5)
     msgs = json.dumps(ctl('messages', 10))
     out.append(('it stops at the end of the track', speed == 0.0 and f and f[0] > x + 140, line))
-    out.append(('the owner is told: end of track', 'end_of_track' in msgs or 'End of' in msgs or 'end of' in msgs.lower(), msgs[-300:]))
-    cmd(f'tp @s {f[0] - 6 if f else x} {Y + 3} {z + 10.5}')
+    # Create's status text, not this check's own "c train" feedback.
+    out.append(('the owner is told: end of track', 'reached the end of its Track' in msgs
+                and 'Information about Train' in msgs, msgs[-400:]))
+    ex = int(f[0] - 6) if f else x
+    cmd(f'setblock {ex} {Y + 2} {z + 10} minecraft:barrier')
+    cmd(f'tp @s {ex + 0.5} {Y + 3} {z + 10.5}')
     ctl('look-at', (f[0] - 8) if f else x, Y + 1, z + 4.5)
     time.sleep(0.6)
     out.append(('screenshot of the train at the end of the track (look at it)', True, shot('end_of_track')))
@@ -282,7 +296,7 @@ def follow_shot(name, label, until, timeout=40):
     while time.time() < end:
         _, f, _ = train_line(name)
         if f and until(f):
-            cmd(f'tp @s {f[0] - 4} {Y + 9} {f[2] - 8}')
+            stand(f[0] - 4, Y + 9, f[2] - 8)
             ctl('look-at', f[0] - 2, Y + 1, f[2])
             time.sleep(0.3)
             return shot(label), f
@@ -340,7 +354,7 @@ def check_train_curve():
     wait_speed(name, 0.0, 20)
     _, f, _ = train_line(name)
     if f:
-        cmd(f'tp @s {f[0] + 6} {Y + 4} {f[2] - 22}')
+        stand(f[0] + 6, Y + 4, f[2] - 22)
         ctl('look-at', f[0], Y + 1, f[2] - 10)
         time.sleep(0.6)
         out.append(('screenshot of the stopped train on the south line (look at it)', True, shot('after_curve')))
@@ -387,7 +401,7 @@ def check_train_crash():
         if lines.count('derailed') >= 2:
             break
         time.sleep(0.3)
-    cmd(f'tp @s {x + 40} {Y + 6} {z + 14.5}')
+    stand(x + 40, Y + 6, z + 14.5)
     ctl('look-at', x + 40, Y + 1, z + 4.5)
     time.sleep(0.6)
     out.append(('the trains collide: both are derailed', lines.count('derailed') >= 2, lines[-400:]))
