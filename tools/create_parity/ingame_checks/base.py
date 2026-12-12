@@ -971,7 +971,7 @@ def check_speed_controller():
     wait_ticks(10)
     cog = block(x + 4, Y + 1, z + 4)
     out = [('a controller on the shaft line and a large cogwheel used on it goes on top, across',
-            'axis=x' in controller and 'large_cogwheel[axis=z]' in cog, f'{controller} {cog}')]
+            'axis=x' in controller and 'large_cogwheel[axis=z' in cog, f'{controller} {cog}')]
     speed = nbt(x + 4, Y + 1, z + 4, 'Speed')
     out.append(('the cogwheel turns at the set speed (16)', '16.0f' in speed, speed))
     # A shaft out of the cogwheel's side reads the same speed.
@@ -1018,7 +1018,7 @@ def check_placement_helpers():
     ctl('screenshot', str(shot))
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
-    out = [('a shaft used on a shaft goes at the line\'s end', 'shaft[axis=x]' in block(x + 6, Y, z + 4)
+    out = [('a shaft used on a shaft goes at the line\'s end', 'shaft[axis=x' in block(x + 6, Y, z + 4)
             and 'air' in block(x + 5, Y + 1, z + 4), f'{block(x + 6, Y, z + 4)} above: {block(x + 5, Y + 1, z + 4)}')]
     cmd(f'setblock {x + 4} {Y} {z + 8} create:cogwheel[axis=y]')
     ctl('tp', x + 4.5, Y, z + 6.0)
@@ -1031,7 +1031,7 @@ def check_placement_helpers():
     ctl('screenshot', str(shot2))
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
-    out.append(('a cogwheel on a cogwheel goes beside it on its axis', 'cogwheel[axis=y]' in block(x + 3, Y, z + 8),
+    out.append(('a cogwheel on a cogwheel goes beside it on its axis', 'cogwheel[axis=y' in block(x + 3, Y, z + 8),
                 block(x + 3, Y, z + 8)))
     hold('create:large_cogwheel', 8)
     ctl('look-at', x + 4.25, Y + 0.6, z + 8.75)
