@@ -300,6 +300,12 @@ pub fn tick(
                     // Create sets the rest to 0 (no falling while pulled sideways).
                     v[along] = movement;
                     let _ = entity.set_velocity(host, v);
+                    // Create's processed entity collides with nothing (`getCollisionShape` is
+                    // empty for `processingEntity`); here the controller's 13 px shape would hold
+                    // an item at its edge, so the item is moved by the motion directly.
+                    if host.item_entity(entity).is_some() {
+                        let _ = entity.teleport_to(host, [p[0] + v[0], p[1] + v[1], p[2] + v[2]], None);
+                    }
                 }
             }
             if let Some(item) = host.item_entity(entity) {
