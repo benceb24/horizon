@@ -704,10 +704,8 @@ pub fn draw(
                     ("create:block/belt", "create:block/belt_scroll")
                 };
                 let offset = belt_scroll(speed, time, facing, slope, bottom);
-                let options = TerrainModelOptions {
-                    uv_shift: Some(TerrainUvShift::new(source, target, [1.0, 0.5], [0.0, offset])),
-                    ..TerrainModelOptions::default()
-                };
+                let options = TerrainModelOptions::default()
+                    .with_uv_shift(TerrainUvShift::new(source, target, [1.0, 0.5], [0.0, offset]));
                 let _ = draw.terrain_model(model, options);
             }
             draw.pop();
@@ -1048,6 +1046,12 @@ pub fn draw(
             }
         }
     }
+    // A weighted ejector's lid and flying items move (its feature draws them after this).
+    if state_is(host, state, crate::logistics::more::ejector::ID)
+        && crate::logistics::more::ejector::animating(nbt)
+    {
+        return;
+    }
     draw.keep();
 }
 
@@ -1245,6 +1249,17 @@ pub fn draw_depot(
     nbt: &Compound,
     draw: &mut dyn BlockEntityDrawContext,
 ) {
+    depot_items(host, nbt, draw);
+    draw.keep();
+}
+
+/// `DepotRenderer.renderItemsOf`: the stacks in `Display` lying on a depot's top (the held
+/// one in the middle, the outputs around it).
+pub fn depot_items(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
     let stacks = crate::processing::items::read_display(host, nbt);
     draw.push();
     draw.translate([0.5, 15.0 / 16.0, 0.5]);
@@ -1269,7 +1284,6 @@ pub fn draw_depot(
         draw.pop();
     }
     draw.pop();
-    draw.keep();
 }
 
 /// `FluidTankRenderer`: the controller draws its structure's fluid, a puddle at least, inside
