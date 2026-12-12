@@ -375,8 +375,10 @@ fn insert_at(
     let rest = take_into(&*host, &mut data, &mut slots, stack.clone(), arrival, simulate);
     if !simulate && rest.as_ref().map(|r| r.count()) != Some(stack.count()) {
         let mut write = Compound::new();
-        if let Some(v) = data.get(&HELD_POS.into()) {
-            write.insert(HELD_POS.into(), v.clone());
+        for key in [HELD_POS, INCOMING_POS] {
+            if let Some(v) = data.get(&key.into()) {
+                write.insert(key.into(), v.clone());
+            }
         }
         let _ = entity.merge_data(host, write);
         depot::write_slots(host, level, pos, &slots);
@@ -638,11 +640,8 @@ impl Tick<'_> {
             f.location += 1;
             kept.push(f);
         }
-        if kept.is_empty() {
-            self.nbt.remove(&LAUNCHED.into());
-        } else {
-            write_launched(&*self.host, self.nbt, &kept);
-        }
+        // Create keeps the list, empty or not.
+        write_launched(&*self.host, self.nbt, &kept);
     }
 
     /// `ejectIfTriggered`.
@@ -880,6 +879,9 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
     let powered = level.has_neighbor_signal(&*host, pos);
     let launcher = launcher_of(&event.entity.nbt);
     let entity = &mut *event.entity;
+    if !entity.nbt.contains_key(&LAUNCHED.into()) {
+        entity.nbt.insert(LAUNCHED.into(), Tag::List(Vec::new()));
+    }
     if entity.items.len() < depot::SLOTS {
         entity.items.resize(depot::SLOTS, None);
     }
