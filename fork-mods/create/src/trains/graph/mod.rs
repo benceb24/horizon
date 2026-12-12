@@ -390,6 +390,10 @@ impl crate::features::Feature for Graphs {
         targeting::client_tick(host);
     }
 
+    fn interaction_key(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent) -> Flow {
+        targeting::interaction_key(host, event)
+    }
+
     fn world_draw(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         targeting::world_draw(host, event);
     }
