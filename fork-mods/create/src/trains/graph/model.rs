@@ -467,7 +467,7 @@ impl Edge {
     }
 
     /// `write(dimensions)`: the curve's fields (absolute), `Signals` and `Material`.
-    fn write(&self, palette: &mut Palette) -> Compound {
+    fn write(&self, _palette: &mut Palette) -> Compound {
         let mut c = match self.turn.as_ref().map(|t| t.write([0; 3])) {
             Some(Tag::Compound(c)) => c,
             _ => Compound::new(),
