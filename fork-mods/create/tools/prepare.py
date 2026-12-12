@@ -892,6 +892,10 @@ TAB_SEARCH_ONLY = ({"blaze_cake_base"} | {f"{c}_valve_handle" for c in COLOURS}
 # (item, anchor, before?): `makeOrderings`.
 TAB_ORDERINGS = [("empty_blaze_burner", "blaze_burner", True), ("schedule", "track_station", True),
                  ("vertical_gearbox", "gearbox", False)]
+# `AllCreativeModeTabs`: the standard packages each go right after the packager (so the last of
+# `PackageStyles.STANDARD_BOXES` ends up first); the rare ones are left out (`RARE_BOXES`).
+TAB_ORDERINGS += [(n, "packager", False) for n in PACKAGE_ITEMS if not n.startswith("rare_")]
+TAB_EXCLUDED |= {n for n in PACKAGE_ITEMS if n.startswith("rare_")}
 
 
 def gui_3d(assets, item):
@@ -1346,7 +1350,12 @@ def main():
             set_render_type(assets, bs, "cutout_mipped" if name not in TRANSLUCENT else "translucent")
     # Packages' blocks Create has no blockstate for (their models and blockstates come from content/).
     for name in sorted(set(decls["BLOCKS"]) - set(declared_blocks) - SKIP_BLOCKS):
-        decl = merge_decl({"item": False} if name in NO_ITEM else {}, decls["BLOCKS"][name])
+        base = {"item": False} if name in NO_ITEM else {}
+        if name in shapes.SHAPES:
+            base["shapes"] = shapes.SHAPES[name]
+            if name in shapes.COLLISION:
+                base["collision_shapes"] = shapes.COLLISION[name]
+        decl = merge_decl(base, decls["BLOCKS"][name])
         if "template" not in decl:
             raise SystemExit(f"decl: block {name} has no Create blockstate: give it a \"template\"")
         if blocks_motion(decl, motion_templates):

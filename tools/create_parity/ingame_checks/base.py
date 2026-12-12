@@ -2387,6 +2387,28 @@ CHECKS = {'depot': check_depot, 'chain': check_chain, 'water_wheel': check_water
           'harvester': check_harvester, 'harvester_upgrade': check_harvester_upgrade,
           'glue': check_glue}
 
+def check_prepared_data():
+    """What prepare.py declares beyond Create's blockstates and lang (S0b): the package items exist and
+    stack to 1, a track set without a state is straight along z (`TrackBlock`'s default)."""
+    x, z = 520, 0
+    arena(x, z)
+    out = []
+    cmd('clear @s')
+    for item in ('create:cardboard_package_12x12', 'create:rare_up_package'):
+        cmd(f'give @s {item} 3')
+        time.sleep(0.5)
+        stacks = [s_['count'] for s_ in inv_slots() if s_['item'] == item]
+        out.append((f'{item} exists and stacks to 1', stacks == [1, 1, 1], f'{stacks}'))
+    cmd('clear @s')
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:track')
+    wait_ticks(2)
+    state = block(x + 4, Y, z + 4)
+    out.append(('a track set without a state is straight along z', 'shape=zo' in state, state))
+    return out
+
+
+CHECKS['prepared_data'] = check_prepared_data
+
 # `ingame.py smoke`: about 3 minutes with the game's start (g0 under load ~30), one or two checks per
 # area: kinetics, processing, fluids, belts, crafters, wrench, the recipe viewer, deployer, bearing
 # contraptions and their chest, gantry, carts.
