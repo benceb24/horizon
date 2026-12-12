@@ -46,6 +46,8 @@ pub enum Rule {
     Gearbox,
     /// `SequencedGearshiftBlock`: a pillar on `axis` x/z or `vertical`.
     SequencedGearshift,
+    /// `WhistleBlock`: on a tank's side, hanging and facing away; on top, facing the player.
+    Whistle,
     /// `HandCrankBlock`: on the clicked face, or towards the shaft beside it.
     Crank,
     /// `DirectionalKineticBlock`: away from the shaft beside it, or from the player's look
@@ -131,6 +133,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         | "brass_encased_large_cogwheel" => Rule::EncasedCog,
         "gearbox" => Rule::Gearbox,
         "sequenced_gearshift" => Rule::SequencedGearshift,
+        "steam_whistle" => Rule::Whistle,
         "hand_crank" => Rule::Crank,
         "creative_motor" => Rule::Motor,
         // `WaterWheelBlock` sets its facing positive after the directional rule, but drops the
@@ -466,6 +469,23 @@ pub fn place(
             let horizontal = if vertical { horizontal_looking(ctx.yaw).axis() } else { axis };
             set.push(("vertical", if vertical { "true" } else { "false" }));
             set.push(("axis", horizontal.name()));
+        }
+        Rule::Whistle => {
+            // `WhistleBlock.getStateForPlacement`: on a side it hangs on the wall facing away;
+            // on top or below it stands facing the player; only on a tank (`canSurvive`).
+            let (face, wall) = match face.axis() {
+                Axis::Y => (horizontal_looking(ctx.yaw).opposite(), false),
+                _ => (face, true),
+            };
+            let attached = if wall { face.opposite() } else { Dir::Down };
+            if level.block_state(add(pos, attached.normal())).and_then(|s| level.state_block(s))
+                .is_none_or(|id| !crate::fluids::tank::is_tank(id))
+            {
+                return Some(None);
+            }
+            set.push(("facing", face.opposite().name()));
+            set.push(("wall", if wall { "true" } else { "false" }));
+            set.push(("powered", "false"));
         }
         Rule::Down => set.push(("facing", "down")),
         Rule::Tunnel => {

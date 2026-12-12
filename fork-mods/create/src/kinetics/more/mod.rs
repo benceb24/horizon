@@ -8,6 +8,7 @@ use crate::features::{Feature, KineticBlock};
 pub mod flywheel;
 pub mod sequencer;
 pub mod sequencer_screen;
+pub mod whistle;
 
 pub struct K1;
 
@@ -23,6 +24,14 @@ static KINETIC: &[KineticBlock] = &[
         draw: Some(sequencer::draw),
     },
     KineticBlock { draw: Some(flywheel::draw), ..KineticBlock::new("flywheel", flywheel::describe) },
+    KineticBlock {
+        path: "steam_whistle",
+        describe: whistle::describe,
+        ticks: true,
+        tick: Some(whistle::tick),
+        sync: &[whistle::PITCH, whistle::LIT],
+        draw: Some(whistle::draw),
+    },
 ];
 
 impl Feature for K1 {
@@ -40,11 +49,16 @@ impl Feature for K1 {
     }
 
     fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        let mut host = host;
+        if whistle::use_item_on_block(host.reborrow(), event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         sequencer_screen::use_item_on_block(host, event)
     }
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
         sequencer_screen::client_tick(host);
+        whistle::client_tick(host);
     }
 
     fn screen_render(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {

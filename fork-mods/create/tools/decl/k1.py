@@ -16,7 +16,7 @@ ITEMS = {
 
 import shapes as _s
 
-BLOCK_ENTITIES |= {"flywheel"}
+BLOCK_ENTITIES |= {"flywheel", "steam_whistle"}
 
 # `FlywheelBlock`: drawn by its block entity (`RenderShape.ENTITYBLOCK_ANIMATED`), outlined as
 # `AllShapes.LARGE_GEAR` on its axis.
