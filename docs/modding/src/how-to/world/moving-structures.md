@@ -157,6 +157,8 @@ host.structure_attach_entity(id, host.entity(seat)?, local)?; // local: anchor-r
 - An entity is attached to one structure at a time: attaching it again moves it. Disassembly and
   `remove_structure` end every attachment of the structure; the entities stay where they are, so a
   mod discards its seat entities first. A player can't be attached (seat them on a seat instead).
+- While an attached entity is gone (unloaded, killed or discarded) nothing is placed, and the
+  attachment waits for its UUID. A mod detaches a seat it killed.
 
 ## Fast structures
 
@@ -181,8 +183,10 @@ with one line saying how many.
 - **Collision.** Each carried block's collision boxes stop the window's player and the server's items,
   primed TNT and falling blocks as a boat's box does (`EntityGetter.getEntityCollisions`), so they
   stand on it, walk on it and bump into it. A turned block's box is the box round its turned corners:
-  exact for quarter turns and for any turn about the vertical axis (a turntable's top stays flat),
-  a little large between quarter turns about a horizontal one. Gaps between blocks stay open.
+  exact for quarter turns. Between quarter turns it is too wide (up to 1.41 blocks at 45°); about
+  the vertical axis its height stays exact (a turntable's top stays flat), but a player standing
+  beside a block on a turning structure is nudged away from it a little each tick until the turn
+  reaches a quarter. Gaps between blocks stay open.
 - **Carrying.** A player, item or mob standing on a structure moves with the point it stands on,
   turned with it: a player on a turning platform goes round and turns its view with it. The window's
   player is carried by its client before it moves (its moves are its own), items and mobs by the

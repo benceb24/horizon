@@ -129,9 +129,10 @@ pub trait MovingStructuresServerHost {
     /// lags its structure; a player riding it turns their view with the structure
     /// (`ContraptionPlayerPassengerRotation`). The attachment is saved with the structure (by
     /// the entity's UUID) and found again when the entity loads. An entity attached elsewhere
-    /// moves to this structure. It ends with `structure_detach_entity`, when the structure is
-    /// disassembled or removed, or when the entity is gone for good (killed or discarded); the
-    /// entity stays where it is then. `Unknown` for an unknown structure, a stale or unknown
+    /// moves to this structure. It ends with `structure_detach_entity` or when the structure is
+    /// disassembled or removed; the entity stays where it is then. While the entity is gone
+    /// (unloaded, killed or discarded) nothing is placed and the attachment waits for its UUID,
+    /// so a mod detaches an entity it killed. `Unknown` for an unknown structure, a stale or unknown
     /// entity or a player (players ride a seat instead), `NotFinite` for a local point that
     /// isn't finite, `Unavailable` off a server.
     #[access(WorldOnly)]

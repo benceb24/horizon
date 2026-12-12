@@ -33,13 +33,9 @@ fn angle_diff(from: f64, to: f64) -> f64 {
 pub(crate) fn over(body: &Body, pose: Pose, feet: DVec3) -> bool {
     let local = pose.to_local(body.pivot, feet);
     let [lo, hi] = body.bounds;
-    let within = |k: usize| {
-        local[k] >= f64::from(lo[k]) - 0.5 && local[k] <= f64::from(hi[k]) + 1.5
-    };
-    within(0)
-        && within(2)
-        && local.y >= f64::from(lo[1])
-        && local.y <= f64::from(hi[1]) + 1.0 + 4.0
+    let within =
+        |k: usize| local[k] >= f64::from(lo[k]) - 0.5 && local[k] <= f64::from(hi[k]) + 1.5;
+    within(0) && within(2) && local.y >= f64::from(lo[1]) && local.y <= f64::from(hi[1]) + 1.0 + 4.0
 }
 
 impl Game<'_> {
@@ -82,7 +78,10 @@ impl Game<'_> {
     }
 
     /// `ServerHost::structure_detach_entity`.
-    pub(super) fn structure_detach_entity(&mut self, entity: EntityRef) -> Option<MovingStructureId> {
+    pub(super) fn structure_detach_entity(
+        &mut self,
+        entity: EntityRef,
+    ) -> Option<MovingStructureId> {
         if !self.is_logical_server() || self.native_lifecycle.epoch() != Some(entity.epoch()) {
             return None;
         }
@@ -136,7 +135,9 @@ impl Game<'_> {
         let Some(body) = self.moving_structures.held.get(&id.raw()) else {
             return Vec::new();
         };
-        let pose = body.shown.lerp(body.pose, self.clock.fraction().clamp(0.0, 1.0));
+        let pose = body
+            .shown
+            .lerp(body.pose, self.clock.fraction().clamp(0.0, 1.0));
         body.attached
             .iter()
             .filter_map(|a| {
@@ -176,7 +177,10 @@ impl Game<'_> {
             for (k, a) in body.attached.iter().enumerate() {
                 let found = a
                     .entity
-                    .filter(|e| self.native_entity_target(EntityRef::new(epoch, *e)).is_some())
+                    .filter(|e| {
+                        self.native_entity_target(EntityRef::new(epoch, *e))
+                            .is_some()
+                    })
                     .or_else(|| {
                         let uuid = horizon_client::lan::playerdata::ints_uuid(a.uuid?);
                         self.entity_by_uuid(mod_api::EntityUuid(uuid))
@@ -200,9 +204,19 @@ impl Game<'_> {
             let Some(t) = self.native_entity_target(EntityRef::new(epoch, id)) else {
                 continue;
             };
+            let was = self.target_position(t);
             self.put_attached(t, at);
-            if turn != 0.0 {
-                for m in self.mobs.iter_mut().filter(|m| m.extra.mount == Some(id)) {
+            // Its mob riders were placed in their own tick, before the seat moved: move them
+            // by what the seat moved, so they don't trail it by a tick.
+            let by = was.map_or(Vec3::ZERO, |w| {
+                Vec3::new(at[0] - w[0], at[1] - w[1], at[2] - w[2])
+            });
+            for m in self.mobs.iter_mut().filter(|m| m.extra.mount == Some(id)) {
+                if by != Vec3::ZERO {
+                    m.position = m.position.add_vector(by);
+                    m.needs_sync = true;
+                }
+                if turn != 0.0 {
                     m.yaw += turn;
                     m.body_yaw += turn;
                     m.head_yaw += turn;
@@ -291,7 +305,9 @@ impl Game<'_> {
             Vec3::new(from.x, from.y, from.z),
             Vec3::new(to.x, to.y, to.z),
         );
-        if let Some(i) = self.others.iter().position(|e| e.id == id) {
+        if let Some(i) = self.interactions.get_mut(&(id as i32)) {
+            i.position = v;
+        } else if let Some(i) = self.others.iter().position(|e| e.id == id) {
             self.others.update(i, |o| o.position = v);
         } else if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
             m.previous = f;
@@ -320,6 +336,7 @@ impl Game<'_> {
     /// Once a frame, on a client: the window's player turns its view with the structure it
     /// rides a seat of or stands on, by how much the drawn structure turned since the last frame.
     pub(in crate::game) fn turn_with_moving_structure(&mut self) {
+        self.log_moving_structure_frame();
         let structures = &mut self.moving_structures;
         let on = self
             .riding
@@ -352,6 +369,41 @@ impl Game<'_> {
         self.yaw += turn;
         if let Some(player) = self.player.as_mut() {
             player.yaw += turn;
+        }
+    }
+}
+
+impl Game<'_> {
+    /// With `HORIZON_STRUCTURE_FRAME_LOG` set, a debug line a frame for each structure the window
+    /// holds: its drawn pose, and the window's player drawn in its frame (where a rider or a
+    /// player standing on it should stay put). How smoothness is measured; off by default.
+    fn log_moving_structure_frame(&self) {
+        static ON: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var_os("HORIZON_STRUCTURE_FRAME_LOG").is_some());
+        if !*ON || self.moving_structures.held.is_empty() {
+            return;
+        }
+        let alpha = self.clock.fraction().clamp(0.0, 1.0);
+        let player = self.player.as_ref().map(|p| {
+            let (a, b) = (self.previous_position, p.position);
+            DVec3::new(a.x, a.y, a.z).lerp(DVec3::new(b.x, b.y, b.z), alpha)
+        });
+        for (id, body) in &self.moving_structures.held {
+            let pose = body.shown.lerp(body.pose, alpha);
+            let p = pose.position;
+            let local = player.map(|feet| pose.to_local(body.pivot, feet));
+            log::info!(
+                "structure-frame {:.6} #{id} alpha {alpha:.4} pose {:.4} {:.4} {:.4} heading {:.3} player {:?} local {:?} yaw {:.3} riding {:?}",
+                self.started.elapsed().as_secs_f64(),
+                p.x,
+                p.y,
+                p.z,
+                heading(pose.rotation).unwrap_or(f64::NAN),
+                player.map(|v| [v.x, v.y, v.z].map(|c| (c * 1e4).round() / 1e4)),
+                local.map(|v| [v.x, v.y, v.z].map(|c| (c * 1e4).round() / 1e4)),
+                self.yaw,
+                self.riding,
+            );
         }
     }
 }
