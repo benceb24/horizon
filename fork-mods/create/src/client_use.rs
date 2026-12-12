@@ -13,8 +13,13 @@ use mod_api::{ClientHost, Compound, Host, InteractionResult, LevelRef, Tag, UseP
 use crate::kinetics::geometry::Dir;
 use crate::processing::items;
 
-/// `Some(answer)` when the client should end the click with it (the hook cancels with it).
+/// `Some(answer)` when the client should end the click with it (the hook cancels with it): the
+/// port's own answer, then the features' (`Feature::client_use`).
 pub fn answer(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -> Option<InteractionResult> {
+    own_answer(host, event).or_else(|| crate::features::FEATURES.iter().find_map(|f| f.client_use(host, event)))
+}
+
+fn own_answer(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -> Option<InteractionResult> {
     if event.phase != UsePhase::Block {
         return None;
     }

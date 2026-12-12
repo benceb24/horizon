@@ -73,7 +73,8 @@ fn enter_box(from: [f64; 3], dir: [f64; 3], p: [i32; 3]) -> Option<f64> {
     (lo <= hi).then_some(lo)
 }
 
-/// The carried inventory the view ray reaches first within `reach`: its structure, local
+/// The carried inventory (or carried block a feature takes clicks on,
+/// `Feature::structure_targets`) the view ray reaches first within `reach`: its structure, local
 /// position and distance.
 pub fn aimed(host: &dyn ClientHost, reach: f64) -> Option<(MovingStructureId, [i32; 3], f64)> {
     let camera = host.camera()?;
@@ -81,7 +82,10 @@ pub fn aimed(host: &dyn ClientHost, reach: f64) -> Option<(MovingStructureId, [i
     let dir = view_vector(camera.yaw, camera.pitch);
     let mut best: Option<(MovingStructureId, [i32; 3], f64)> = None;
     for s in host.client_structures() {
-        let locals = storage::locals_of(&s.data);
+        let mut locals = storage::locals_of(&s.data);
+        for f in crate::features::FEATURES {
+            locals.extend(f.structure_targets(&s.data));
+        }
         if locals.is_empty() {
             continue;
         }
@@ -129,7 +133,15 @@ fn receive(host: &mut dyn ServerHost, player: PlayerRef, packet: &Packet) {
     let Some(info) = host.structure_info(sid) else {
         return;
     };
-    if !storage::locals_of(&info.data).contains(&local) {
+    let storage = storage::locals_of(&info.data).contains(&local);
+    let feature = (!storage)
+        .then(|| {
+            crate::features::FEATURES
+                .iter()
+                .find(|f| f.structure_targets(&info.data).contains(&local))
+        })
+        .flatten();
+    if !storage && feature.is_none() {
         return;
     }
     let Some(at) = player.entity().position(&*host) else {
@@ -138,6 +150,10 @@ fn receive(host: &mut dyn ServerHost, player: PlayerRef, packet: &Packet) {
     let centre = info.to_world(local.map(|v| v as f64 + 0.5));
     let d2: f64 = (0..3).map(|i| (centre[i] - at[i]).powi(2)).sum();
     if d2 > REACH * REACH {
+        return;
+    }
+    if let Some(f) = feature {
+        f.structure_click(host, player, sid, local);
         return;
     }
     let Some(m) = storage::mounted(&*host, sid, &[local]).into_iter().next() else {

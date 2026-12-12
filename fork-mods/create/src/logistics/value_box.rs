@@ -156,8 +156,23 @@ fn funnel_slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: 
     })
 }
 
-/// The slot of behaviour `kind` on `side`, or None where the face has none.
+/// The slot of behaviour `kind` on `side`, or None where the face has none: the port's own
+/// blocks, then the features' (`features::ValueBoxes`).
 pub fn slot(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    id: &str,
+    which: u8,
+    side: Dir,
+) -> Offset {
+    if let Some(v) = crate::features::value_boxes(id) {
+        return (v.slot)(host, level, pos, which, side);
+    }
+    own_slot(host, level, pos, id, which, side)
+}
+
+fn own_slot(
     host: &dyn Host,
     level: LevelRef,
     pos: [i32; 3],
@@ -386,7 +401,7 @@ pub fn kinds(id: &str) -> &'static [Kind] {
             &[Kind::Range]
         }
         "create:cart_assembler" => &[Kind::Option(3)],
-        _ => &[],
+        _ => crate::features::value_boxes(id).map_or(&[], |v| v.kinds),
     }
 }
 
@@ -543,8 +558,11 @@ const TUNNEL_MODES: &[&str] = &[
     "create.tunnel.selection_mode.randomize",
 ];
 
-/// The board for the behaviour found on the block `id`.
+/// The board for the behaviour found on the block `id` (a feature's block: its own `board`).
 pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) -> Board {
+    if let Some(v) = crate::features::value_boxes(id) {
+        return (v.board)(host, found, nbt);
+    }
     match found.kind {
         Kind::Filter | Kind::SidedFilter => {
             let filter = nbt.and_then(|n| filter_on(n, found.kind, found.side));

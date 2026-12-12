@@ -36,6 +36,8 @@ pub enum Kind {
     Psi,
     /// `DeployerMovementBehaviour`.
     Deployer,
+    /// A feature's actor (`features::Actor`): its place in `features::actors()`.
+    Feature(u16),
 }
 
 impl Kind {
@@ -47,7 +49,10 @@ impl Kind {
             "create:mechanical_plough" => Kind::Plough,
             "create:portable_storage_interface" => Kind::Psi,
             "create:deployer" => Kind::Deployer,
-            _ => return None,
+            _ => {
+                let i = crate::features::actors().iter().position(|a| a.block == id)?;
+                Kind::Feature(i as u16)
+            }
         })
     }
 
@@ -59,6 +64,7 @@ impl Kind {
             Kind::Plough => "plough",
             Kind::Psi => "psi",
             Kind::Deployer => "deployer",
+            Kind::Feature(i) => crate::features::actors().get(usize::from(i)).map_or("", |a| a.name),
         }
     }
 
@@ -66,6 +72,10 @@ impl Kind {
         [Kind::Drill, Kind::Saw, Kind::Harvester, Kind::Plough, Kind::Psi, Kind::Deployer]
             .into_iter()
             .find(|k| k.name() == s)
+            .or_else(|| {
+                let i = crate::features::actors().iter().position(|a| a.name == s)?;
+                Some(Kind::Feature(i as u16))
+            })
     }
 
     /// `getActiveAreaOffset`: how far along its facing from its centre it works.
@@ -75,12 +85,13 @@ impl Kind {
             Kind::Harvester | Kind::Plough => 0.45,
             Kind::Psi => 1.85,
             Kind::Deployer => 2.0,
+            Kind::Feature(i) => crate::features::actors().get(usize::from(i)).map_or(0.0, |a| a.reach),
         }
     }
 
     /// A `BlockBreakingMovementBehaviour`.
     fn breaks(self) -> bool {
-        !matches!(self, Kind::Harvester | Kind::Psi | Kind::Deployer)
+        !matches!(self, Kind::Harvester | Kind::Psi | Kind::Deployer | Kind::Feature(_))
     }
 }
 
@@ -92,7 +103,7 @@ pub fn code_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> i32 
         Some(Kind::Saw) => 2,
         Some(Kind::Harvester) => 3,
         Some(Kind::Plough) => 4,
-        Some(Kind::Psi) | Some(Kind::Deployer) => 0,
+        Some(Kind::Psi) | Some(Kind::Deployer) | Some(Kind::Feature(_)) => 0,
     }
 }
 
@@ -250,7 +261,9 @@ pub fn start(host: &mut dyn ServerHost, id: MovingStructureId, nbt: &mut Compoun
                 .property(&states, "facing")
                 .ok()
                 .flatten()
-                .and_then(Dir::parse);
+                .and_then(Dir::parse)
+                // A feature's actor may have no facing (a seat): it reads as up.
+                .or(matches!(kind, Kind::Feature(_)).then_some(Dir::Up));
             if let Some(facing) = facing {
                 actors.push(
                     Actor {
@@ -481,6 +494,33 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
             }
         }
         a.position = Some(world);
+        if let Kind::Feature(i) = a.kind {
+            // A feature's movement behaviour ticks by its own rules.
+            let Some(def) = crate::features::actors().get(usize::from(i)) else {
+                continue;
+            };
+            let mut t = crate::features::ActorTick {
+                level,
+                structure: sid,
+                info: &info,
+                local: a.local,
+                facing: a.facing,
+                data: &mut a.data,
+                world,
+                grid,
+                motion: a.motion,
+                relative: a.relative,
+                visit: visit && !a.stall,
+                first: a.first,
+                stall: a.stall,
+            };
+            (def.tick)(host, &mut t);
+            let (first, stall) = (t.first, t.stall);
+            a.first = first;
+            a.stall = stall;
+            stalled |= a.stall;
+            continue;
+        }
         if a.kind == Kind::Deployer {
             if visit && !a.stall {
                 deployer_visit(host, &ctx, a, index, grid);
@@ -790,7 +830,7 @@ fn id_at(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> String {
 
 fn can_break(host: &dyn mod_api::Host, level: LevelRef, kind: Kind, pos: [i32; 3]) -> bool {
     match kind {
-        Kind::Psi | Kind::Deployer => false,
+        Kind::Psi | Kind::Deployer | Kind::Feature(_) => false,
         Kind::Drill => {
             breakable(host, level, pos).is_some()
                 && !no_collision(host, level, pos)

@@ -155,7 +155,9 @@ pub struct Chain {
 }
 
 impl Desc {
-    fn new(axis: Axis, shafts: u8) -> Desc {
+    /// A plain block on `axis` with shafts on the faces in `shafts` (`Dir::bit`s): no cog, no
+    /// split, no generator, no stress, drawn as shaft halves.
+    pub fn new(axis: Axis, shafts: u8) -> Desc {
         Desc {
             axis,
             shafts,
@@ -189,7 +191,8 @@ impl Desc {
     }
 }
 
-fn both(axis: Axis) -> u8 {
+/// Both faces of `axis`, as `Desc::shafts` bits.
+pub fn both(axis: Axis) -> u8 {
     Dir::of(axis, true).bit() | Dir::of(axis, false).bit()
 }
 
@@ -258,6 +261,20 @@ pub const KINETIC_BLOCKS: &[&str] = &[
     "mechanical_crafter",
     "rotation_speed_controller",
 ];
+
+/// `KINETIC_BLOCKS` and every feature's kinetic blocks (`features::KineticBlock`).
+pub fn all_kinetic_blocks() -> &'static [&'static str] {
+    static ALL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all = KINETIC_BLOCKS.to_vec();
+        for k in crate::features::kinetic_blocks() {
+            if !all.contains(&k.path) {
+                all.push(k.path);
+            }
+        }
+        all
+    })
+}
 
 /// What `block` (Create's path) in the state `prop` reads is to the network; None for a block the
 /// network doesn't know.
@@ -656,7 +673,8 @@ pub fn describe(block: &str, prop: &dyn Fn(&str) -> Option<String>) -> Option<De
                 ..Desc::new(a, both(a))
             }
         }
-        _ => return None,
+        // A feature's kinetic block (`features::KineticBlock`).
+        _ => return crate::features::kinetic_block(block).and_then(|k| (k.describe)(prop)),
     };
     Some(d)
 }

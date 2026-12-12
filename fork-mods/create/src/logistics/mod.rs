@@ -13,6 +13,7 @@ pub mod filter_screen;
 pub mod value_box;
 pub mod value_hover;
 pub mod value_settings;
+pub mod more;
 
 /// Arms and deployers whose neighbours changed, by dimension: they read their redstone signal on
 /// their next tick (`redstoneUpdate` from `neighborChanged`; Create doesn't read it when they
