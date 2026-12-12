@@ -1090,8 +1090,8 @@ impl EntitySpawn {
 #[non_exhaustive]
 #[derive(horizon_mod_api_macros::Wire)]
 pub enum SpawnBody {
-    /// A thrown item projectile (a snowball, an egg) carrying `item`. Horizon does not make
-    /// these through `spawn_entity` yet: such a spawn answers `None` with nothing spawned.
+    /// A thrown item projectile (a snowball, an egg, or a mod's thrown type) carrying one of
+    /// `item`, with no owner.
     Thrown {
         /// The item it carries and shows.
         item: ItemStack,

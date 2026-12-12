@@ -53,3 +53,20 @@ impl RuntimeEnvironment {
         self.game_tests_enabled
     }
 }
+
+/// How serious a mod's log line is (`DiagnosticsHost::log`), as the `log` crate's levels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub enum ModLogLevel {
+    /// Something failed.
+    Error,
+    /// Something looks wrong.
+    Warn,
+    /// What happened, for the player or the mod's author.
+    #[default]
+    Info,
+    /// Detail for the mod's author; shown when the game logs debug lines.
+    Debug,
+    /// Fine detail; shown when the game logs trace lines.
+    Trace,
+}

@@ -9,7 +9,11 @@
 //! position (three varints) and its state's network id (varint), then a varint count of carried
 //! block entities, each its block's index (varint) and its data (network NBT, what clients draw
 //! it from). A pose update (1) has a varint
-//! count of (number, pose). A removal (2) has a varint count of numbers.
+//! count of (number, pose). A removal (2) has a varint count of numbers. Riders (3) has a varint
+//! count of structures, each its number (long), then two varint-counted lists of (entity id as
+//! a varint, local point as three doubles): the entities kept at a point of it (seats), then
+//! those standing on it this tick. A client too old to know kind 3 drops it and is otherwise
+//! unchanged.
 use crate::{
     Error, Result,
     buf::{Reader, Writer},
@@ -48,6 +52,19 @@ pub struct StructureForm {
     pub block_entities: Vec<(u32, Tag)>,
 }
 
+/// Entities on a structure, by its number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RidersForm {
+    pub id: u64,
+    /// Kept at a local point (`structure_attach_entity`): entity id and local point.
+    pub attached: Vec<(u32, [f64; 3])>,
+    /// Standing on it this tick, carried by it: entity id and local point of its feet.
+    pub standing: Vec<(u32, [f64; 3])>,
+}
+
+/// Entities on one structure in one message at most.
+pub const MAX_RIDERS: usize = 1024;
+
 /// A change to what a client holds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
@@ -57,6 +74,28 @@ pub enum Message {
     Pose(Vec<(u64, PoseForm)>),
     /// Numbers of structures to forget.
     Remove(Vec<u64>),
+    /// Who rides held structures: each replaces what the client knew of that structure.
+    Riders(Vec<RidersForm>),
+}
+
+fn write_riders(w: &mut Writer, list: &[(u32, [f64; 3])]) -> Result<()> {
+    check_count(list.len(), MAX_RIDERS)?;
+    w.varint(list.len() as i32);
+    for (entity, local) in list {
+        w.varint(*entity as i32);
+        local.iter().for_each(|&c| w.f64(c));
+    }
+    Ok(())
+}
+
+fn read_riders(r: &mut Reader) -> Result<Vec<(u32, [f64; 3])>> {
+    let n = r.count(MAX_RIDERS)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let entity = r.varint()? as u32;
+        out.push((entity, [r.f64()?, r.f64()?, r.f64()?]));
+    }
+    Ok(out)
 }
 
 fn check_count(n: usize, max: usize) -> Result<()> {
@@ -122,6 +161,16 @@ pub fn encode(message: &Message) -> Result<Vec<u8>> {
             w.varint(2);
             w.varint(ids.len() as i32);
             ids.iter().for_each(|&id| w.i64(id as i64));
+        }
+        Message::Riders(forms) => {
+            check_count(forms.len(), MAX_STRUCTURES)?;
+            w.varint(3);
+            w.varint(forms.len() as i32);
+            for f in forms {
+                w.i64(f.id as i64);
+                write_riders(&mut w, &f.attached)?;
+                write_riders(&mut w, &f.standing)?;
+            }
         }
     }
     Ok(w.data)
@@ -193,6 +242,21 @@ pub fn decode(data: &[u8]) -> Result<Message> {
             }
             Message::Remove(ids)
         }
+        3 => {
+            let n = r.count(MAX_STRUCTURES)?;
+            let mut forms = Vec::with_capacity(n);
+            for _ in 0..n {
+                let id = r.i64()? as u64;
+                let attached = read_riders(&mut r)?;
+                let standing = read_riders(&mut r)?;
+                forms.push(RidersForm {
+                    id,
+                    attached,
+                    standing,
+                });
+            }
+            Message::Riders(forms)
+        }
         kind => return Err(Error::new(format!("structure sync: kind {kind}"))),
     };
     if r.remaining() > 0 {
@@ -229,6 +293,11 @@ mod tests {
             add,
             Message::Pose(vec![(7, pose)]),
             Message::Remove(vec![7, 8]),
+            Message::Riders(vec![RidersForm {
+                id: 7,
+                attached: vec![(42, [0.5, 1.0, -0.5])],
+                standing: vec![(43, [1.25, 1.0, 0.75]), (44, [0.0, 1.0, 0.0])],
+            }]),
         ] {
             assert_eq!(decode(&encode(&message).unwrap()).unwrap(), message);
         }

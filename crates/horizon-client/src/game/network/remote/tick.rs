@@ -299,7 +299,11 @@ impl Game<'_> {
         };
         player.fluids.boat = boat;
         if !riding && !self.replay.playing() {
-            self.previous_position = player.position;
+            // A moving structure's carry this tick is drawn over the tick, as the structure is.
+            let carried = self.moving_structures.carry_offset;
+            self.previous_position = player
+                .position
+                .add_vector(Vec3::new(-carried.x, -carried.y, -carried.z));
         }
         let before = (
             player.ground.on_ground,

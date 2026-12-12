@@ -5,7 +5,7 @@ use horizon_client::{
     projectiles::{Projectile, ProjectileKind},
 };
 use horizon_core::geometry::Vec3;
-use mod_api::{Identifier, LivingRef, ProjectileRef};
+use mod_api::{EntityRef, EntitySpawn, Identifier, LevelRef, LivingRef, ProjectileRef};
 
 impl Game<'_> {
     pub(super) fn spawn_projectile_from_rotation(
@@ -79,5 +79,56 @@ impl Game<'_> {
             _ => self.spawn_projectile(shot, stack),
         };
         self.projectile(self.entity(id)?)
+    }
+}
+
+impl Game<'_> {
+    /// `LevelRef::spawn_entity` with `SpawnBody::Thrown`: `EntityType.create`, `setPos`,
+    /// `setItem`, the spawn's motion and rotation, then `Level.addFreshEntity`. No owner and
+    /// no `projectile_spawned` effects (those belong to `Projectile.spawnProjectile`). None for
+    /// a level not in place, a client, a kind that isn't a thrown item projectile, an empty
+    /// stack, a position that isn't finite or a chunk that isn't loaded.
+    pub(super) fn level_spawn_thrown(
+        &mut self,
+        level: LevelRef,
+        kind: &str,
+        pos: [f64; 3],
+        item: &ItemStack,
+        spawn: &EntitySpawn,
+    ) -> Option<EntityRef> {
+        if self.entity_ids_exhausted()
+            || !self.level_in_place(level)
+            || !pos.iter().all(|v| v.is_finite())
+            || item.is_empty()
+        {
+            return None;
+        }
+        if !self
+            .world
+            .loaded(pos[0].floor() as i32, pos[2].floor() as i32)
+        {
+            return None;
+        }
+        let mut carried = item.clone();
+        carried.count = 1;
+        let kind = match kind {
+            "minecraft:snowball" => ProjectileKind::Snowball,
+            "minecraft:egg" => ProjectileKind::Egg,
+            "minecraft:ender_pearl" => ProjectileKind::EnderPearl,
+            "minecraft:experience_bottle" => ProjectileKind::ExperienceBottle,
+            "minecraft:splash_potion" => ProjectileKind::Potion(Box::new(carried.clone()), false),
+            "minecraft:lingering_potion" => ProjectileKind::Potion(Box::new(carried.clone()), true),
+            id => ProjectileKind::Thrown(horizon_client::projectiles::thrown_type(id)?),
+        };
+        let mut shot = Projectile::new(kind, Vec3::new(pos[0], pos[1], pos[2]), None);
+        let [vx, vy, vz] = spawn.velocity;
+        shot.velocity = Vec3::new(vx, vy, vz);
+        if let Some([yaw, pitch]) = spawn.rotation {
+            (shot.yaw, shot.pitch) = (yaw, pitch);
+            (shot.previous_yaw, shot.previous_pitch) = (yaw, pitch);
+        }
+        shot.item = Some(carried);
+        let id = self.add_projectile(shot);
+        Some(EntityRef::new(level.epoch(), id))
     }
 }

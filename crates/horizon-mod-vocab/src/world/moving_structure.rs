@@ -4,7 +4,7 @@
 //!
 //! The math here is plain: a mod works out where a carried block is (a drill's tip, a saw's
 //! edge) from [`MovingStructureInfo`] without asking the game again.
-use crate::{BlockState, Compound, DimensionKey};
+use crate::{BlockState, Compound, DimensionKey, EntityRef};
 
 /// Blocks one structure carries at most.
 pub const MOVING_STRUCTURE_MAX_BLOCKS: u32 = 4096;
@@ -220,7 +220,12 @@ impl MovingStructureInfo {
     /// What the game knows of structure `id`, at `pose`, with the rest empty: the game fills it.
     // hidden: a game-side constructor; mods read infos the game gives
     #[doc(hidden)]
-    pub fn new(id: MovingStructureId, level: DimensionKey, kind: String, pose: StructurePose) -> Self {
+    pub fn new(
+        id: MovingStructureId,
+        level: DimensionKey,
+        kind: String,
+        pose: StructurePose,
+    ) -> Self {
         Self {
             id,
             level,
@@ -254,7 +259,11 @@ impl MovingStructureInfo {
 pub fn pose_to_world(pose: &StructurePose, pivot: [f64; 3], local: [f64; 3]) -> [f64; 3] {
     let r = quaternion_rotate(
         pose.rotation,
-        [local[0] - pivot[0], local[1] - pivot[1], local[2] - pivot[2]],
+        [
+            local[0] - pivot[0],
+            local[1] - pivot[1],
+            local[2] - pivot[2],
+        ],
     );
     [
         pose.position[0] + r[0],
@@ -274,6 +283,50 @@ pub fn pose_to_local(pose: &StructurePose, pivot: [f64; 3], world: [f64; 3]) -> 
         ],
     );
     [r[0] + pivot[0], r[1] + pivot[1], r[2] + pivot[2]]
+}
+
+/// An entity the server keeps at a fixed point of a structure ([`crate::ServerHost::structure_attach_entity`]):
+/// a seat on a contraption or a train carriage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct AttachedEntity {
+    /// The entity.
+    pub entity: EntityRef,
+    /// Where it is kept, a local point (anchor-relative, in blocks) its position follows.
+    pub local: [f64; 3],
+}
+
+impl AttachedEntity {
+    /// An attached entity. For the game and for tests.
+    pub fn new(entity: EntityRef, local: [f64; 3]) -> Self {
+        Self { entity, local }
+    }
+}
+
+/// An entity a client was told rides at a fixed point of a structure
+/// ([`crate::ClientHost::client_structure_attached`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientAttachedEntity {
+    /// The entity's id, as `ClientHost::entity` takes it.
+    pub entity: u32,
+    /// Its local point (anchor-relative, in blocks).
+    pub local: [f64; 3],
+    /// Where the window draws it this frame: the local point at the structure's drawn pose.
+    pub drawn: [f64; 3],
+}
+
+impl ClientAttachedEntity {
+    /// A client's attached entity. For the game and for tests.
+    pub fn new(entity: u32, local: [f64; 3], drawn: [f64; 3]) -> Self {
+        Self {
+            entity,
+            local,
+            drawn,
+        }
+    }
 }
 
 /// What `disassemble_structure` did.
@@ -402,7 +455,10 @@ mod tests {
     fn a_quarter_turn_about_y_takes_south_to_east() {
         // Counterclockwise from above (+y looking down): south (+z) goes to east (+x).
         let q = quaternion_axis_angle([0.0, 1.0, 0.0], 90.0);
-        assert!(close(quaternion_rotate(q, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]));
+        assert!(close(
+            quaternion_rotate(q, [0.0, 0.0, 1.0]),
+            [1.0, 0.0, 0.0]
+        ));
     }
 
     #[test]
@@ -413,7 +469,10 @@ mod tests {
             rotation: quaternion_axis_angle([0.0, 1.0, 0.0], 90.0),
         };
         // The pivot stays put; a block one east of the anchor's centre turns to the north.
-        assert!(close(pose_to_world(&pose, pivot, pivot), [10.5, 64.5, -3.5]));
+        assert!(close(
+            pose_to_world(&pose, pivot, pivot),
+            [10.5, 64.5, -3.5]
+        ));
         let east = pose_to_world(&pose, pivot, [1.5, 0.5, 0.5]);
         assert!(close(east, [10.5, 64.5, -4.5]));
         assert!(close(pose_to_local(&pose, pivot, east), [1.5, 0.5, 0.5]));

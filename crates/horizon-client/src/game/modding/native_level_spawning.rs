@@ -38,7 +38,7 @@ impl Game<'_> {
     /// `LevelRef::spawn_entity`: the body's family picks the path. `General` is a declared
     /// general type's fresh row (`spawn_fresh_general_row`) with the spawn's motion and no
     /// payload; `Living` is `level_spawn_mob`, its velocity and rotation set after; `Thrown`
-    /// is not backed yet. None for an owner (no family here keeps one), motion that isn't
+    /// is `level_spawn_thrown`. None for an owner (no family here keeps one), motion that isn't
     /// finite, and every refusal of the family's own path.
     pub(super) fn level_spawn_entity(
         &mut self,
@@ -47,8 +47,12 @@ impl Game<'_> {
         pos: [f64; 3],
         spawn: &EntitySpawn,
     ) -> Option<EntityRef> {
-        let rotation_finite = spawn.rotation.is_none_or(|r| r.iter().all(|v| v.is_finite()));
-        if spawn.owner.is_some() || !spawn.velocity.iter().all(|v| v.is_finite()) || !rotation_finite
+        let rotation_finite = spawn
+            .rotation
+            .is_none_or(|r| r.iter().all(|v| v.is_finite()));
+        if spawn.owner.is_some()
+            || !spawn.velocity.iter().all(|v| v.is_finite())
+            || !rotation_finite
         {
             return None;
         }
@@ -64,8 +68,11 @@ impl Game<'_> {
                 }
                 Some(mob)
             }
-            // Throwing needs a projectile made without a shooter; not backed yet.
-            SpawnBody::Thrown { .. } => None,
+            SpawnBody::Thrown { item } => {
+                use super::api_values::TryIntoEngine;
+                let item = item.try_into_engine(self.res.items()).ok()?;
+                self.level_spawn_thrown(level, kind, pos, &item, spawn)
+            }
             _ => None,
         }
     }
