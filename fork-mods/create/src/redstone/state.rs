@@ -39,3 +39,15 @@ pub fn with(host: &dyn Host, state: BlockState, key: &str, value: &str) -> Optio
 pub fn with_bool(host: &dyn Host, state: BlockState, key: &str, value: bool) -> Option<BlockState> {
     with(host, state, key, if value { "true" } else { "false" })
 }
+
+/// Property `key` of `state` for a `LevelHost` hook, through `state_string`: the engine's level
+/// read inside a nested `signal` (`ReadLevel`) has no `state_property` (ENGINE_REQUESTS R1-1).
+pub fn lprop(level: &dyn mod_api::LevelHost, state: BlockState, key: &str) -> Option<String> {
+    let s = level.state_string(state)?;
+    let inner = s.split_once('[')?.1.strip_suffix(']')?;
+    inner.split(',').find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        (k == key).then(|| v.to_owned())
+    })
+}
+

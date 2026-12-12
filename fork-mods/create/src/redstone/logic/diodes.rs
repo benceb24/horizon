@@ -72,11 +72,11 @@ fn clockwise(d: Dir) -> Dir {
 }
 
 fn bool_of(level: &dyn LevelHost, state: mod_api::BlockState, key: &str) -> bool {
-    level.state_property(state, key) == Some("true")
+    crate::redstone::state::lprop(level, state, key).as_deref() == Some("true")
 }
 
 pub fn facing(level: &dyn LevelHost, state: mod_api::BlockState) -> Dir {
-    level.state_property(state, "facing").and_then(Dir::parse).unwrap_or(Dir::North)
+    crate::redstone::state::lprop(level, state, "facing").as_deref().and_then(Dir::parse).unwrap_or(Dir::North)
 }
 
 /// Redstone wire's `power` at `pos`, 0 for anything else.
@@ -84,7 +84,7 @@ fn wire_power(level: &dyn LevelHost, pos: [i32; 3]) -> i32 {
     level
         .block_state(pos)
         .filter(|s| level.state_block(*s) == Some("minecraft:redstone_wire"))
-        .and_then(|s| level.state_property(s, "power").and_then(|p| p.parse().ok()))
+        .and_then(|s| crate::redstone::state::lprop(level, s, "power").as_deref().and_then(|p| p.parse().ok()))
         .unwrap_or(0)
 }
 
@@ -114,7 +114,7 @@ pub fn signal(level: &dyn LevelHost, state: mod_api::BlockState, face: Dir) -> i
         return 0;
     }
     let powering = bool_of(level, state, "powering");
-    let on = if level.state_property(state, "inverted").is_some() {
+    let on = if crate::redstone::state::lprop(level, state, "inverted").as_deref().is_some() {
         powering ^ bool_of(level, state, "inverted")
     } else {
         powering

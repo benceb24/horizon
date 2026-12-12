@@ -237,8 +237,22 @@ struct LeverPart;
 impl BlockPart for LeverPart {
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
         let ctx = event.context;
+        // `BlockPlaceContext.getNearestLookingDirections` (the clicked face's opposite first when
+        // the clicked block stays) and `FaceAttachedHorizontalDirectionalBlock`: the first that
+        // has a block to hang on.
+        let horizontal = crate::placement::horizontal_looking(ctx.yaw);
         let looking = Dir::nearest_looking(ctx.yaw, ctx.pitch);
-        let (face, facing) = lever::placement(looking, crate::placement::horizontal_looking(ctx.yaw));
+        let clicked = Some(face_dir(ctx.face).opposite()).filter(|_| !ctx.replace_clicked);
+        let pos = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
+        let holds = |d: Dir| {
+            level
+                .block_state(offset(pos, d))
+                .and_then(|s| level.state_block(s).map(|b| !matches!(b, "minecraft:air" | "minecraft:cave_air" | "minecraft:water")))
+                .unwrap_or(false)
+        };
+        let order = clicked.into_iter().chain([looking]).chain(Dir::ALL);
+        let pick = order.clone().find(|&d| holds(d)).or_else(|| order.clone().next())?;
+        let (face, facing) = lever::placement(pick, horizontal);
         let s = level.state_with_property(event.state, "face", face)?;
         let s = level.state_with_property(s, "facing", facing.name())?;
         Some(Some(s))
@@ -259,21 +273,16 @@ impl BlockPart for LeverPart {
 
     /// `useWithoutItem`: one up, or one down when sneaking.
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut mod_api::UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
-        let click = event.click;
-        let level = host.level(click.dimension.key().id())?;
-        let entity = host.block_entity(level, click.pos)?;
-        let nbt = entity.data(&*host).unwrap_or_default();
-        let back = crate::wrench::sneaking(&*host, click.player_entity_id);
-        let mut now = kw::get_i32(&nbt, lever::STATE);
-        if let Some(write) = lever::change(&nbt, back) {
-            now = kw::get_i32(&write, lever::STATE);
-            let _ = entity.merge_data(host, write);
-            set_lever_signal(level.dimension_id(), click.pos, now);
-            crate::features::shared().kinetics.sync(level.dimension_id(), click.pos);
+        lever_click(host, event.click)
+    }
+
+    /// `useItemOn` passes an empty hand on to `useWithoutItem` (the engine answers a sneaking
+    /// empty-hand click here).
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        if event.click.stack.is_some_and(|s| s.count() > 0) {
+            return None;
         }
-        let at = click.pos.map(|v| f64::from(v) + 0.5);
-        let _ = level.play_sound(host, "minecraft:block.lever.click", at, SoundSource::Blocks, 0.2, lever::pitch(now));
-        Some(InteractionResult::Success)
+        lever_click(host, event.click)
     }
 
     /// `onRemove`: a lever giving a signal tells its neighbours it went.
@@ -399,13 +408,13 @@ struct ContactPart {
 #[mod_api::horizon_part]
 impl BlockPart for ContactPart {
     fn is_signal_source(&self, level: &dyn LevelHost, event: &mut mod_api::IsSignalSourceEvent) {
-        event.source = level.state_property(event.state, "powered") == Some("true");
+        event.source = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
     }
 
     /// `getSignal`: 15 out of every side but its contact face; no strong power.
     fn block_signal(&self, level: &dyn LevelHost, event: &mut mod_api::BlockSignalEvent) {
-        let facing = level.state_property(event.state, "facing").and_then(Dir::parse).unwrap_or(Dir::Up);
-        let powered = level.state_property(event.state, "powered") == Some("true");
+        let facing = crate::redstone::state::lprop(level, event.state, "facing").as_deref().and_then(Dir::parse).unwrap_or(Dir::Up);
+        let powered = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
         event.signal = if !event.direct && powered && face_dir(event.face) != facing { 15 } else { 0 };
     }
 
@@ -415,7 +424,7 @@ impl BlockPart for ContactPart {
     }
 
     fn should_redstone_wire_connect_to(&self, level: &dyn LevelHost, event: &mut mod_api::ShouldRedstoneWireConnectToEvent) {
-        let facing = level.state_property(event.state, "facing").and_then(Dir::parse).unwrap_or(Dir::Up);
+        let facing = crate::redstone::state::lprop(level, event.state, "facing").as_deref().and_then(Dir::parse).unwrap_or(Dir::Up);
         event.connected = event.direction.is_some_and(|d| facing != face_dir(d).opposite());
     }
 
@@ -426,13 +435,13 @@ impl BlockPart for ContactPart {
 
     fn tick_block(&self, level: &mut dyn mod_api::LevelWriteHost, event: &mut mod_api::TickBlockEvent) -> Flow {
         let pos = pos_of(event.pos);
-        let facing = level.state_property(event.state, "facing").and_then(Dir::parse).unwrap_or(Dir::Up);
+        let facing = crate::redstone::state::lprop(level, event.state, "facing").as_deref().and_then(Dir::parse).unwrap_or(Dir::Up);
         let other = offset(pos, facing);
         let valid = level.block_state(other).is_some_and(|s| {
             matches!(level.state_block(s), Some("create:redstone_contact" | "create:elevator_contact"))
-                && level.state_property(s, "facing").and_then(Dir::parse) == Some(facing.opposite())
+                && crate::redstone::state::lprop(level, s, "facing").as_deref().and_then(Dir::parse) == Some(facing.opposite())
         });
-        let powered = level.state_property(event.state, "powered") == Some("true");
+        let powered = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
         if powered != valid
             && let Some(s) = level.state_with_property(event.state, "powered", if valid { "true" } else { "false" })
         {
@@ -459,6 +468,24 @@ fn placed(level: mod_api::LevelSide, event: &mod_api::OnBlockStateChangeEvent) {
         return;
     }
     PLACED.lock().unwrap().push((event.dimension.key().id().to_owned(), pos_of(event.pos)));
+}
+
+/// `AnalogLeverBlock.useWithoutItem`: one up, or one down when sneaking.
+fn lever_click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
+    let level = host.level(click.dimension.key().id())?;
+    let entity = host.block_entity(level, click.pos)?;
+    let nbt = entity.data(&*host).unwrap_or_default();
+    let back = crate::wrench::sneaking(&*host, click.player_entity_id);
+    let mut now = kw::get_i32(&nbt, lever::STATE);
+    if let Some(write) = lever::change(&nbt, back) {
+        now = kw::get_i32(&write, lever::STATE);
+        let _ = entity.merge_data(host, write);
+        set_lever_signal(level.dimension_id(), click.pos, now);
+        crate::features::shared().kinetics.sync(level.dimension_id(), click.pos);
+    }
+    let at = click.pos.map(|v| f64::from(v) + 0.5);
+    let _ = level.play_sound(host, "minecraft:block.lever.click", at, SoundSource::Blocks, 0.2, lever::pitch(now));
+    Some(InteractionResult::Success)
 }
 
 // --- The level tick. ---
@@ -488,8 +515,23 @@ fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         match id.as_deref() {
             Some("create:redstone_contact") => contact::update(host, level, pos),
             Some(_) => {
-                // `setPlacedBy`: a powered input starts the diode; `onPlace`: its front hears it.
-                let _ = level.block_tick(host, pos);
+                // `setPlacedBy`: only a powered input starts the diode (its tick turns an unpowered
+                // diode on unconditionally); `onPlace`: its front hears it.
+                let facing = level
+                    .block_state(&*host, pos)
+                    .and_then(|s| state::prop(&*host, s, "facing"))
+                    .and_then(|f| Dir::parse(&f))
+                    .unwrap_or(Dir::North);
+                let back = offset(pos, facing);
+                let wire = level
+                    .block_state(&*host, back)
+                    .filter(|_| level.block(&*host, back).is_some_and(|b| b.id(&*host) == "minecraft:redstone_wire"))
+                    .and_then(|s| state::prop(&*host, s, "power"))
+                    .and_then(|p| p.parse::<i32>().ok())
+                    .unwrap_or(0);
+                if level.signal(&*host, back, api(facing)).unwrap_or(0) > 0 || wire > 0 {
+                    let _ = level.block_tick(host, pos);
+                }
                 queue_front(dim, pos);
             }
             None => {}
@@ -570,6 +612,32 @@ impl Feature for Logic {
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         level_tick(host, level);
+    }
+
+    /// `AnalogLeverBlock.useWithoutItem` for a sneaking empty hand, which the engine doesn't
+    /// pass on to the block's parts on the server.
+    fn use_item_on_block(&self, host: mod_api::HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        let mod_api::HostSide::Server(h) = host else {
+            return Flow::Continue;
+        };
+        let click = event.click;
+        if event.phase != mod_api::UsePhase::Block
+            || click.hand != mod_api::Hand::Main
+            || click.stack.is_some_and(|s| s.count() > 0)
+            || !crate::wrench::sneaking(&*h, click.player_entity_id)
+            || h.level(click.dimension.key().id())
+                .and_then(|l| l.block(&*h, click.pos))
+                .map(|b| b.id(&*h))
+                .as_deref()
+                != Some("create:analog_lever")
+        {
+            return Flow::Continue;
+        }
+        let Some(answer) = lever_click(h, click) else {
+            return Flow::Continue;
+        };
+        *event.cancellation_result = answer;
+        Flow::Cancel
     }
 
     fn parts(&self) -> &'static [crate::features::Part] {

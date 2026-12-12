@@ -21,8 +21,8 @@ pub fn connected(face: &str, facing: Dir) -> Dir {
 }
 
 pub fn connected_of(level: &dyn LevelHost, state: mod_api::BlockState) -> Dir {
-    let facing = level.state_property(state, "facing").and_then(Dir::parse).unwrap_or(Dir::North);
-    connected(level.state_property(state, "face").unwrap_or("floor"), facing)
+    let facing = crate::redstone::state::lprop(level, state, "facing").as_deref().and_then(Dir::parse).unwrap_or(Dir::North);
+    connected(crate::redstone::state::lprop(level, state, "face").as_deref().unwrap_or("floor"), facing)
 }
 
 /// `changeState`: the new `State` and `ChangeTimer`, or None when it stays.

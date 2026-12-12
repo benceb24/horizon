@@ -120,11 +120,11 @@ pub fn power(level: LevelRef, key: &Key, pos: Option<[i32; 3]>) -> i32 {
 // --- Reading the block. ---
 
 fn facing_of(level: &dyn LevelHost, state: mod_api::BlockState) -> Dir {
-    level.state_property(state, "facing").and_then(Dir::parse).unwrap_or(Dir::Up)
+    crate::redstone::state::lprop(level, state, "facing").as_deref().and_then(Dir::parse).unwrap_or(Dir::Up)
 }
 
 fn is_receiver(level: &dyn LevelHost, state: mod_api::BlockState) -> bool {
-    level.state_property(state, "receiver") == Some("true")
+    crate::redstone::state::lprop(level, state, "receiver").as_deref() == Some("true")
 }
 
 fn offset(pos: [i32; 3], d: Dir) -> [i32; 3] {
@@ -164,7 +164,7 @@ struct LinkBlock {
 impl BlockPart for LinkBlock {
     /// `isSignalSource`: a powered receiver.
     fn is_signal_source(&self, level: &dyn LevelHost, event: &mut mod_api::IsSignalSourceEvent) {
-        event.source = level.state_property(event.state, "powered") == Some("true") && is_receiver(level, event.state);
+        event.source = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true") && is_receiver(level, event.state);
     }
 
     /// `getSignal` / `getDirectSignal`: a receiver's signal on every side, strong only into the
@@ -213,7 +213,7 @@ impl BlockPart for LinkBlock {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let facing = facing_of(level, event.state);
         let power = input_power(|p, d| level.signal(p, api(d)), pos, facing);
-        let powered = level.state_property(event.state, "powered") == Some("true");
+        let powered = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
         if powered != (power > 0) {
             let _ = level.set_block_property(pos, "powered", if power > 0 { "true" } else { "false" }, 2);
         }
@@ -224,6 +224,17 @@ impl BlockPart for LinkBlock {
     }
 
     /// `useWithoutItem`: sneaking swaps receiver and transmitter.
+    /// `useItemOn` passes an empty hand on to `useWithoutItem` (the engine answers a sneaking
+    /// empty-hand click here, not in `use_without_item`).
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.stack.is_some_and(|s| s.count() > 0) || !crate::wrench::sneaking(&*host, click.player_entity_id) {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        toggle_mode(host, level, click.pos)
+    }
+
     fn use_without_item(
         &self,
         host: &mut dyn ServerHost,
@@ -575,6 +586,33 @@ impl crate::features::Feature for Link {
 
     fn right_click_block(&self, host: HostSide, event: &mut mod_api::RightClickBlockEvent<'_>) -> Flow {
         right_click(host, event)
+    }
+
+    /// `RedstoneLinkBlock.useWithoutItem` for a sneaking empty hand, which the engine doesn't
+    /// pass on to the block's parts on the server.
+    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        let HostSide::Server(h) = host else {
+            return Flow::Continue;
+        };
+        let click = event.click;
+        if event.phase != mod_api::UsePhase::Block
+            || click.hand != mod_api::Hand::Main
+            || click.stack.is_some_and(|s| s.count() > 0)
+            || !crate::wrench::sneaking(&*h, click.player_entity_id)
+        {
+            return Flow::Continue;
+        }
+        let Some(level) = h.level(click.dimension.key().id()) else {
+            return Flow::Continue;
+        };
+        if level.block(&*h, click.pos).map(|b| b.id(&*h)).as_deref() != Some("create:redstone_link") {
+            return Flow::Continue;
+        }
+        if toggle_mode(h, level, click.pos).is_none() {
+            return Flow::Continue;
+        }
+        *event.cancellation_result = InteractionResult::Success;
+        Flow::Cancel
     }
 
     /// The client answers the sneak-click that swaps the mode (`toggleMode` → SUCCESS).
