@@ -19,6 +19,17 @@ def sequencer_origin():
     return (GUI[0] - 173) // 2 - 20, (GUI[1] - 161) // 2
 
 
+def pull_lever(x, z):
+    """The lever on the gearshift's east side (a wall lever facing east sits in the west part of
+    its block): aim at its handle."""
+    ctl('tp', x + 6.5, Y + 1, z + 2.5)
+    time.sleep(0.3)
+    ctl('look-at', x + 5.2, Y + 1.5, z + 4.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(2)
+
+
 def check_sequenced_gearshift():
     """A sequenced gearshift the player places on a motor, a bearing on top with a block: the player
     opens its screen with a click, sets the first row to fast, confirms; a lever turns the bearing 90°
@@ -43,18 +54,15 @@ def check_sequenced_gearshift():
     wait_ticks(4)
     speed = nbt(x + 4, Y + 2, z + 4, 'Speed')
     out.append(('an idle gearshift passes nothing on', 'Speed' not in speed and speed.split(':')[-1].strip() in ('0.0f', ''), speed))
-    # Assemble the bearing (empty-hand click on its side).
-    click_side(x + 4, Y + 2, z + 4)
-    wait_ticks(6)
-    a0, data = angle_of(x + 4, Y + 2, z + 4)
-    out.append(('the bearing assembles while still', 'Running: 1b' in data, f'angle {a0}'))
+    a0 = 0.0
     # Open the screen: an empty-hand click on the gearshift's side.
     to_hand_empty()
     ctl('tp', x + 4.5, Y + 1, z + 2.5)
-    ctl('look-at', x + 4.12, Y + 1.5, z + 4.0)
+    ctl('look-at', x + 4.5, Y + 1.5, z + 4.0)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     ctl('wait-for', 'screen', 'create', '--timeout', 10, check=False)
+    out.append(('an empty-hand click opens its screen', ctl('state').get('screen') == 'create', ctl('state').get('screen')))
     time.sleep(1)
     shot = WORK / 'sequencer_screen.png'
     ctl('screenshot', str(shot))
@@ -73,10 +81,11 @@ def check_sequenced_gearshift():
                 'TURN_ANGLE' in program and 'Modifier: "FORWARD"' not in program,
                 f'screen {screen}; {program}'))
     out.append(('screen screenshots (look at them)', shot.exists(), f'{shot} {shot2}'))
-    # A lever pulse runs the program.
-    flip_lever(x + 5, Y + 1, z + 4)
+    # A lever pulse runs the program; the bearing assembles as its speed changes (Create:
+    # `onSpeedChanged` sets `assembleNextTick`).
+    pull_lever(x, z)
     wait_ticks(10)
-    running_state = block(x + 4, Y + 1, z + 4)
+    running_state = block(x + 4, Y + 1, z + 4) + ' lever: ' + block(x + 5, Y + 1, z + 4)
     wait_ticks(50)
     a1, _ = angle_of(x + 4, Y + 2, z + 4)
     wait_ticks(20)
@@ -101,9 +110,9 @@ def check_sequenced_gearshift():
     # Lever off, then on again: another 90°.
     ctl('tp', x + 4.5, Y + 1, z + 2.5)
     time.sleep(1)
-    flip_lever(x + 5, Y + 1, z + 4)
+    pull_lever(x, z)
     wait_ticks(4)
-    flip_lever(x + 5, Y + 1, z + 4)
+    pull_lever(x, z)
     wait_ticks(80)
     a4, _ = angle_of(x + 4, Y + 2, z + 4)
     turned = a4 is not None and a3 is not None and min(abs(((a4 - a3) % 360) - 90), abs(((a3 - a4) % 360) - 90)) < 1.5
@@ -143,7 +152,9 @@ def check_crusher_orientations():
     arena(x, z)
     out = []
     # Sideways: two wheels on axis y, one block apart along x, the gap between.
+    # Create's wheels don't drive each other: a motor under each, turning opposite ways.
     cmd(f'setblock {x + 4} {Y - 1} {z + 4} create:creative_motor[facing=up]{{ScrollValue:64}}')
+    cmd(f'setblock {x + 6} {Y - 1} {z + 4} create:creative_motor[facing=up]{{ScrollValue:-64}}')
     cmd(f'setblock {x + 4} {Y} {z + 4} create:crushing_wheel[axis=y]')
     cmd(f'setblock {x + 6} {Y} {z + 4} create:crushing_wheel[axis=y]')
     wait_ticks(10)
@@ -166,7 +177,10 @@ def check_crusher_orientations():
         out.append(('sideways screenshot (look at it)', shot.exists(), str(shot)))
     # Upwards: wheels on axis z, apart along x; the motor's sign picks up or down.
     for rpm in (64, -64):
+        cmd(f'setblock {x + 4} {Y + 1} {z + 10} minecraft:air')
+        cmd(f'setblock {x + 6} {Y + 1} {z + 10} minecraft:air')
         cmd(f'setblock {x + 4} {Y + 1} {z + 10} create:creative_motor[facing=south]{{ScrollValue:{rpm}}}')
+        cmd(f'setblock {x + 6} {Y + 1} {z + 10} create:creative_motor[facing=south]{{ScrollValue:{-rpm}}}')
         cmd(f'setblock {x + 4} {Y + 1} {z + 11} create:crushing_wheel[axis=z]')
         cmd(f'setblock {x + 6} {Y + 1} {z + 11} create:crushing_wheel[axis=z]')
         wait_ticks(10)
@@ -208,11 +222,15 @@ def check_vertical_gearbox():
     wait_ticks(6)
     speed = nbt(x + 4, Y + 1, z + 4, 'Speed')
     # With no shaft beside it: across the look (clockwise of facing north = east: axis x).
+    ctl('tp', x + 4.5, Y, z + 10.5)
+    ctl('look', 180, 30)
+    time.sleep(0.5)
     ctl('look-at-block', x + 4, Y - 1, z + 8, 'up')
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     lone = block(x + 4, Y, z + 8)
     shot = WORK / 'vertical_gearbox.png'
+    ctl('tp', x + 4.5, Y + 1, z + 1.5)
     ctl('look-at', x + 4.5, Y + 0.5, z + 4.5)
     time.sleep(1)
     clean_shot(shot)
@@ -226,7 +244,7 @@ def check_pump_sneaking():
     """A pump placed while sneaking faces the way the player looks; without sneaking, towards them."""
     x, z = 80, Z0
     arena(x, z)
-    ctl('tp', x + 4.5, Y, z + 11.5)
+    ctl('tp', x + 4.5, Y, z + 10.2)
     ctl('look', 180, 0)
     time.sleep(1)
     hold('create:mechanical_pump', 4)
@@ -267,7 +285,8 @@ def check_valve_rotation():
     clean_shot(shot)
     out = [('a valve turned forwards opens', 'enabled=true' in opened, f'{opened} {speed} {pointer}'),
            ('valve screenshot (look at it)', shot.exists(), str(shot))]
-    cmd(f'data merge block {x + 3} {Y} {z + 4} {{ScrollValue:-64}}')
+    cmd(f'setblock {x + 3} {Y} {z + 4} minecraft:air')
+    cmd(f'setblock {x + 3} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:-64}}')
     wait_ticks(30)
     shut = block(x + 4, Y, z + 4)
     out.append(('it shuts when turned backwards', 'enabled=false' in shut, f'{shut} {nbt(x + 4, Y, z + 4, "Speed")}'))
@@ -281,19 +300,20 @@ def check_steam_whistle():
     on the wall; on stone it isn't placed."""
     x, z = 120, Z0
     arena(x, z)
-    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=kindled,facing=south]')
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=kindled]')
     cmd(f'setblock {x + 4} {Y + 1} {z + 4} create:fluid_tank')
     ctl('tp', x + 4.5, Y + 2, z + 1.5)
     time.sleep(1)
     hold('create:steam_whistle', 8)
-    ctl('look-at-block', x + 4, Y + 1, z + 4, 'up')
+    out0 = f'tank: {block(x + 4, Y + 1, z + 4)} burner: {block(x + 4, Y, z + 4)}'
+    ctl('look-at', x + 4.5, Y + 2.0, z + 4.4)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     whistle = block(x + 4, Y + 2, z + 4)
     out = [('on a tank\'s top it stands, facing the look (south, as Create)',
-            'steam_whistle[' in whistle and 'wall=false' in whistle and 'facing=south' in whistle, whistle)]
+            'steam_whistle[' in whistle and 'wall=false' in whistle and 'facing=south' in whistle, f'{whistle} ({out0})')]
     for _ in range(2):
-        ctl('look-at-block', x + 4, Y + 2, z + 4, 'north')
+        ctl('look-at', x + 4.5, Y + 2.3, z + 4.2)
         ctl('mouse', 'right', 'click')
         wait_ticks(4)
     ext = block(x + 4, Y + 3, z + 4)
@@ -312,19 +332,19 @@ def check_steam_whistle():
     time.sleep(1)
     clean_shot(shot)
     out.append(('whistle screenshot (look at it)', shot.exists(), str(shot)))
-    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=none,facing=south]')
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=none]')
     wait_ticks(6)
     lit = nbt(x + 4, Y + 2, z + 4, 'HorizonLit')
     out.append(('with the burner out it stops', '0b' in lit, lit))
     # On the tank's west side: hangs on the wall, facing east (towards the tank).
     ctl('tp', x + 1.5, Y + 1, z + 4.5)
     time.sleep(0.5)
-    ctl('look-at-block', x + 4, Y + 1, z + 4, 'west')
+    ctl('look-at', x + 4.0, Y + 1.5, z + 4.5)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     wall = block(x + 3, Y + 1, z + 4)
     out.append(('on a tank\'s side it hangs on the wall', 'wall=true' in wall and 'facing=east' in wall, wall))
-    ctl('look-at-block', x + 2, Y - 1, z + 6, 'up')
+    ctl('look-at', x + 2.5, Y, z + 6.5)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     out.append(('on stone it isn\'t placed', 'whistle' not in block(x + 2, Y, z + 6), block(x + 2, Y, z + 6)))
