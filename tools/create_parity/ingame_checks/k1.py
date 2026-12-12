@@ -254,9 +254,11 @@ def check_pump_sneaking():
     ctl('look', 180, 0)
     time.sleep(1)
     hold('create:mechanical_pump', 4)
-    ctl('look-at-block', x + 4, Y - 1, z + 7, 'up')
+    # Sneak first: the eye drops, so aim afterwards.
     ctl('key', 'shift', 'down')
     time.sleep(0.5)
+    ctl('look-at-block', x + 4, Y - 1, z + 7, 'up')
+    time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     ctl('key', 'shift', 'up')
@@ -308,11 +310,13 @@ def check_steam_whistle():
     arena(x, z)
     cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=kindled]')
     cmd(f'setblock {x + 4} {Y + 1} {z + 4} create:fluid_tank')
+    # A pillar to stand on, above the tank's top.
+    cmd(f'fill {x + 4} {Y} {z + 1} {x + 4} {Y + 1} {z + 1} minecraft:stone')
     ctl('tp', x + 4.5, Y + 2, z + 1.5)
     time.sleep(1)
     hold('create:steam_whistle', 8)
     out0 = f'tank: {block(x + 4, Y + 1, z + 4)} burner: {block(x + 4, Y, z + 4)}'
-    ctl('look-at', x + 4.5, Y + 2.0, z + 4.4)
+    ctl('look-at-block', x + 4, Y + 1, z + 4, 'up')
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     whistle = block(x + 4, Y + 2, z + 4)
