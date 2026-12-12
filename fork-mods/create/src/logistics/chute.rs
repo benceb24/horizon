@@ -593,3 +593,75 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], slots: &m
     }
     true
 }
+
+/// `ChuteItemHandler`: one slot that takes a stack only while empty (`canAcceptItem`, a smart
+/// chute's filter too), put in at the end it moves away from (`setItem(stack)`); taking from it
+/// leaves the rest where it is. The block container alone would stack a hopper's items in it.
+pub struct ChuteItems {
+    pub level: LevelRef,
+    pub pos: [i32; 3],
+}
+
+impl mod_api::ResourceHandler<mod_api::ItemResource> for ChuteItems {
+    fn size(&self, _host: &mut dyn ServerHost) -> usize {
+        1
+    }
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<mod_api::ItemResource> {
+        if index != 0 {
+            return None;
+        }
+        chute_slot(&*host, self.level, self.pos)?.map(|s| mod_api::ItemResource::of(&s))
+    }
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        if index != 0 {
+            return 0;
+        }
+        chute_slot(&*host, self.level, self.pos).flatten().map_or(0, |s| s.count())
+    }
+    fn capacity(&self, host: &mut dyn ServerHost, _index: usize, resource: &mod_api::ItemResource) -> u32 {
+        host.max_stack_size(resource.item()).unwrap_or(64)
+    }
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        _tx: &mod_api::Transaction,
+        index: usize,
+        resource: &mod_api::ItemResource,
+        amount: u32,
+    ) -> u32 {
+        let went = amount.min(self.capacity(host, index, resource));
+        let Some(stack) = resource.to_stack(went) else {
+            return 0;
+        };
+        if index != 0 || went == 0 || !chute_accepts(&*host, self.level, self.pos, &stack) {
+            return 0;
+        }
+        let motion = data(&*host, self.level, self.pos).map_or(MOTION, |d| item_motion(&d));
+        let at = if motion < 0.0 { 1.0 } else { 0.0 };
+        if put_in_chute(host, self.level, self.pos, stack, at) { went } else { 0 }
+    }
+    fn extract(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &mod_api::Transaction,
+        index: usize,
+        resource: &mod_api::ItemResource,
+        amount: u32,
+    ) -> u32 {
+        let Some(Some(mut held)) = (index == 0).then(|| chute_slot(&*host, self.level, self.pos)).flatten() else {
+            return 0;
+        };
+        if !resource.matches(&held) {
+            return 0;
+        }
+        let took = amount.min(held.count());
+        let rest = (took < held.count()).then(|| {
+            let _ = held.set_count(held.count() - took);
+            held
+        });
+        let Some(entity) = host.block_entity(self.level, self.pos) else {
+            return 0;
+        };
+        if entity.set_item_slot(host, tx, 0, rest).is_ok() { took } else { 0 }
+    }
+}

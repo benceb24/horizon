@@ -10,4 +10,18 @@ SHAPES = {
     "creative_crate": _s.fixed([[1, 0, 1, 15, 14, 15]]),
 }
 
+# Never drawn: it names the belts' scroll sprites, which no Create model does, so the game stitches
+# them (a moving belt draws its surface from them: `render::belt_scroll`).
+MODELS = {
+    "block/horizon/scroll_sprites": {
+        "textures": {"a": "create:block/belt_scroll", "b": "create:block/belt_diagonal_scroll"},
+        "elements": [{
+            "from": [7, 7, 7],
+            "to": [9, 9, 9],
+            "faces": {"north": {"uv": [0, 0, 2, 2], "texture": "#a"},
+                      "south": {"uv": [0, 0, 2, 2], "texture": "#b"}},
+        }],
+    },
+}
+
 BLOCK_ENTITIES = {"weighted_ejector", "creative_crate"}

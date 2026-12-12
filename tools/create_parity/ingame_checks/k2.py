@@ -105,6 +105,7 @@ def check_ejector():
                 peak > 1.5 and farthest > 3.0, f'peak {peak:.2f} farthest {farthest:.2f} end {p}'))
     out.append(('the player lands near the depot', abs(p[2] - (dep[2] + 0.5)) < 2.5, str(p)))
     # Reload mid-feature: the target is kept and it throws again.
+    cmd(f'setblock {dep[0]} {dep[1]} {dep[2]} minecraft:air')
     cmd(f'setblock {dep[0]} {dep[1]} {dep[2]} create:depot')
     reload_world()
     data = nbt(*ej)
@@ -315,6 +316,9 @@ def check_belt_scroll():
     wait_ticks(4)
     belt = block(x + 5, Y, z + 4)
     out = [('the connector lays a belt', 'belt' in belt, belt)]
+    cmd(f'tp @s {x + 5.5} {Y + 1} {z + 3.0} 0 60')
+    time.sleep(0.6)
+    shot('belt_still')
     # The motor on the far side of the first shaft, out of the picture.
     cmd(f'setblock {x + 3} {Y} {z + 5} create:creative_motor[facing=north]{{ScrollValue:16}}')
     wait_ticks(10)

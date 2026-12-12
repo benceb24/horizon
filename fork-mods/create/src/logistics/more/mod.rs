@@ -27,7 +27,11 @@ pub static FEATURE: More = More;
 
 static KINETIC: [KineticBlock; 1] = [ejector::BLOCK];
 
-static PARTS: [Part; 1] = [("ejector_top", "create:block/weighted_ejector/top", Dir::Up)];
+static PARTS: [Part; 2] = [
+    ("ejector_top", "create:block/weighted_ejector/top", Dir::Up),
+    // Never drawn: baking it stitches the belts' scroll sprites (`tools/decl/k2.py`).
+    ("scroll_sprites", "create:block/horizon/scroll_sprites", Dir::Up),
+];
 
 static VALUE_BOXES: [ValueBoxes; 2] = [
     ValueBoxes { block: ejector::ID, kinds: &ejector::KINDS, slot: ejector::slot, board: ejector::board },
@@ -60,6 +64,14 @@ impl Feature for More {
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         let ejector = registrar.block_key(ejector::ID);
         registrar.block_container(&ejector, crate::processing::depot::container());
+        // `ChuteItemHandler`: a chute takes a stack only while empty.
+        for name in ["create:chute", "create:smart_chute"] {
+            let key = registrar.block_key(name);
+            registrar.block_capability_before_game(&mod_api::ITEMS, &key, |_, at, _, _| {
+                Some(Box::new(crate::logistics::chute::ChuteItems { level: at.level, pos: at.pos })
+                    as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
+            });
+        }
         let crates = registrar.block_entity_type("creative_crate").blocks(&["creative_crate"]).build();
         let attached = registrar.block_entity_part(&crates, creative_crate::CrateEntity);
         debug_assert!(attached.is_ok(), "the creative crate part attaches once: {attached:?}");
