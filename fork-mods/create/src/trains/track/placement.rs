@@ -610,7 +610,17 @@ pub fn pave_blocks(view: &dyn View, info: &Info, p: &Pave) -> (Vec<([i32; 3], &'
         }
         for at in place_on {
             if visited.insert(at) && view.replaceable(at) {
-                out.push((at, "full"));
+                // A girder lies along its end's axis (`GirderBlock.AXIS`).
+                let kind = if !p.girder {
+                    "full"
+                } else if axis[0] != 0.0 && axis[2] == 0.0 {
+                    "x"
+                } else if axis[2] != 0.0 && axis[0] == 0.0 {
+                    "z"
+                } else {
+                    "default"
+                };
+                out.push((at, kind));
                 items += if p.slab { 2 } else { 1 };
             }
         }
@@ -745,15 +755,15 @@ pub fn apply_pave(host: &mut dyn ServerHost, level: LevelRef, info: &Info, p: &P
         let view = LevelView { host: &*host, level };
         pave_blocks(&view, info, p).0
     };
-    let base = if p.girder {
-        // A girder along the straight piece (`GirderBlock` with its axis and side set).
-        let axis = if info.axis1[0].abs() > 0.0 && info.axis1[2] == 0.0 { "x" } else { "z" };
-        format!("{}[axis={axis},top=false,bottom=false,{axis}=true]", p.block)
-    } else {
-        p.block.clone()
-    };
     for (at, kind) in cells {
-        let id = if p.slab { format!("{}[type={}]", p.block, if kind == "full" { "double" } else { kind }) } else { base.clone() };
+        let id = if p.slab {
+            format!("{}[type={}]", p.block, if kind == "full" { "double" } else { kind })
+        } else if p.girder && (kind == "x" || kind == "z") {
+            // A girder along the straight piece (`GirderBlock` with its axis and side set).
+            format!("{}[top=false,bottom=false,{kind}=true]", p.block)
+        } else {
+            p.block.clone()
+        };
         let state = host.block_state_id(&id).or_else(|| host.block_state_id(&p.block));
         if let Some(state) = state {
             let _ = level.set_block(host, at, state, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
@@ -875,8 +885,10 @@ pub fn clear(host: &mut dyn ServerHost, player: PlayerRef, stack: &ItemStack) {
 pub fn placement_shape(host: &dyn Host, level: LevelRef, pos: [i32; 3], look: V3) -> Shape {
     let yaw = (-look[0]).atan2(look[2]).to_degrees() as f32;
     let best = shape_by_look(look, yaw);
+    // A track is no step (the host's sturdiness says yes for it).
     let sturdy = |p: [i32; 3], face: mod_api::BlockFace| {
-        level.block_face_sturdy(host, p, face, mod_api::SupportType::Full) == Some(true)
+        level.block_state(host, p).and_then(|s| shape_of(host, s)).is_none()
+            && level.block_face_sturdy(host, p, face, mod_api::SupportType::Full) == Some(true)
     };
     slope_for(best, pos, |p| sturdy(p, mod_api::BlockFace::Up), |p| sturdy(p, mod_api::BlockFace::Down))
 }

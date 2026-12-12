@@ -33,7 +33,7 @@ def lay(x, z, dx, dz, y=Y):
     """Places a track at x y z the way a player does, looking along (dx, dz) at the floor below."""
     cmd(f'tp @s {x + 0.5 - 2.2 * dx} {y} {z + 0.5 - 2.2 * dz}')
     time.sleep(0.4)
-    ctl('look-at-block', x, y - 1, z, 'up')
+    ctl('look-at', x + 0.5, y, z + 0.5)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(3)
@@ -60,10 +60,25 @@ def connections(x, y, z):
     return nbt(x, y, z, 'Connections')
 
 
-def connect(a, b, a_from, b_from):
+def curve_along(x, z, dx, dz, y=Y, reach=14):
+    """The `Connections` of the first curve-carrying track (turn=true) walking from x y z along
+    (dx, dz): a curve starts where the straight pieces end (`end1Extent`), not at the clicked track.
+    '' when there is none."""
+    for i in range(reach):
+        at = (x + dx * i, y, z + dz * i)
+        if 'turn=true' in block(*at):
+            return connections(*at)
+    return ''
+
+
+def joined(*ends):
+    return any('Positions' in curve_along(*e) for e in ends)
+
+
+def connect(a, b, a_from, b_from, ya=Y, yb=Y):
     """Selects track a, then uses the track on b; the action bar right after."""
-    click_track(a[0], a[1], *a_from)
-    click_track(b[0], b[1], *b_from)
+    click_track(a[0], a[1], *a_from, y=ya)
+    click_track(b[0], b[1], *b_from, y=yb)
     return action_bar()
 
 
@@ -72,11 +87,11 @@ def check_track_lay():
     arena(x, z)
     hold(TRACK, 64)
     out = []
-    for i in range(4):
+    for i in reversed(range(4)):
         lay(x + 2, z + 2 + i, 0, 1)
     shapes = [shape(x + 2, Y, z + 2 + i) for i in range(4)]
     out.append(('four tracks laid looking south run north-south (zo)', shapes == ['zo'] * 4, ' '.join(shapes)))
-    for i in range(4):
+    for i in reversed(range(4)):
         lay(x + 5 + i, z + 2, 1, 0)
     shapes = [shape(x + 5 + i, Y, z + 2) for i in range(4)]
     out.append(('four tracks laid looking east run east-west (xo)', shapes == ['xo'] * 4, ' '.join(shapes)))
@@ -87,11 +102,13 @@ def check_track_lay():
     # A track on top of a track is refused (canSurvive).
     cmd(f'tp @s {x + 2.5} {Y + 1} {z + 0.5}')
     time.sleep(0.3)
-    ctl('look-at-block', x + 2, Y, z + 3, 'up')
+    ctl('look-at', x + 2.5, Y + 0.25, z + 3.5)
     ctl('mouse', 'right', 'click')
     wait_ticks(3)
     above = block(x + 2, Y + 1, z + 3)
     out.append(('no track on top of a track', TRACK not in above, above))
+    # That use selected the track (as in Create): sneak-use clears it.
+    click_track(x + 2, z + 3, -1, 0, sneak=True)
     # Against a step, a straight track slopes up towards it (ae: ascending east).
     cmd(f'setblock {x + 13} {Y} {z + 12} minecraft:stone')
     lay(x + 12, z + 12, 1, 0)
@@ -107,6 +124,10 @@ def check_track_lay():
     ctl('look-at', x + 6, Y, z + 5)
     time.sleep(1)
     out.append(('screenshot of laid track (look at it)', True, shot('lay')))
+    cmd(f'tp @s {x + 8.5} {Y + 1.5} {z + 10.5}')
+    ctl('look-at', x + 8, Y, z + 8.5)
+    time.sleep(1)
+    out.append(('close screenshot of the diagonals (look at it)', True, shot('lay_diagonal')))
     return out
 
 
@@ -124,34 +145,41 @@ def check_track_curve():
     bar = connect((x + 2, z + 2), (x + 12, z + 12), (-1, 0), (0, 1))
     wait_ticks(5)
     after = count_of(TRACK)
-    ca, cb = connections(x + 2, Y, z + 2), connections(x + 12, Y, z + 12)
-    joined = 'Positions' in ca or 'Positions' in cb
-    out = [('connecting two ends 10 blocks apart lays a curve', joined, f'{bar} | {ca[:160]}')]
+    ends = [(x + 2, z + 2, 1, 0), (x + 12, z + 12, 0, -1)]
+    ca = curve_along(*ends[0])
+    out = [('connecting two ends 10 blocks apart lays a curve', joined(*ends), f'{bar} | {ca[:160]}')]
     used = before - after
     out.append(('the curve took tracks from the inventory', used > 0, f'{before} -> {after}'))
-    turn = [block(x + 2, Y, z + 2), block(x + 12, Y, z + 12)]
-    out.append(('both ends carry the curve (turn=true somewhere)', any('turn=true' in t for t in turn), ' '.join(turn)))
+    both = [curve_along(*e) for e in ends]
+    out.append(('both ends carry the curve, one of them as primary', all('Positions' in c for c in both)
+                and sum('Primary: 1b' in c for c in both) == 1, ' / '.join(c[:80] for c in both)))
     cmd(f'tp @s {x + 14.5} {Y + 5} {z + 0.5}')
     ctl('look-at', x + 8, Y, z + 8)
     time.sleep(1.5)
     out.append(('screenshot of the curve (look at it)', True, shot('curve')))
     # Break it: hold attack on the middle of the curve.
-    cmd(f'tp @s {x + 6.5} {Y} {z + 9.5}')
+    # The curve runs on a 7.5 radius about (x+5, z+10); its middle is near (x+10.3, z+4.7).
+    cmd(f'tp @s {x + 8.5} {Y} {z + 7.5}')
     time.sleep(0.5)
-    ctl('look-at', x + 9.2, Y + 0.1, z + 5.8)
+    ctl('look-at', x + 10.3, Y + 0.15, z + 4.7)
     time.sleep(0.5)
     looking = ctl('looking-at', check=False)
     ctl('mouse', 'left', 'down')
     end = time.time() + 20
-    while time.time() < end and 'Positions' in connections(x + 2, Y, z + 2) + connections(x + 12, Y, z + 12):
+    while time.time() < end and joined(*ends):
         time.sleep(0.5)
     ctl('mouse', 'left', 'up')
-    wait_ticks(40)  # the dropped tracks are picked up
-    gone = 'Positions' not in connections(x + 2, Y, z + 2) + connections(x + 12, Y, z + 12)
+    # The tracks drop where the curve broke: walk there to pick them up.
+    cmd(f'tp @s {x + 10.3} {Y} {z + 4.7}')
+    wait_ticks(40)
+    gone = not joined(*ends)
     out.append(('holding attack on the curve breaks it', gone, json.dumps(looking)[:200]))
     back = count_of(TRACK)
-    out.append(('breaking it gives its tracks back', back > after and back >= before - 2,
-                f'{after} -> {back} (paid {used})'))
+    # The straight pieces the connection laid stay; the curve's own tracks come back.
+    straight = sum(TRACK in block(x + i, Y, z + 2) for i in range(3, 12)) + \
+        sum(TRACK in block(x + 12, Y, z + k) for k in range(3, 12))
+    out.append(('breaking it gives the curve\'s tracks back (paid minus the straight pieces)',
+                back - after == used - straight, f'{after} -> {back} (paid {used}, {straight} straight pieces stay)'))
     ends = [shape(x + 2, Y, z + 2), shape(x + 12, Y, z + 12)]
     out.append(('the end tracks stay', ends == ['xo', 'zo'], ' '.join(ends)))
     cmd('gamemode creative')
@@ -165,14 +193,17 @@ def check_track_refused():
     lay(x + 2, z + 2, 1, 0)
     lay(x + 5, z + 5, 0, 1)
     bar = connect((x + 2, z + 2), (x + 5, z + 5), (-1, 0), (0, 1))
-    joined = 'Positions' in connections(x + 2, Y, z + 2) + connections(x + 5, Y, z + 5)
-    out = [('a 90 degree turn over 3 blocks is refused as too sharp', not joined and 'too_sharp' in bar, bar)]
+    j = joined((x + 2, z + 2, 1, 0), (x + 5, z + 5, 0, -1))
+    out = [('a 90 degree turn over 3 blocks is refused as too sharp', not j and 'Turn too sharp' in bar, bar)]
+    # The failed try keeps the selection; sneak-using clears it.
+    click_track(x + 2, z + 2, -1, 0, sneak=True)
+    bar = action_bar()
+    out.append(('sneak-using clears the selection', 'Selection Cleared' in bar, bar))
     # Second point on the same track.
     lay(x + 8, z + 10, 1, 0)
     bar = connect((x + 8, z + 10), (x + 8, z + 10), (-1, 0), (-1, 0))
-    out.append(('selecting the same track twice asks for a second point', 'second_point' in bar, bar))
+    out.append(('selecting the same track twice asks for a second point', 'select a second point' in bar, bar))
     click_track(x + 8, z + 10, -1, 0, sneak=True)
-    out.append(('sneak-using clears the selection', 'selection_cleared' in action_bar(), action_bar()))
     return out
 
 
@@ -185,8 +216,8 @@ def check_track_s_bend():
         lay(b[0], b[1], 1, 0)
     bar = connect((x + 1, z + 3), (x + 13, z + 6), (-1, 0), (1, 0))
     bar2 = connect((x + 1, z + 9), (x + 13, z + 12), (-1, 0), (1, 0))
-    j1 = 'Positions' in connections(x + 1, Y, z + 3) + connections(x + 13, Y, z + 6)
-    j2 = 'Positions' in connections(x + 1, Y, z + 9) + connections(x + 13, Y, z + 12)
+    j1 = joined((x + 1, z + 3, 1, 0), (x + 13, z + 6, -1, 0))
+    j2 = joined((x + 1, z + 9, 1, 0), (x + 13, z + 12, -1, 0))
     out = [('an S-bend between parallel tracks 3 apart joins', j1, bar),
            ('a second S-bend beside it joins too', j2, bar2)]
     cmd(f'tp @s {x + 7.5} {Y + 6} {z + 15.5}')
@@ -204,10 +235,10 @@ def check_track_slope():
     hold(TRACK, 64)
     lay(x + 1, z + 6, 1, 0)
     lay(x + 13, z + 6, 1, 0, y=Y + 2)
-    bar = connect((x + 1, z + 6), (x + 13, z + 6), (-1, 0), (1, 0))
-    joined = 'Positions' in connections(x + 1, Y, z + 6) + connections(x + 13, Y + 2, z + 6)
-    out = [('a track 2 up and 12 along joins with a slope curve', joined, bar)]
-    cmd(f'tp @s {x + 7.5} {Y + 4} {z + 13.5}')
+    bar = connect((x + 1, z + 6), (x + 13, z + 6), (-1, 0), (1, 0), yb=Y + 2)
+    j = joined((x + 1, z + 6, 1, 0, Y), (x + 13, z + 6, -1, 0, Y + 2))
+    out = [('a track 2 up and 12 along joins with a slope curve', j, bar)]
+    cmd(f'tp @s {x + 6.5} {Y + 2} {z + 11.5}')
     ctl('look-at', x + 7, Y + 1, z + 6)
     time.sleep(1.5)
     out.append(('screenshot of the slope (look at it)', True, shot('slope')))
@@ -217,17 +248,26 @@ def check_track_slope():
 def check_track_girder():
     x, z = 100, 0
     arena(x, z)
+    # On two pillars, so the girders under the curve hang in the air.
+    h = Y + 4
+    cmd(f'fill {x + 2} {Y} {z + 2} {x + 2} {h - 1} {z + 2} minecraft:stone')
+    cmd(f'fill {x + 12} {Y} {z + 12} {x + 12} {h - 1} {z + 12} minecraft:stone')
+    cmd(f'fill {x - 1} {h - 1} {z + 1} {x + 1} {h - 1} {z + 3} minecraft:stone')
+    cmd(f'fill {x + 11} {h - 1} {z + 13} {x + 13} {h - 1} {z + 15} minecraft:stone')
     hold(TRACK, 64)
-    lay(x + 2, z + 2, 1, 0)
-    lay(x + 12, z + 12, 0, 1)
+    lay(x + 2, z + 2, 1, 0, y=h)
+    lay(x + 12, z + 12, 0, -1, y=h)
     cmd('item replace entity @s weapon.offhand with create:metal_girder 64')
     time.sleep(0.5)
-    bar = connect((x + 2, z + 2), (x + 12, z + 12), (-1, 0), (0, 1))
-    c = connections(x + 2, Y, z + 2) + connections(x + 12, Y, z + 12)
-    out = [('with girders in the off hand the curve has girders', 'Girder: 1b' in c, f'{bar} {c[:160]}')]
+    bar = connect((x + 2, z + 2), (x + 12, z + 12), (-1, 0), (0, 1), ya=h, yb=h)
+    c = curve_along(x + 2, z + 2, 1, 0, h) + curve_along(x + 12, z + 12, 0, -1, h)
+    # `TrackPaver.paveStraight`: wall-like blocks go under each rail, beside the centre line.
+    under = [block(x + i, h - 1, z + k) for i in (3, 4) for k in (1, 3)]
+    out = [('with girders in the off hand the curve has girders', 'Girder: 1b' in c, f'{bar} {c[:160]}'),
+           ('girders go under the straight pieces', all('metal_girder' in u for u in under), ' '.join(under))]
     cmd('item replace entity @s weapon.offhand with minecraft:air')
-    cmd(f'tp @s {x + 14.5} {Y + 5} {z + 0.5}')
-    ctl('look-at', x + 8, Y, z + 8)
+    cmd(f'tp @s {x + 13.5} {Y} {z + 1.5}')
+    ctl('look-at', x + 8, h - 1, z + 7)
     time.sleep(1.5)
     out.append(('screenshot of the girder curve (look at it)', True, shot('girder')))
     return out
@@ -235,10 +275,10 @@ def check_track_girder():
 
 def check_track_reload():
     """The curves of the checks above survive saving and opening the world again."""
-    keys = [((60 + 1, Y, 9), (60 + 13, Y, 12)), ((60 + 1, Y, 3), (60 + 13, Y, 6)), ((100 + 2, Y, 2), (100 + 12, Y, 12))]
-    before = [connections(*a) + connections(*b) for a, b in keys]
+    keys = [((61, 9, 1, 0), (73, 12, -1, 0)), ((61, 3, 1, 0), (73, 6, -1, 0)), ((102, 2, 1, 0, Y + 4), (112, 12, 0, -1, Y + 4))]
+    before = [curve_along(*a) + curve_along(*b) for a, b in keys]
     reload_world()
-    after = [connections(*a) + connections(*b) for a, b in keys]
+    after = [curve_along(*a) + curve_along(*b) for a, b in keys]
     same = [('Positions' in b) == ('Positions' in a) for a, b in zip(after, before)]
     out = [('curves are the same after a reload', all(same) and any('Positions' in a for a in after),
             ' '.join(str('Positions' in a) for a in after))]

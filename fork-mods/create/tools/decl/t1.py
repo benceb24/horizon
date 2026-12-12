@@ -83,6 +83,30 @@ TRACK_SHAPES = {
     "none": [[0, 0, 0, 16, 4, 16]],
 }
 
+
+
+def _fit(boxes, most=16):
+    """Horizon's shapes hold at most 16 boxes: merge the pair whose union adds the least volume
+    until they fit (only the stair-stepped diagonals need it; the outline gets a little coarser)."""
+    boxes = [list(b) for b in boxes]
+    vol = lambda b: (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2])
+    union = lambda a, b: [min(a[i], b[i]) for i in range(3)] + [max(a[i], b[i]) for i in range(3, 6)]
+    while len(boxes) > most:
+        best = None
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                u = union(boxes[i], boxes[j])
+                cost = vol(u) - vol(boxes[i]) - vol(boxes[j])
+                if best is None or cost < best[0]:
+                    best = (cost, i, j, u)
+        _, i, j, u = best
+        boxes[i] = u
+        del boxes[j]
+    return boxes
+
+
+TRACK_SHAPES = {k: _fit(v) for k, v in TRACK_SHAPES.items()}
+
 COLLIDE = [[0, 0, 0, 16, 2, 16]]
 
 BLOCKS = {
