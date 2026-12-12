@@ -479,11 +479,16 @@ impl Game<'_> {
             };
         }
         if let Some(i) = self.interactions.get(&(vehicle as i32)) {
+            // Interaction: EntityDimensions.scalable(width, height), so the default
+            // passenger attachment is on top of its box (`(0, height, 0)`).
+            let height = glam::DVec3::Y * f64::from(i.height);
             if let Some(parent) = i.vehicle {
-                return self.passenger_riding_position_inner(parent, me, own_seat, index, path);
+                return self
+                    .passenger_riding_position_inner(parent, me, own_seat, index, path)
+                    .map(|at| at + height);
             }
             let at = i.position;
-            return Some(glam::DVec3::new(at.x, at.y, at.z));
+            return Some(glam::DVec3::new(at.x, at.y, at.z) + height);
         }
         if let Some(b) = self.boats.iter().find(|b| b.id == vehicle) {
             let count = self.boat_players(vehicle).max(1) + self.boat_mobs(vehicle).len();
