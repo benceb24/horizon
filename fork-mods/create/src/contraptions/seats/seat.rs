@@ -2,9 +2,12 @@
 //!
 //! Create's `SeatEntity` is an invisible entity of its own that the sitter rides. A wasm mod has
 //! no entity types of its own, so a seat here is a `minecraft:interaction` (risk 7 of the plan),
-//! tagged [`TAG`], `0.25` wide and [`HEIGHT`] tall: a player riding it sits where Create's seat
-//! puts them (`SeatEntity.positionRider`: the seat's 0.35 passenger point, 1/16 up, less the
-//! rider's own vehicle attachment), and so does a pig.
+//! tagged [`TAG`], `0.25` wide and no height, [`LIFT`] above the seat block's bottom: a player
+//! riding it sits where Create's seat puts them (`SeatEntity.positionRider`: the seat's 0.35
+//! passenger point, 1/16 up, less the rider's own vehicle attachment), and so does a pig.
+//!
+//! The engine's area queries don't list interaction entities, so the seats are kept by UUID in
+//! the world's data ([`SEATS`]), with where each was last seen.
 //!
 //! On a contraption a seat's entity is kept on the structure with the engine's
 //! `structure_attach_entity`, made when someone sits down and dropped when they leave. Its tag
@@ -13,7 +16,7 @@
 //! (`Contraption.addPassengersToWorld`), or goes, putting them off.
 
 use mod_api::{
-    EntityRef, Host, HostSide, InteractionResult, LevelRef, MobCategory, MovingStructureId, PlayerRef, ServerHost, Tag,
+    EntityRef, Host, InteractionResult, LevelRef, MobCategory, MovingStructureId, PlayerRef, ServerHost, Tag,
 };
 
 /// The tag every seat entity carries.
@@ -21,10 +24,100 @@ pub const TAG: &str = "create.seat";
 /// The tag of a seat kept on a structure: this, then its id.
 const ON: &str = "create.seat.on.";
 
-/// The seat entity's height: Create's seat (0.35 tall) seats its rider 1/16 above its passenger
-/// point; an interaction seats it on top of its box.
-const HEIGHT: f32 = 0.4125;
+/// How far above the seat block's bottom the seat entity is: Create's seat (0.35 tall) seats its
+/// rider 1/16 above its passenger point; an interaction of no height seats it where it is.
+const LIFT: f64 = 0.4125;
 const WIDTH: f32 = 0.25;
+
+/// The seat entities of the world, by level: UUID and where each was last seen.
+#[derive(Default)]
+struct SeatList {
+    seats: Vec<(String, u128, [f64; 3])>,
+}
+
+impl crate::saved::SavedData for SeatList {
+    const FILE: &'static str = "seats.dat";
+    fn load(nbt: &mod_api::Compound) -> Self {
+        let mut seats = Vec::new();
+        if let Some(Tag::List(l)) = nbt.get(&"Seats".into()) {
+            for t in l.iter() {
+                let Tag::Compound(c) = t else { continue };
+                let dim = match c.get(&"Dim".into()) {
+                    Some(Tag::String(s)) => s.to_string_lossy(),
+                    _ => continue,
+                };
+                let (Some(Tag::Long(hi)), Some(Tag::Long(lo))) = (c.get(&"Most".into()), c.get(&"Least".into())) else {
+                    continue;
+                };
+                let uuid = ((*hi as u64 as u128) << 64) | (*lo as u64 as u128);
+                let pos = match c.get(&"Pos".into()) {
+                    Some(Tag::List(p)) => {
+                        let v: Vec<f64> = p
+                            .iter()
+                            .filter_map(|t| match t {
+                                Tag::Double(b) => Some(f64::from_bits(*b)),
+                                _ => None,
+                            })
+                            .collect();
+                        if v.len() != 3 {
+                            continue;
+                        }
+                        [v[0], v[1], v[2]]
+                    }
+                    _ => continue,
+                };
+                seats.push((dim, uuid, pos));
+            }
+        }
+        SeatList { seats }
+    }
+    fn save(&self) -> mod_api::Compound {
+        let list: Vec<Tag> = self
+            .seats
+            .iter()
+            .map(|(dim, uuid, pos)| {
+                let mut c = mod_api::Compound::new();
+                c.insert("Dim".into(), Tag::String(dim.as_str().into()));
+                c.insert("Most".into(), Tag::Long((uuid >> 64) as u64 as i64));
+                c.insert("Least".into(), Tag::Long(*uuid as u64 as i64));
+                c.insert(
+                    "Pos".into(),
+                    Tag::List(pos.iter().map(|v| Tag::Double(v.to_bits())).collect::<Vec<_>>().into()),
+                );
+                Tag::Compound(c)
+            })
+            .collect();
+        let mut nbt = mod_api::Compound::new();
+        nbt.insert("Seats".into(), Tag::List(list.into()));
+        nbt
+    }
+}
+
+static SEATS: crate::saved::Saved<SeatList> = crate::saved::Saved::new();
+
+/// Keeps a new seat entity in the list.
+fn remember(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) {
+    let (Some(uuid), Some(pos)) = (seat.uuid(host), seat.position(&*host)) else {
+        return;
+    };
+    let dim = level.dimension_id().to_owned();
+    SEATS.with_mut(&*host, |l| l.seats.push((dim, uuid, pos)));
+}
+
+/// The loaded seat entities of `level` and where they are.
+fn seats_of_level(host: &dyn ServerHost, level: LevelRef) -> Vec<(EntityRef, [f64; 3])> {
+    let dim = level.dimension_id();
+    SEATS.with(host, |l| {
+        l.seats
+            .iter()
+            .filter(|(d, _, _)| d == dim)
+            .filter_map(|(_, u, _)| {
+                let e = host.entity_by_uuid(mod_api::EntityUuid(*u))?;
+                Some((e, e.position(host)?))
+            })
+            .collect()
+    })
+}
 
 /// `DyeColor`, in Create's `AllBlocks.SEATS` order.
 pub const COLOURS: [&str; 16] = [
@@ -53,24 +146,21 @@ fn is_seat_entity(host: &dyn Host, e: EntityRef) -> bool {
 }
 
 /// The seat entities in the block at `pos` (`level.getEntitiesOfClass(SeatEntity.class, new AABB(pos))`).
-pub fn seats_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<EntityRef> {
-    let lo = pos.map(|v| v as f64);
-    let hi = lo.map(|v| v + 1.0);
-    level
-        .entities_in(host, lo, hi)
-        .unwrap_or_default()
+pub fn seats_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Vec<EntityRef> {
+    seats_of_level(host, level)
         .into_iter()
-        .filter(|e| is_seat_entity(host, *e))
+        .filter(|(_, at)| at.map(|v| v.floor() as i32) == pos)
+        .map(|(e, _)| e)
         .collect()
 }
 
 /// `SeatBlock.isSeatOccupied`.
-pub fn occupied(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+pub fn occupied(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
     !seats_at(host, level, pos).is_empty()
 }
 
 /// Who sits on the seat block at `pos`, if anyone.
-pub fn sitter_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<EntityRef> {
+pub fn sitter_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<EntityRef> {
     seats_at(host, level, pos)
         .into_iter()
         .find_map(|s| s.passengers(host).and_then(|p| p.first().copied()))
@@ -118,19 +208,21 @@ fn in_entity_tag(host: &dyn Host, id: &str, tag: &str) -> bool {
 fn summon(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3], extra: Option<&str>) -> Option<EntityRef> {
     let mut nbt = mod_api::Compound::new();
     nbt.insert("width".into(), Tag::Float(WIDTH.to_bits()));
-    nbt.insert("height".into(), Tag::Float(HEIGHT.to_bits()));
+    nbt.insert("height".into(), Tag::Float(0f32.to_bits()));
     let mut tags = vec![Tag::String(TAG.into())];
     if let Some(t) = extra {
         tags.push(Tag::String(t.into()));
     }
     nbt.insert("Tags".into(), Tag::List(tags.into()));
     let id = host.summon(level.dimension_id(), "minecraft:interaction", at, nbt)?;
-    host.entity(id)
+    let seat = host.entity(id)?;
+    remember(host, level, seat);
+    Some(seat)
 }
 
 /// `SeatBlock.sitDown`: `entity` sits on the seat block at `pos`.
 pub fn sit(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], entity: EntityRef) -> bool {
-    let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
+    let at = [pos[0] as f64 + 0.5, pos[1] as f64 + LIFT, pos[2] as f64 + 0.5];
     let Some(seat) = summon(host, level, at, None) else {
         return false;
     };
@@ -159,9 +251,9 @@ fn dye_of(host: &dyn Host, stack: Option<&mod_api::ItemStack>) -> Option<&'stati
     COLOURS.iter().copied().find(|c| *c == path)
 }
 
-/// What a use on the seat block at `click.pos` does (`SeatBlock.useItemOn`), on either side:
-/// None to pass it on.
-fn answer(host: &dyn Host, level: LevelRef, click: &mod_api::BlockClick<'_>) -> Option<Use> {
+/// What a use on the seat block at `click.pos` does (`SeatBlock.useItemOn`), on either side
+/// (`seats`: the seat entities there, on the server): None to pass it on.
+fn answer(host: &dyn Host, level: LevelRef, click: &mod_api::BlockClick<'_>, seats: &[EntityRef]) -> Option<Use> {
     let colour = colour_of(&block_id(host, level, click.pos))?;
     if crate::wrench::sneaking(host, click.player_entity_id) {
         return None;
@@ -170,7 +262,7 @@ fn answer(host: &dyn Host, level: LevelRef, click: &mod_api::BlockClick<'_>) -> 
         Some(dye) if dye != colour => return Some(Use::Dye(dye)),
         _ => {}
     }
-    match seats_at(host, level, click.pos).first() {
+    match seats.first() {
         Some(seat) => {
             let riders = seat.passengers(host).unwrap_or_default();
             if riders.first().is_some_and(|r| is_player(host, *r)) {
@@ -193,7 +285,8 @@ enum Use {
 pub fn use_on(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
     let level = host.level(click.dimension.key().id())?;
     let player = host.entity(u32::try_from(click.player_entity_id).ok()?)?;
-    match answer(&*host, level, click)? {
+    let seats = seats_at(&*host, level, click.pos);
+    match answer(&*host, level, click, &seats)? {
         Use::Dye(dye) => {
             let waterlogged = level.block_property(&*host, click.pos, "waterlogged").unwrap_or("false".into());
             let state = host.block_state_id(&format!("create:{dye}_seat[waterlogged={waterlogged}]"))?;
@@ -219,7 +312,7 @@ pub fn use_on(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Opt
 /// The client's answer to a use on a seat (`isClientSide → SUCCESS`).
 pub fn client_use(host: &dyn Host, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
     let level = host.level(click.dimension.key().id())?;
-    answer(host, level, click).map(|_| InteractionResult::Success)
+    answer(host, level, click, &[]).map(|_| InteractionResult::Success)
 }
 
 // --- Seats on contraptions. ---
@@ -235,9 +328,9 @@ fn structure_of(host: &dyn Host, e: EntityRef) -> Option<(MovingStructureId, Str
     })
 }
 
-/// Where a seat at `local` keeps its entity on the structure (the seat block's bottom centre).
+/// Where a seat at `local` keeps its entity on the structure.
 fn seat_point(local: [i32; 3]) -> [f64; 3] {
-    [local[0] as f64 + 0.5, local[1] as f64, local[2] as f64 + 0.5]
+    [local[0] as f64 + 0.5, local[1] as f64 + LIFT, local[2] as f64 + 0.5]
 }
 
 /// The seat entity kept at the seat `local` of structure `sid`, if any.
@@ -370,9 +463,44 @@ fn occludes(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
 
 // --- Once a tick. ---
 
-/// `SeatEntity.tick` for every seat near a player, and `SeatBlock.updateEntityAfterFallOn` for
-/// the mobs standing on a seat block.
+/// `SeatEntity.tick` for every seat, and `SeatBlock.updateEntityAfterFallOn` for the mobs near a
+/// player standing on a seat block.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    let dim = level.dimension_id().to_owned();
+    let mine: Vec<(u128, [f64; 3])> = SEATS.with(&*host, |l| {
+        l.seats.iter().filter(|(d, _, _)| *d == dim).map(|(_, u, p)| (*u, *p)).collect()
+    });
+    let mut gone: Vec<u128> = Vec::new();
+    let mut moved: Vec<(u128, [f64; 3])> = Vec::new();
+    for (uuid, last) in mine {
+        match host.entity_by_uuid(mod_api::EntityUuid(uuid)) {
+            Some(e) => {
+                if !tick_seat(host, level, e) {
+                    gone.push(uuid);
+                } else if let Some(at) = e.position(&*host)
+                    && at != last
+                {
+                    moved.push((uuid, at));
+                }
+            }
+            // Unloaded with its chunk, or gone while its chunk is loaded.
+            None => {
+                if level.block(&*host, last.map(|v| v.floor() as i32)).is_some() {
+                    gone.push(uuid);
+                }
+            }
+        }
+    }
+    if !gone.is_empty() || !moved.is_empty() {
+        SEATS.with_mut(&*host, |l| {
+            l.seats.retain(|(_, u, _)| !gone.contains(u));
+            for (u, at) in &moved {
+                if let Some(s) = l.seats.iter_mut().find(|s| s.1 == *u) {
+                    s.2 = *at;
+                }
+            }
+        });
+    }
     let Some(players) = level.online_players(&*host) else {
         return;
     };
@@ -389,9 +517,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 continue;
             }
             seen.push(e.id());
-            if is_seat_entity(&*host, e) {
-                tick_seat(host, level, e);
-            } else if e.vehicle(&*host).is_none() && e.on_ground(&*host) == Some(true) {
+            if e.vehicle(&*host).is_none() && e.on_ground(&*host) == Some(true) {
                 fall_on(host, level, e);
             }
         }
@@ -413,7 +539,8 @@ fn fall_on(host: &mut dyn ServerHost, level: LevelRef, e: EntityRef) {
     sit(host, level, pos, e);
 }
 
-fn tick_seat(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) {
+/// One seat's tick: false once it is gone.
+fn tick_seat(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) -> bool {
     let riders = seat.passengers(&*host).unwrap_or_default();
     if let Some((sid, tag)) = structure_of(&*host, seat) {
         let still = host.structure_attached(sid).iter().any(|a| a.entity == seat);
@@ -421,50 +548,36 @@ fn tick_seat(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) {
             if riders.is_empty() {
                 let _ = host.structure_detach_entity(seat);
                 let _ = seat.discard(host);
+                return false;
             }
-            return;
+            return true;
         }
         // The structure was put back: onto the seat block it landed on (`addPassengersToWorld`).
         let _ = seat.remove_tag(host, &tag);
         let Some(at) = seat.position(&*host) else {
-            return;
+            return true;
         };
-        let pos = [at[0].floor() as i32, (at[1] + 0.25).floor() as i32, at[2].floor() as i32];
+        let pos = at.map(|v| v.floor() as i32);
         if is_seat(&block_id(&*host, level, pos)) && !riders.is_empty() {
-            let to = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
+            let to = [pos[0] as f64 + 0.5, pos[1] as f64 + LIFT, pos[2] as f64 + 0.5];
             let _ = seat.teleport_to(host, to, None);
             for r in &riders {
                 if r.vehicle(&*host) != Some(seat) {
                     let _ = r.start_riding(host, seat, true);
                 }
             }
-            return;
+            return true;
         }
         let _ = seat.discard(host);
-        return;
+        return false;
     }
     let Some(at) = seat.position(&*host) else {
-        return;
+        return true;
     };
     let pos = at.map(|v| v.floor() as i32);
     if riders.is_empty() || !is_seat(&block_id(&*host, level, pos)) {
         let _ = seat.discard(host);
+        return false;
     }
-}
-
-/// The client's or server's use on a seat block, for the feature's hooks.
-pub fn use_item_on_block(host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> mod_api::Flow {
-    let HostSide::Server(h) = host else {
-        return mod_api::Flow::Continue;
-    };
-    if event.phase != mod_api::UsePhase::Block {
-        return mod_api::Flow::Continue;
-    }
-    match use_on(h, &event.click) {
-        Some(r) => {
-            *event.cancellation_result = r;
-            mod_api::Flow::Cancel
-        }
-        None => mod_api::Flow::Continue,
-    }
+    true
 }

@@ -89,6 +89,19 @@ impl Kind {
         }
     }
 
+    /// The block it is (what `canBeDisabledVia` gives: its item).
+    pub fn block(self) -> &'static str {
+        match self {
+            Kind::Drill => "create:mechanical_drill",
+            Kind::Saw => "create:mechanical_saw",
+            Kind::Harvester => "create:mechanical_harvester",
+            Kind::Plough => "create:mechanical_plough",
+            Kind::Psi => "create:portable_storage_interface",
+            Kind::Deployer => "create:deployer",
+            Kind::Feature(i) => crate::features::actors().get(usize::from(i)).map_or("", |a| a.block),
+        }
+    }
+
     /// A `BlockBreakingMovementBehaviour`.
     fn breaks(self) -> bool {
         !matches!(self, Kind::Harvester | Kind::Psi | Kind::Deployer | Kind::Feature(_))
@@ -311,6 +324,7 @@ pub fn start(host: &mut dyn ServerHost, id: MovingStructureId, nbt: &mut Compoun
         }
         let _ = host.set_structure_data(id, data);
     }
+    crate::contraptions::seats::controls::start(host, id);
 }
 
 /// What clients draw of the actors (`Actors`: local `Pos`, `Kind`, `Facing`; `Stalled`;
@@ -454,7 +468,31 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
     };
     let inverse = quaternion_inverse(info.pose.rotation);
     let mut stalled = false;
+    // Kinds switched off by contraption controls (`MovementContext.disabled`).
+    let off = crate::contraptions::seats::controls::disabled(&info.data);
     for (index, a) in actors.iter_mut().enumerate() {
+        if !off.is_empty() && crate::contraptions::seats::controls::actor_disabled(&off, a.kind.block()) {
+            // `onDisabledByControls` → `cancelStall`; a breaker lets go of its block.
+            if a.stall || a.data.contains_key(&"BreakingPos".into()) {
+                if let Some(p) = pos_of(&a.data, "BreakingPos") {
+                    let _ = level.set_break_progress(host, breaker_id(sid, index), p, -1);
+                }
+                a.data.remove(&"BreakingPos".into());
+                a.data.remove(&"Progress".into());
+                a.stall = false;
+            }
+            a.motion = [0.0; 3];
+            // Its position still follows, so it doesn't visit everything at once when back on.
+            let n = a.facing.normal();
+            let r = a.kind.reach();
+            let local = [
+                a.local[0] as f64 + 0.5 + n[0] as f64 * r,
+                a.local[1] as f64 + 0.5 + n[1] as f64 * r,
+                a.local[2] as f64 + 0.5 + n[2] as f64 * r,
+            ];
+            a.position = Some(info.to_world(local));
+            continue;
+        }
         let n = a.facing.normal();
         let r = a.kind.reach();
         let local = [
@@ -734,6 +772,9 @@ fn deployer_tick(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, _index
 /// `cancelStall`); deployers keep what they hold.
 pub fn stop(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound) {
     let sid = super::structure_id(nbt);
+    if let Some(sid) = sid {
+        crate::contraptions::seats::controls::stop(host, sid);
+    }
     if let Some(sid) = sid {
         for a in read_all(nbt).iter().filter(|a| a.kind == Kind::Deployer) {
             let Some(b) = host

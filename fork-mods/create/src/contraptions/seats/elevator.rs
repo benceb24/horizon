@@ -39,3 +39,13 @@ pub fn screen_key_pressed(_host: &dyn ClientHost, _event: &mut mod_api::ScreenKe
 pub fn screen_char_typed(_host: &dyn ClientHost, _event: &mut mod_api::ScreenCharTypedPreEvent<'_>) -> Flow {
     Flow::Continue
 }
+
+/// Whether a structure is an elevator's (`ElevatorContraption`).
+pub fn is_elevator(info: &mod_api::MovingStructureInfo) -> bool {
+    info.kind == KIND
+}
+
+pub const KIND: &str = "create:elevator";
+
+/// A click on an elevator's carried controls: off to the floor picked on them.
+pub fn controls_click(_host: &mut dyn ServerHost, _player: mod_api::PlayerRef, _sid: mod_api::MovingStructureId, _local: [i32; 3]) {}

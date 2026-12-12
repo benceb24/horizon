@@ -61,6 +61,7 @@ impl crate::features::Feature for Seats {
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         seat::level_tick(host, level);
+        controls::level_tick(host, level);
         elevator::level_tick(host, level);
     }
 
@@ -122,6 +123,10 @@ impl crate::features::Feature for Seats {
 
     fn kinetic(&self) -> &'static [crate::features::KineticBlock] {
         elevator::KINETIC
+    }
+
+    fn parts(&self) -> &'static [crate::features::Part] {
+        controls::PARTS
     }
 
     fn value_boxes(&self) -> &'static [crate::features::ValueBoxes] {
