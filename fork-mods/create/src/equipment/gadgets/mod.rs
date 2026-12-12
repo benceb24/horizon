@@ -24,6 +24,9 @@ pub const EXTENDO_GRIP: &str = "create:extendo_grip";
 
 /// The backtank items' keys, in `backtank::BACKTANKS` order (block drops have no `Host` to name
 /// an item by).
+/// Players who broke a block since the last level tick (see `block_drops`).
+static BROKEN_BY: std::sync::Mutex<Vec<u128>> = std::sync::Mutex::new(Vec::new());
+
 static BACKTANK_KEYS: std::sync::OnceLock<[mod_api::ItemKey; 2]> = std::sync::OnceLock::new();
 
 pub struct X1;
@@ -148,6 +151,12 @@ impl Feature for X1 {
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         cannon::tick(host, level);
+        let broken = std::mem::take(&mut *BROKEN_BY.lock().unwrap_or_else(|e| e.into_inner()));
+        for uuid in broken {
+            if let Some(player) = host.player(uuid) {
+                extendo::damage(host, player.entity());
+            }
+        }
         extendo::tick(host, level);
         backtank::breathe(host, level);
     }
@@ -193,6 +202,11 @@ impl Feature for X1 {
     /// The broken block's item keeps its air (`CopyComponentsFunction` of `BACKTANK_AIR`) and its
     /// other components (`BacktankBlock.getDrops`). A player holding the grip wears it.
     fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> Flow {
+        // `consumeDurabilityOnBreak`: no break hook reaches features with a server host, so the
+        // breaker is queued and its grip worn on the next level tick.
+        if let Some(uuid) = event.breaker {
+            BROKEN_BY.lock().unwrap_or_else(|e| e.into_inner()).push(uuid);
+        }
         let Some(block_id) = level.state_block(event.state).map(str::to_owned) else { return Flow::Continue };
         if backtank::is_backtank(&block_id)
             && let Some(data) = event.block_entity.and_then(|be| level.block_entity_data(be))

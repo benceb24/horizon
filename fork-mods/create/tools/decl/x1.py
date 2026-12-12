@@ -16,6 +16,7 @@ SHAPES = {"copper_backtank": _BACKTANK, "netherite_backtank": _BACKTANK}
 ITEMS = {
     "potato_cannon": {"components": {"minecraft:max_damage": 100, "minecraft:damage": 0}},
     "extendo_grip": {
-        "components": {"minecraft:max_damage": 200, "minecraft:damage": 0, "minecraft:rarity": "uncommon"},
+        "rarity": "uncommon",
+        "components": {"minecraft:max_damage": 200, "minecraft:damage": 0},
     },
 }
