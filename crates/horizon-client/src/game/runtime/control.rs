@@ -2076,6 +2076,8 @@ fn key_code(name: &str) -> Option<KeyCode> {
         "space" => KeyCode::Space,
         "shift" | "lshift" => KeyCode::ShiftLeft,
         "ctrl" | "control" | "lctrl" => KeyCode::ControlLeft,
+        "alt" | "lalt" => KeyCode::AltLeft,
+        "ralt" | "altgr" => KeyCode::AltRight,
         // The edit modifier on macOS (Cmd+A selects all there).
         "super" | "cmd" | "meta" => KeyCode::SuperLeft,
         "esc" | "escape" => KeyCode::Escape,

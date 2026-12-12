@@ -1577,6 +1577,37 @@ impl Game<'_> {
         });
         self.native_send(uuid, packet)
     }
+    /// A title and subtitle on that player's screen, as a mod's
+    /// `ClientboundSetTitlesAnimationPacket`, `ClientboundSetSubtitleTextPacket` and
+    /// `ClientboundSetTitleTextPacket` (Create's `BacktankUtil`): the times first (fade in, stay,
+    /// fade out in ticks; -1 keeps the client's), then the subtitle, then the title, which shows
+    /// both. False when they aren't on.
+    pub(super) fn player_title(
+        &mut self,
+        player: PlayerRef,
+        title: &Text,
+        subtitle: &Text,
+        times: [i32; 3],
+    ) -> bool {
+        let Some(uuid) = self.message_player_uuid(player) else {
+            return false;
+        };
+        let [fade_in, stay, fade_out] = times;
+        let packets = vec![
+            C::SetTitlesAnimation(play::TitlesAnimation {
+                fade_in,
+                stay,
+                fade_out,
+            }),
+            C::SetSubtitleText(play::Text {
+                text: component_nbt(&subtitle.component()),
+            }),
+            C::SetTitleText(play::Text {
+                text: component_nbt(&title.component()),
+            }),
+        ];
+        self.native_send_all(uuid, packets)
+    }
     /// The server's tick rate (20 unless `/tick rate` changed it) and the
     /// milliseconds its ticks took on average lately, as `/tick query`
     /// reports them. The ticks a second it keeps up is the rate, or

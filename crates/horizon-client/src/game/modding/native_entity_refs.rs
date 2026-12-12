@@ -287,8 +287,16 @@ impl Game<'_> {
             return None;
         }
         let mut ids = self.listed_entities_in(bounds);
+        // Kept entities: displays (a point at their feet) and interactions (their
+        // width-by-height box, as `Interaction.getDimensions`).
         ids.extend(self.others.iter().filter_map(|entity| {
-            (entity.id != 0 && bounds.intersects(entity.display_bounds()?)).then_some(entity.id)
+            let body = entity.display_bounds().or_else(|| {
+                entity
+                    .interaction
+                    .as_ref()
+                    .map(|state| state.bounds(entity.position))
+            })?;
+            (entity.id != 0 && bounds.intersects(body)).then_some(entity.id)
         }));
         self.append_dragon_query_ids(bounds, false, &mut ids);
         ids.extend(
@@ -363,6 +371,11 @@ impl Game<'_> {
             bounds
                 .intersects(self.native_client_display_bounds(handle)?)
                 .then_some(id)
+        }));
+        // Tracked interactions, held outside the entity lists, by id with the displays.
+        ids.extend(self.interactions.iter().filter_map(|(&id, interaction)| {
+            let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
+            bounds.intersects(interaction.bounds()).then_some(id)
         }));
         ids[first_display..].sort_unstable();
         self.append_dragon_query_ids(bounds, false, &mut ids);

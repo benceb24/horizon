@@ -248,6 +248,20 @@ impl RenderAssets for Game<'_> {
         );
         self.native_model(id)
     }
+    fn block_state_models(
+        &self,
+        state: mod_api::BlockState,
+        pos: [i32; 3],
+    ) -> Result<Vec<ModelRef>, ModelError> {
+        mod_api::__private::check_access(
+            "block_state_models",
+            mod_api::__private::LoadAccess::PublishedResources,
+        );
+        let state = state
+            .try_into_engine(&())
+            .map_err(|_| ModelError::UnknownModel)?;
+        self.pack.render.block_state_models(state, pos)
+    }
     fn render_pipeline(&self, id: &Identifier) -> Result<RenderPipelineRef, RenderPipelineError> {
         mod_api::__private::check_access(
             "render_pipeline",

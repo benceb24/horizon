@@ -1991,6 +1991,8 @@ struct Game<'a> {
     entity_reach: f64,
     block_reach: f64,
     client_targeting: std::cell::Cell<mod_api::ClientTargeting>,
+    /// `ClientHost::set_block_pick_miss`: the window's block pick is a miss while set.
+    block_pick_miss: std::cell::Cell<bool>,
     /// The part of a right click a guest's packet asks for (game/network/lan_actions/interaction.rs).
     guest_use: Option<GuestUse>,
     /// The last `use_hand` that ended the click did so with `FAIL`, which
@@ -2636,8 +2638,18 @@ impl Game<'_> {
         if let Some(hit) = self.forced_hit {
             return Some(hit);
         }
+        if self.block_pick_miss.get() {
+            return None;
+        }
         if let Some(hit) = self.tick_hit.get() {
             return hit;
+        }
+        self.pick_ray()
+    }
+    /// `pick` without the cached tick target or a mod's forced miss: the block the ray meets.
+    fn pick_ray(&self) -> Option<Hit> {
+        if let Some(hit) = self.forced_hit {
+            return Some(hit);
         }
         let (origin, dir) = self.aim()?;
         // GameRenderer.pick: the block ray runs out to the larger of the two
@@ -12134,6 +12146,7 @@ impl<'a> Game<'a> {
             entity_reach: 3.0,
             block_reach: 4.5,
             client_targeting: Default::default(),
+            block_pick_miss: Default::default(),
             guest_use: None,
             use_failed: false,
             block_use_original: Vec::new(),

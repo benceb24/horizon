@@ -121,9 +121,10 @@ contents of a filled bottle and its last item type, store `input.held.to_nbt(hos
 compound field. `ItemStack::from_nbt(host, data)` restores the item and its complete component patch;
 storing only the potion ID would lose custom effects, names and colors.
 
-Publish just the fields clients should see from `BlockEntityPart::block_entity_update_tag`. Use a
-single nested compound (including an explicit empty value when clearing the contents), so updating
-it replaces the previous value. A matching client sees the result through
+Publish just the fields clients should see from `BlockEntityPart::block_entity_update_tag`. The
+client's copy then holds exactly that tag, as vanilla's `loadWithComponents` reads every field
+again: a field left out of a later tag is gone from the copy too (an empty tag changes nothing). A
+matching client sees the result through
 `block_entity_data_received`, `BlockEntityRef::data` or the entity's `nbt` in `block_entity_submit`
 (for example, to draw a liquid color). The usual content registry and manifest-side checks still apply.
 A vanilla peer permitted by those checks receives the vanilla block and level without the mod holder
