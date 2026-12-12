@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use mod_api::{
     BlockEntityDrawContext, BlockState, Compound, HostBlockStates, Identifier, ModelRef,
-    StandaloneModelForm, TerrainModelOptions,
+    StandaloneModelForm, TerrainModelOptions, TerrainUvShift,
 };
 
 use crate::kinetics::geometry::{Axis, Dir};
@@ -352,6 +352,33 @@ pub fn degrees_per_tick(speed: f32) -> f32 {
 }
 
 /// Draw a kinetic block entity.
+/// `BeltRenderer`'s scroll of a belt part's sprite, in units of the `_scroll` sprite's height:
+/// `speed * renderTick * axisDirection / 504` (half a turn further on the bottom), its fraction
+/// times the sprite's height times 0.5 (0.375 on a slope). `time` is the animation clock in ticks.
+pub fn belt_scroll(
+    speed: f32,
+    time: f64,
+    facing: Dir,
+    slope: crate::logistics::belt::Slope,
+    bottom: bool,
+) -> f32 {
+    use crate::logistics::belt::Slope;
+    let diagonal = slope.diagonal();
+    let downward = slope == Slope::Downward;
+    let sideways = slope == Slope::Sideways;
+    let along_x = facing.axis() == Axis::X;
+    let step = if facing.positive() { 1.0 } else { -1.0 };
+    let time = time as f32 * step;
+    let mut speed = speed;
+    if diagonal && (downward ^ along_x) || !sideways && !diagonal && along_x || sideways && !facing.positive() {
+        speed = -speed;
+    }
+    let mult = if diagonal { 0.375 } else { 0.5 };
+    let mut scroll = (speed * time) as f64 / 504.0 + if bottom { 0.5 } else { 0.0 };
+    scroll -= scroll.floor();
+    (scroll * mult) as f32
+}
+
 pub fn draw(
     host: &dyn mod_api::ClientHost,
     models: &Models,
@@ -656,10 +683,30 @@ pub fn draw(
             } else {
                 vec![format!("belt_{base}"), format!("belt_{base}_bottom")]
             };
-            for m in names {
-                if let Some(m) = models.get(&m, Dir::South) {
-                    let _ = draw.terrain_model(m, TerrainModelOptions::default());
+            // `BeltRenderer`: a moving belt's surface scrolls (`shiftUVScrolling` onto the
+            // `_scroll` sprite, twice the height of the belt's own).
+            let scrolling = speed != 0.0;
+            let time = draw.animation_time();
+            for (i, m) in names.iter().enumerate() {
+                let Some(model) = models.get(m, Dir::South) else {
+                    continue;
+                };
+                let bottom = i == 1;
+                if !scrolling {
+                    let _ = draw.terrain_model(model, TerrainModelOptions::default());
+                    continue;
                 }
+                let (source, target) = if diagonal {
+                    ("create:block/belt_diagonal", "create:block/belt_diagonal_scroll")
+                } else if bottom {
+                    ("create:block/belt_offset", "create:block/belt_scroll")
+                } else {
+                    ("create:block/belt", "create:block/belt_scroll")
+                };
+                let offset = belt_scroll(speed, time, facing, slope, bottom);
+                let options = TerrainModelOptions::default()
+                    .with_uv_shift(TerrainUvShift::new(source, target, [1.0, 0.5], [0.0, offset]));
+                let _ = draw.terrain_model(model, options);
             }
             draw.pop();
             if prop("casing").as_deref() == Some("true") {
@@ -739,6 +786,10 @@ pub fn draw(
                     }
                     return;
                 }
+            }
+            if scrolling {
+                // The scroll moves every frame: nothing is kept.
+                return;
             }
         }
         Look::Drill => {
@@ -995,6 +1046,12 @@ pub fn draw(
             }
         }
     }
+    // A weighted ejector's lid and flying items move (its feature draws them after this).
+    if state_is(host, state, crate::logistics::more::ejector::ID)
+        && crate::logistics::more::ejector::animating(nbt)
+    {
+        return;
+    }
     draw.keep();
 }
 
@@ -1192,6 +1249,17 @@ pub fn draw_depot(
     nbt: &Compound,
     draw: &mut dyn BlockEntityDrawContext,
 ) {
+    depot_items(host, nbt, draw);
+    draw.keep();
+}
+
+/// `DepotRenderer.renderItemsOf`: the stacks in `Display` lying on a depot's top (the held
+/// one in the middle, the outputs around it).
+pub fn depot_items(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) {
     let stacks = crate::processing::items::read_display(host, nbt);
     draw.push();
     draw.translate([0.5, 15.0 / 16.0, 0.5]);
@@ -1216,7 +1284,6 @@ pub fn draw_depot(
         draw.pop();
     }
     draw.pop();
-    draw.keep();
 }
 
 /// `FluidTankRenderer`: the controller draws its structure's fluid, a puddle at least, inside
