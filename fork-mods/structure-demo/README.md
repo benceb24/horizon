@@ -20,7 +20,12 @@ and its test in a real game. A WebAssembly mod against this checkout's mod API.
   of radius 8 to the left (turning to face north) and 20 blocks north.
 - `/structdemo poses`: logs each tick's pose of every moving demo structure into the game log with
   `Host::log` (`[structdemo] structdemo pose #1 tick 12 at ...`); again to stop.
-- `/structdemo status`: the level's structures and where they are.
+- `/structdemo carry <pos> <dx>`: moves the vehicle with a rider nearest `pos` `dx` blocks east
+  with `entity_teleport_to` and says where the vehicle and its riders are after.
+- `/structdemo throw <pos>`: spawns a snowball thrown straight up (`spawn_entity`,
+  `SpawnBody::Thrown`).
+- `/structdemo status`: the level's structures and where they are, with each seat, where the
+  structure keeps it and where its riders are.
 - `/structdemo stop`: puts back every demo structure of the level now, also one a save brought
   back still spinning (found again with `level_structures` and its kind).
 
@@ -36,3 +41,13 @@ cd fork-mods/structure-demo && ../../target/debug/cargo-horizon-mod horizon-mod 
 
 Copy `target/horizon-mod/structdemo.hmod` into the instance's `horizon-mods/` and turn it on
 (`mod.structdemo:true` in `horizon-mods.txt`). Stand on the floor while it spins to ride it.
+
+## In-game check
+
+`python3 ingame_check.py --target <dir with horizon-client and horizon-ctl>` drives a real
+player through every scene in an offscreen game (its own Xvfb display, a scratch game dir under
+`.local/e0-ingame`) and prints PASS/FAIL lines: the fast floor (standing, walking, jumping; a
+pig and a stick on it), the turn standing and seated, a pig on a seat, a passenger after
+`entity_teleport_to`, a thrown spawn, `Host::log`, and a seat after a save and reload.
+Screenshots go to `--shots`; the per-frame pose log (`HORIZON_STRUCTURE_FRAME_LOG`) is saved as
+`frames.log` in the work dir.

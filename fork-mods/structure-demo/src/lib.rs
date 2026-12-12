@@ -16,6 +16,10 @@
 //!   circle of radius 8 to the left (it turns to face north as it goes) and 20 blocks north.
 //! - `/structdemo poses` logs each tick's pose of every moving demo structure into the game
 //!   log (`Host::log`), for comparing with what a client draws; again to stop.
+//! - `/structdemo carry <pos> <dx>` moves the vehicle with a rider nearest `pos` `dx` blocks
+//!   east with `entity_teleport_to`, and says where the vehicle and its riders are after.
+//! - `/structdemo throw <pos>` spawns a snowball thrown straight up at `pos`
+//!   (`spawn_entity` with `SpawnBody::Thrown`).
 //! - `/structdemo status` says where each structure of the level is.
 //! - `/structdemo stop` puts back every demo structure of the level at once, also those a save
 //!   brought back (found by `level_structures` and their kind).
@@ -186,6 +190,8 @@ impl Hooks for Mod {
             mod_api::Command::new("structdemo fast <pos:block_pos> <ticks:integer>"),
             mod_api::Command::new("structdemo turn <pos:block_pos>"),
             mod_api::Command::new("structdemo poses"),
+            mod_api::Command::new("structdemo carry <pos:block_pos> <dx:integer>"),
+            mod_api::Command::new("structdemo throw <pos:block_pos>"),
             mod_api::Command::new("structdemo status"),
             mod_api::Command::new("structdemo stop"),
         ]);
@@ -220,6 +226,31 @@ impl Hooks for Mod {
             for id in ids {
                 if let Some(info) = host.structure_info(id) {
                     let p = info.pose.position;
+                    for seat in host.structure_attached(id) {
+                        let at = seat.entity.position(host);
+                        let want = info.to_world(seat.local);
+                        let riders: Vec<String> = seat
+                            .entity
+                            .passengers(&*host)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter_map(|r| r.position(&*host))
+                            .map(|p| format!("[{:.2}, {:.2}, {:.2}]", p[0], p[1], p[2]))
+                            .collect();
+                        say(
+                            host,
+                            format!(
+                                "structdemo: #{} seat {} at {:?} kept at {:.2} {:.2} {:.2} riders [{}]",
+                                id.raw(),
+                                seat.entity.id(),
+                                at.map(|a| a.map(|v| (v * 100.0).round() / 100.0)),
+                                want[0],
+                                want[1],
+                                want[2],
+                                riders.join(", ")
+                            ),
+                        );
+                    }
                     say(
                         host,
                         format!(
@@ -246,7 +277,7 @@ impl Hooks for Mod {
                 {
                     let _ = host.set_structure_motion(id, StructureMotion::default());
                     for seat in host.structure_attached(id) {
-                        let _ = host.entity_discard(seat.entity);
+                        let _ = seat.entity.discard(host);
                     }
                     let result = host.disassemble_structure(id);
                     say(
@@ -260,6 +291,52 @@ impl Hooks for Mod {
         let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
             return Flow::Continue;
         };
+        if verb == "carry" {
+            let dx = match event.command.argument("dx") {
+                Some(CommandArgumentValue::Integer(dx)) => f64::from(*dx),
+                _ => 0.0,
+            };
+            let c = pos.map(|v| f64::from(v) + 0.5);
+            let near = level
+                .entities_in(&*host, [c[0] - 3.0, c[1] - 3.0, c[2] - 3.0], [c[0] + 3.0, c[1] + 3.0, c[2] + 3.0])
+                .unwrap_or_default();
+            let vehicle = near
+                .into_iter()
+                .find(|e| e.passengers(&*host).is_some_and(|p| !p.is_empty()));
+            let Some(vehicle) = vehicle else {
+                say(host, "structdemo: carry: no vehicle with a rider near".into());
+                return Flow::Cancel;
+            };
+            let from = vehicle.position(&*host).unwrap_or(c);
+            let moved = vehicle.teleport_to(host, [from[0] + dx, from[1], from[2]], None);
+            let round = |p: Option<[f64; 3]>| p.map(|a| a.map(|v| (v * 100.0).round() / 100.0));
+            let line = format!("structdemo: carry moved {moved} vehicle at {:?}", round(vehicle.position(&*host)));
+            say(host, line);
+            for rider in vehicle.passengers(&*host).unwrap_or_default() {
+                let line = format!(
+                    "structdemo: carry rider {} at {:?} riding {}",
+                    rider.id(),
+                    round(rider.position(&*host)),
+                    rider.vehicle(&*host) == Some(vehicle)
+                );
+                say(host, line);
+            }
+            return Flow::Cancel;
+        }
+        if verb == "throw" {
+            let c = pos.map(|v| f64::from(v) + 0.5);
+            let stack = mod_api::Identifier::from_parts("minecraft", "snowball")
+                .ok()
+                .and_then(|id| host.item_key(&id))
+                .and_then(|key| mod_api::ItemStack::new(key, 4));
+            let made = stack.and_then(|item| {
+                let mut spawn = mod_api::EntitySpawn::new(mod_api::SpawnBody::Thrown { item });
+                spawn.velocity = [0.0, 0.6, 0.0];
+                level.spawn_entity(host, "minecraft:snowball", c, &spawn)
+            });
+            say(host, format!("structdemo: throw spawned {:?}", made.map(|e| e.id())));
+            return Flow::Cancel;
+        }
         let ticks = match event.command.argument("ticks") {
             Some(CommandArgumentValue::Integer(ticks)) => *ticks,
             // The turn scene's whole path at 1 block a tick.
@@ -362,7 +439,7 @@ impl Hooks for Mod {
             let _ = host.set_structure_motion(job.id, StructureMotion::default());
             // The seat goes with the floor.
             for seat in host.structure_attached(job.id) {
-                let _ = host.entity_discard(seat.entity);
+                let _ = seat.entity.discard(host);
             }
             match host.disassemble_structure(job.id) {
                 Ok(report) => log_line(
