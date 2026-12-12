@@ -70,6 +70,19 @@ fn solid(host: &dyn ClientHost, level: LevelRef, pos: [i32; 3]) -> Option<bool> 
     Some(!matches!(id, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water" | "minecraft:lava"))
 }
 
+fn face_normal(face: mod_api::BlockFace) -> [i32; 3] {
+    use mod_api::BlockFace::*;
+    match face {
+        Down => [0, -1, 0],
+        Up => [0, 1, 0],
+        North => [0, 0, -1],
+        South => [0, 0, 1],
+        West => [-1, 0, 0],
+        East => [1, 0, 0],
+        _ => [0, 0, 0],
+    }
+}
+
 /// Walks the blocks along a ray (voxel traversal) until `stop` says so: the block and the face
 /// it was entered by (axis, sign of the face's normal).
 pub fn walk(eye: [f64; 3], dir: [f64; 3], range: f64, mut stop: impl FnMut([i32; 3]) -> bool) -> Option<([i32; 3], Option<(usize, i32)>)> {
@@ -156,7 +169,22 @@ pub fn client_tick(host: &mut dyn ClientHost) {
             let axis = (0..3).find(|i| f[*i] != 0);
             (p, axis.map(|a| (a, f[a])))
         });
-        let hit = hit.or_else(|| walk(eye, dir, 75.0, |p| solid(&*host, level, p).unwrap_or(true)));
+        // `RaycastHelper.rayTraceRange(level, player, 75)`: an outline clip, so a torch or a
+        // slab is hit by its shape, not its whole cell.
+        let hit = hit.or_else(|| {
+            let to = [0, 1, 2].map(|i| eye[i] + dir[i] * 75.0);
+            let clip = level.clip(&*host, eye, to, mod_api::ClipBlock::Outline, mod_api::ClipFluid::None);
+            match clip {
+                Some(h) if h.miss => None,
+                Some(h) => {
+                    let n = face_normal(h.face);
+                    let axis = (0..3).find(|i| n[*i] != 0);
+                    Some((h.block, axis.map(|a| (a, n[a]))))
+                }
+                // The host couldn't clip (a column it doesn't hold): whole cells.
+                None => walk(eye, dir, 75.0, |p| solid(&*host, level, p).unwrap_or(true)),
+            }
+        });
         q.selected = hit.map(|(mut p, face)| {
             // A vertical face of a block that can't be replaced selects the block beyond it.
             if let Some((1, s)) = face {

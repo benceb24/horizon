@@ -59,7 +59,14 @@ pub fn right_click_block(host: HostSide, event: &mut mod_api::RightClickBlockEve
     }
 }
 
+/// Client ticks since the table screen was last drawn: a closed menu (no screen at all draws
+/// nothing here) drops its state, so the next open reads the folder again (`init`).
+static UNSEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn client_tick(host: &mut dyn ClientHost) {
+    if UNSEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 5 && UI.lock().unwrap().take().is_some() {
+        *DATA.lock().unwrap() = [0; 4];
+    }
     for (name, table) in std::mem::take(&mut *OUTBOX.lock().unwrap()) {
         super::files::start_upload(host, &name, table);
     }
@@ -143,6 +150,7 @@ pub fn screen_render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPos
         }
         return;
     }
+    UNSEEN.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut guard = UI.lock().unwrap();
     let ui = guard.get_or_insert_with(|| new_ui(host));
     let data = *DATA.lock().unwrap();

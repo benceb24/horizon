@@ -169,13 +169,16 @@ def open_table(table):
 
 
 def menu_slot_of(item):
-    """The table menu's slot id of the player's stack of `item` (menu: 2 table slots, then the
-    inventory rows, then the hotbar)."""
+    """horizon-ctl's client slot id of the player's stack of `item` (the player's own slots keep
+    their inventory ids; the table's two slots are TABLE_IN and TABLE_OUT)."""
     for s in inv_slots():
         if s['item'] == item:
-            i = s['slot']
-            return 2 + (i - 9) if i >= 9 else 2 + 27 + i
+            return s['slot']
     return None
+
+
+# horizon-ctl numbers a menu's container slots from 300.
+TABLE_IN, TABLE_OUT = 300, 301
 
 
 def table_origin():
@@ -191,7 +194,7 @@ def upload(table, pick=None, shot_name=None):
     open_table(table)
     slot = menu_slot_of('create:empty_schematic')
     ctl('click-slot', slot)
-    ctl('click-slot', 0)
+    ctl('click-slot', TABLE_IN)
     time.sleep(0.5)
     left, top = table_origin()
     if pick:
@@ -211,7 +214,7 @@ def upload(table, pick=None, shot_name=None):
     if shot_name:
         shot(shot_name + '_done', hud=True)
     # The schematic into the inventory.
-    ctl('click-slot', 1, 'shift')
+    ctl('click-slot', TABLE_OUT, 'shift')
     time.sleep(0.3)
     ctl('close', check=False)
     time.sleep(0.5)
