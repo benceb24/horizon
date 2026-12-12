@@ -486,6 +486,8 @@ pub fn place(
             set.push(("facing", face.opposite().name()));
             set.push(("wall", if wall { "true" } else { "false" }));
             set.push(("powered", "false"));
+            // `registerDefaultState`: medium (the port's default state is the first value).
+            set.push(("size", "medium"));
         }
         Rule::Down => set.push(("facing", "down")),
         Rule::Tunnel => {

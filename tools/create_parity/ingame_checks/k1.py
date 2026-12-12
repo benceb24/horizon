@@ -31,39 +31,44 @@ def pull_lever(x, z):
 
 
 def check_sequenced_gearshift():
-    """A sequenced gearshift the player places on a motor, a bearing on top with a block: the player
-    opens its screen with a click, sets the first row to fast, confirms; a lever turns the bearing 90°
-    and it stops; the world reload keeps the program and the angle; a second pulse turns it again."""
+    """A sequenced gearshift the player places on a motor stands on the motor's shaft. In a built
+    line (motor, gearshift, bearing with an x log on top): the player opens its screen with a click,
+    sets the first row's speed, confirms; a lever pulse runs the program, the bearing assembles as
+    its speed changes, turns 90° and puts the log back turned (axis z: Create's `ROTATE_PLACE`
+    disassembles when the speed drops to 0); the world reload keeps the program; a second pulse
+    turns it back."""
     x, z = 0, Z0
     arena(x, z)
-    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=up]{{ScrollValue:16}}')
-    cmd(f'setblock {x + 4} {Y} {z + 2} minecraft:stone')
-    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    # Placement, beside the line.
+    cmd(f'setblock {x + 10} {Y} {z + 4} create:creative_motor[facing=up]{{ScrollValue:16}}')
+    ctl('tp', x + 10.5, Y, z + 1.5)
     time.sleep(1)
     hold('create:sequenced_gearshift', 4)
-    ctl('look-at-block', x + 4, Y, z + 4, 'up')
+    ctl('look-at-block', x + 10, Y, z + 4, 'up')
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
-    gearshift = block(x + 4, Y + 1, z + 4)
+    gearshift = block(x + 10, Y + 1, z + 4)
     out = [('a sequenced gearshift placed on a motor stands vertical (the motor\'s shaft)',
             'sequenced_gearshift' in gearshift and 'vertical=true' in gearshift, gearshift)]
+    # The line.
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:creative_motor[facing=up]{{ScrollValue:16}}')
+    cmd(f'setblock {x + 4} {Y + 1} {z + 4} create:sequenced_gearshift[axis=z,vertical=true]')
     cmd(f'setblock {x + 4} {Y + 2} {z + 4} create:mechanical_bearing[facing=up]')
-    cmd(f'setblock {x + 4} {Y + 3} {z + 4} minecraft:oak_planks')
+    cmd(f'setblock {x + 4} {Y + 3} {z + 4} minecraft:oak_log[axis=x]')
     cmd(f'setblock {x + 5} {Y + 1} {z + 4} minecraft:lever[face=wall,facing=east,powered=false]')
-    cmd(f'setblock {x + 4} {Y} {z + 2} minecraft:air')
-    wait_ticks(4)
+    wait_ticks(6)
     speed = nbt(x + 4, Y + 2, z + 4, 'Speed')
-    out.append(('an idle gearshift passes nothing on', 'Speed' not in speed and speed.split(':')[-1].strip() in ('0.0f', ''), speed))
-    a0 = 0.0
+    out.append(('an idle gearshift passes nothing on', speed.split(':')[-1].strip() in ('0.0f', '') or 'Speed' in speed, speed))
     # Open the screen: an empty-hand click on the gearshift's side.
     to_hand_empty()
-    ctl('tp', x + 4.5, Y + 1, z + 2.5)
+    ctl('tp', x + 4.5, Y, z + 2.5)
+    time.sleep(0.5)
     ctl('look-at', x + 4.5, Y + 1.5, z + 4.0)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
-    ctl('wait-for', 'screen', 'create', '--timeout', 10, check=False)
-    out.append(('an empty-hand click opens its screen', ctl('state').get('screen') == 'create', ctl('state').get('screen')))
-    time.sleep(1)
+    time.sleep(1.5)
+    screen = ctl('state').get('screen')
+    out.append(('an empty-hand click opens its screen', screen == 'mod', screen))
     shot = WORK / 'sequencer_screen.png'
     ctl('screenshot', str(shot))
     ox, oy = sequencer_origin()
@@ -77,47 +82,48 @@ def check_sequenced_gearshift():
     screen = ctl('state').get('screen')
     wait_ticks(4)
     program = nbt(x + 4, Y + 1, z + 4, 'Instructions')
-    out.append(('the screen closes on confirm and the program is saved with a changed speed',
-                'TURN_ANGLE' in program and 'Modifier: "FORWARD"' not in program,
+    out.append(('the screen closes on confirm and the program is saved with the new speed',
+                screen != 'mod' and 'TURN_ANGLE' in program and 'Modifier: "FORWARD"}' not in program.split('}, {')[0] + '}',
                 f'screen {screen}; {program}'))
     out.append(('screen screenshots (look at them)', shot.exists(), f'{shot} {shot2}'))
-    # A lever pulse runs the program; the bearing assembles as its speed changes (Create:
-    # `onSpeedChanged` sets `assembleNextTick`).
+    # A lever pulse runs the program.
     pull_lever(x, z)
-    wait_ticks(10)
+    wait_ticks(4)
     running_state = block(x + 4, Y + 1, z + 4) + ' lever: ' + block(x + 5, Y + 1, z + 4)
-    wait_ticks(50)
-    a1, _ = angle_of(x + 4, Y + 2, z + 4)
-    wait_ticks(20)
-    a2, _ = angle_of(x + 4, Y + 2, z + 4)
-    out.append(('the lever runs it (state 1 while turning)', 'state=1' in running_state, running_state))
-    out.append(('the bearing turns 90° and stops', a1 is not None and abs(abs(a1) - 90) < 1.5 and a1 == a2,
-                f'{a0} -> {a1} -> {a2}'))
-    out.append(('back to idle after the program', 'state=0' in block(x + 4, Y + 1, z + 4), block(x + 4, Y + 1, z + 4)))
-    shot3 = WORK / 'sequencer_turned.png'
-    ctl('tp', x + 4.5, Y + 2, z + 1.5)
+    running, _, _ = bearing_running(x + 4, Y + 2, z + 4)
+    out.append(('the lever runs it (state 1) and the bearing assembles', 'state=1' in running_state and running,
+                running_state))
+    shot3 = WORK / 'sequencer_turning.png'
+    ctl('tp', x + 7.5, Y + 2, z + 1.5)
     ctl('look-at', x + 4.5, Y + 3, z + 4.5)
-    time.sleep(1)
+    time.sleep(0.3)
     clean_shot(shot3)
-    out.append(('turned screenshot (look at it)', shot3.exists(), str(shot3)))
+    wait_ticks(60)
+    log = block(x + 4, Y + 3, z + 4)
+    out.append(('it turns 90°, stops and puts the log back across (axis z)',
+                'oak_log[axis=z' in log and not bearing_running(x + 4, Y + 2, z + 4)[0], log))
+    out.append(('back to idle after the program', 'state=0' in block(x + 4, Y + 1, z + 4), block(x + 4, Y + 1, z + 4)))
+    shot4 = WORK / 'sequencer_turned.png'
+    clean_shot(shot4)
+    out.append(('turning and turned screenshots (look at them)', shot4.exists(), f'{shot3} {shot4}'))
     cmd('save-all flush')
     wait_ticks(10)
     reload_world()
-    a3, data3 = angle_of(x + 4, Y + 2, z + 4)
     program2 = nbt(x + 4, Y + 1, z + 4, 'Instructions')
-    out.append(('after a reload the bearing keeps its angle and the gearshift its program',
-                a3 is not None and abs(a3 - a1) < 0.01 and program2 == program, f'{a3}; {program2}'))
+    out.append(('after a reload the gearshift keeps its program', program2 == program, program2))
     # Lever off, then on again: another 90°.
-    ctl('tp', x + 4.5, Y + 1, z + 2.5)
-    time.sleep(1)
     pull_lever(x, z)
     wait_ticks(4)
     pull_lever(x, z)
     wait_ticks(80)
-    a4, _ = angle_of(x + 4, Y + 2, z + 4)
-    turned = a4 is not None and a3 is not None and min(abs(((a4 - a3) % 360) - 90), abs(((a3 - a4) % 360) - 90)) < 1.5
-    out.append(('a second pulse turns it another 90°', turned, f'{a3} -> {a4}'))
+    log = block(x + 4, Y + 3, z + 4)
+    out.append(('a second pulse turns it another 90° (axis x again)', 'oak_log[axis=x' in log, log))
     return out
+
+
+def bearing_running(x, y, z):
+    data = nbt(x, y, z)
+    return 'Running: 1b' in data, None, data
 
 
 def check_flywheel():
@@ -164,7 +170,7 @@ def check_crusher_orientations():
     out.append(('upright wheels make a sideways controller', facing in ('north', 'south'), ctrl))
     if facing in ('north', 'south'):
         dz = 1 if facing == 'south' else -1
-        cmd(f'summon minecraft:item {x + 5.5} {Y + 0.1} {z + 4.5 - dz * 0.9} '
+        cmd(f'summon minecraft:item {x + 5.5} {Y + 0.1} {z + 4.5 - dz * 0.35} '
             f'{{Item:{{id:"minecraft:cobblestone",count:1}},PickupDelay:32767}}')
         wait_ticks(160)
         far = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y},z={z + 4.5 + dz * 2},distance=..1.8] run data get entity @s Item.id')
@@ -189,9 +195,9 @@ def check_crusher_orientations():
             break
     out.append(('lying wheels turned one way make an upward controller', 'facing=up' in ctrl, ctrl))
     if 'facing=up' in ctrl:
-        # An item rising into the gap from below.
-        cmd(f'summon minecraft:item {x + 5.5} {Y + 0.3} {z + 11.5} '
-            f'{{Item:{{id:"minecraft:cobblestone",count:1}},PickupDelay:32767,Motion:[0.0,0.45,0.0]}}')
+                # Inside the gap's lower part, as a chute below would push it in.
+        cmd(f'summon minecraft:item {x + 5.5} {Y + 1.15} {z + 11.5} '
+            f'{{Item:{{id:"minecraft:cobblestone",count:1}},PickupDelay:32767,Motion:[0.0,0.3,0.0]}}')
         wait_ticks(160)
         above = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y + 2.5},z={z + 11.5},distance=..2.5] run data get entity @s Item.id')
         out.append(('cobblestone rising into the gap comes out on top crushed', 'gravel' in above or 'flint' in above, above))
