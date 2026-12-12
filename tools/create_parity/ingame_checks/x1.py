@@ -1,5 +1,286 @@
-"""In-game checks of package X1 (see ingame.py; helpers in ingame_lib.py)."""
+"""In-game checks of package X1: potato cannon, extendo grip, backtank (see ingame.py; helpers in
+ingame_lib.py).
+
+- `cannon`: a survival player fires the cannon at a pig, a zombie and an armour stand. Potatoes
+  take 5 health, carrots 4, the reload stops a second shot, the ammo and the cannon's durability
+  go down, the armour stand ignores the hit (Create's damage type doesn't break stands), a potato
+  dropped on the floor doesn't plant (Create 6.0.10 on NeoForge: vanilla crops aren't
+  `SpecialPlantable`), a melon places a melon block. Screenshots of a potato in flight.
+- `backtank`: a backtank placed by the player under a turning shaft fills (5 air a tick at 256 rpm),
+  keeps its air over a reload, is put on by an empty-handed click, and worn with a diving helmet
+  keeps the player breathing under water while its air goes down once a second; the HUD shows the
+  air left. Worn, it pays for a cannon shot (4 air) instead of the cannon's durability.
+- `extendo`: the grip in the off hand adds 3 to the block and entity reach, both hands 5; the player
+  places and breaks blocks 7 blocks away, which the grip pays for (durability or backtank air).
+
+Screenshots go to .local/create-95/shots/x1 (CREATE_SHOTS overrides).
+"""
+import os
+import re
+import time
+from pathlib import Path
+
 from ingame_lib import *  # noqa: F401,F403
 
-CHECKS = {}
+SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/x1'))
+
+
+def shot(name, hud=False):
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    path = SHOTS / f'{name}.png'
+    if hud:
+        ctl('screenshot', str(path))
+    else:
+        clean_shot(path)
+    return str(path)
+
+
+def num(text, default=None):
+    m = re.search(r'(-?\d+(?:\.\d+)?)[fdbsL]?\s*$', text.strip())
+    return float(m.group(1)) if m else default
+
+
+def health(selector):
+    return num(cmd(f'data get entity {selector} Health'))
+
+
+def held_damage(slot='SelectedItem'):
+    out = cmd(f'data get entity @s {slot}')
+    m = re.search(r'"minecraft:damage":\s*(\d+)', out)
+    return int(m.group(1)) if m else 0
+
+
+def worn_air():
+    out = cmd('data get entity @s equipment.chest')
+    m = re.search(r'"create:backtank_air":\s*(\d+)', out)
+    return int(m.group(1)) if m else None
+
+
+def fire_at(target, wait=1.5):
+    ctl('look-at', *target)
+    time.sleep(0.4)
+    ctl('mouse', 'right', 'click')
+    time.sleep(wait)
+
+
+def check_cannon():
+    x, z = 400, 0
+    arena(x, z)
+    out = []
+    cmd('kill @e[type=!player,distance=..40]')
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd(f'summon minecraft:pig {x + 8.5} {Y} {z + 8.5} {{NoAI:1b,PersistenceRequired:1b}}')
+    cmd('item replace entity @s hotbar.0 with create:potato_cannon')
+    cmd('item replace entity @s hotbar.1 with minecraft:potato 16')
+    ctl('select', 1)
+    time.sleep(0.5)
+    cmd(f'tp @s {x + 0.5} {Y} {z + 0.5}')
+    time.sleep(0.5)
+    before = health('@e[type=pig,limit=1]')
+    fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=0.15)
+    fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=1.5)  # inside the 15-tick reload: no shot
+    after = health('@e[type=pig,limit=1]')
+    out.append(('a potato takes 5 health from a pig; a second click inside the reload fires nothing',
+                before == 10 and after == 5 and count_of('minecraft:potato') == 15,
+                f'{before} -> {after}, potatoes {count_of("minecraft:potato")}'))
+    out.append(('the cannon wore by 1 (no backtank)', held_damage() == 1, cmd('data get entity @s SelectedItem')))
+    # Carrots: 4 damage.
+    cmd('kill @e[type=pig]')
+    cmd(f'summon minecraft:pig {x + 4.5} {Y} {z + 10.5} {{NoAI:1b,PersistenceRequired:1b}}')
+    cmd('item replace entity @s hotbar.1 with minecraft:carrot 4')
+    time.sleep(1.0)
+    fire_at((x + 4.5, Y + 0.5, z + 10.5))
+    out.append(('a carrot takes 4', health('@e[type=pig,limit=1]') == 6, str(health('@e[type=pig,limit=1]'))))
+    # A zombie (2 armour): 5 * (1 - 0.4 / 25) = 4.92 in the shade.
+    cmd('kill @e[type=pig]')
+    cmd(f'fill {x + 6} {Y + 3} {z + 6} {x + 10} {Y + 3} {z + 10} minecraft:stone')
+    cmd(f'summon minecraft:zombie {x + 8.5} {Y} {z + 8.5} {{NoAI:1b,PersistenceRequired:1b}}')
+    cmd('item replace entity @s hotbar.1 with minecraft:potato 16')
+    time.sleep(1.0)
+    fire_at((x + 8.5, Y + 1.0, z + 8.5))
+    hz = health('@e[type=zombie,limit=1]')
+    out.append(('a potato on a zombie: 4.92 after its armour', hz is not None and abs(hz - 15.08) < 0.05, str(hz)))
+    cmd('kill @e[type=zombie]')
+    # An armour stand ignores it (not direct, not `always_kills_armor_stands`), and the potato is gone.
+    cmd(f'summon minecraft:armor_stand {x + 8.5} {Y} {z + 8.5}')
+    time.sleep(1.0)
+    fire_at((x + 8.5, Y + 1.0, z + 8.5))
+    stands = cmd('execute if entity @e[type=armor_stand]')
+    left = cmd('execute if entity @e[type=item_display]')
+    out.append(('an armour stand takes the hit and stays; no projectile is left',
+                'passed' in stands.lower() and 'passed' not in left.lower(), f'{stands} | {left}'))
+    cmd('kill @e[type=armor_stand]')
+    # A potato into the floor: Create's `plant_crop` needs a SpecialPlantable, which potatoes aren't.
+    cmd(f'fill {x + 2} {Y - 1} {z + 6} {x + 4} {Y - 1} {z + 8} minecraft:farmland')
+    time.sleep(1.0)
+    fire_at((x + 3.5, Y - 0.1, z + 7.5))
+    planted = block(x + 3, Y, z + 7)
+    out.append(('a potato into farmland plants nothing (as Create 6.0.10)', 'potatoes' not in planted, planted))
+    # A melon lands as a block.
+    cmd('item replace entity @s hotbar.1 with minecraft:melon 2')
+    time.sleep(1.0)
+    fire_at((x + 8.5, Y - 0.1, z + 3.5))
+    found = any('melon' in block(x + dx, Y, z + dz) for dx in range(6, 11) for dz in range(1, 6))
+    out.append(('a melon fired into the floor places a melon block', found, ''))
+    # In flight.
+    cmd('item replace entity @s hotbar.1 with minecraft:potato 16')
+    cmd(f'tp @s {x + 0.5} {Y} {z + 0.5}')
+    time.sleep(1.0)
+    ctl('look-at', x + 8.5, Y + 3, z + 40)
+    time.sleep(0.4)
+    ctl('mouse', 'right', 'click')
+    time.sleep(0.12)
+    out.append(('screenshot: a potato in flight (look at it)', True, shot('potato_flight')))
+    cmd('gamemode creative')
+    return out
+
+
+def check_backtank():
+    x, z = 440, 0
+    arena(x, z)
+    out = []
+    cmd('kill @e[type=!player,distance=..40]')
+    cmd('clear @s')
+    cmd('gamemode creative')
+    # Placed by the player, facing them.
+    hold('create:copper_backtank', 1)
+    cmd(f'tp @s {x + 4.5} {Y} {z + 1.5}')
+    time.sleep(0.4)
+    ctl('look-at', x + 4.5, Y - 0.5, z + 4.5)
+    time.sleep(0.3)
+    ctl('interact', x + 4, Y - 1, z + 4, 'up')
+    wait_ticks(5)
+    placed = block(x + 4, Y, z + 4)
+    out.append(('the backtank item places the block', 'copper_backtank' in placed, placed))
+    cmd(f'setblock {x + 4} {Y + 1} {z + 4} create:shaft[axis=y]')
+    cmd(f'setblock {x + 4} {Y + 2} {z + 4} create:creative_motor[facing=down]{{ScrollValue:256}}')
+    wait_ticks(40)
+    a1 = num(nbt(x + 4, Y, z + 4, 'Air'), 0)
+    wait_ticks(20)
+    a2 = num(nbt(x + 4, Y, z + 4, 'Air'), 0)
+    out.append(('on a 256 rpm shaft it fills 5 air a tick', a1 > 0 and 90 <= a2 - a1 <= 110, f'{a1} -> {a2}'))
+    cmd(f'tp @s {x + 6.5} {Y + 1} {z + 2.5}')
+    time.sleep(0.4)
+    ctl('look-at', x + 4.5, Y + 0.5, z + 4.5)
+    time.sleep(1.0)
+    out.append(('screenshot: the backtank turning under the shaft (look at it)', True, shot('backtank_filling')))
+    # A reload in the middle of filling keeps the air.
+    reload_world()
+    a3 = num(nbt(x + 4, Y, z + 4, 'Air'), 0)
+    out.append(('a reload keeps its air', a3 >= a2, f'{a2} -> {a3}'))
+    wait_ticks(200)
+    full = num(nbt(x + 4, Y, z + 4, 'Air'), 0)
+    out.append(('it stops at 900', full == 900, str(full)))
+    # Put on with an empty hand.
+    cmd('setblock {} {} {} minecraft:air'.format(x + 4, Y + 2, z + 4))
+    cmd('setblock {} {} {} minecraft:air'.format(x + 4, Y + 1, z + 4))
+    cmd('gamemode survival')
+    to_hand_empty()
+    cmd(f'tp @s {x + 4.5} {Y} {z + 2.5}')
+    time.sleep(0.4)
+    ctl('look-at', x + 4.5, Y + 0.4, z + 4.2)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(5)
+    air = worn_air()
+    out.append(('an empty-handed click puts it on, with its air', 'air' in block(x + 4, Y, z + 4) and air == 900,
+                f'{block(x + 4, Y, z + 4)} {cmd("data get entity @s equipment.chest")}'))
+    # Under water with a diving helmet.
+    cmd('item replace entity @s armor.head with create:copper_diving_helmet')
+    cmd(f'fill {x + 8} {Y} {z + 8} {x + 12} {Y + 4} {z + 12} minecraft:water')
+    cmd(f'tp @s {x + 10.5} {Y} {z + 10.5}')
+    wait_ticks(10)
+    before = worn_air()
+    wait_ticks(100)
+    supply = num(cmd('data get entity @s Air'))
+    after = worn_air()
+    out.append(('under water the helmet keeps the breath full while the backtank spends 1 air a second',
+                supply == 300 and before is not None and after is not None and 4 <= before - after <= 6,
+                f'Air {supply}, backtank {before} -> {after}'))
+    out.append(('screenshot: the air left beside the hotbar, under water (look at it)', True,
+                shot('air_hud', hud=True)))
+    cmd(f'fill {x + 8} {Y} {z + 8} {x + 12} {Y + 4} {z + 12} minecraft:air')
+    # Worn, it pays for a cannon shot.
+    cmd(f'tp @s {x + 0.5} {Y} {z + 0.5}')
+    cmd('item replace entity @s hotbar.0 with create:potato_cannon')
+    cmd('item replace entity @s hotbar.1 with minecraft:potato 4')
+    ctl('select', 1)
+    time.sleep(0.8)
+    before = worn_air()
+    fire_at((x + 8.5, Y + 1, z + 12.5))
+    after = worn_air()
+    out.append(('a cannon shot costs the backtank 4 air (900 / 200) and the cannon no durability',
+                before is not None and after == before - 4 and held_damage() == 0, f'{before} -> {after}, damage {held_damage()}'))
+    out.append(('the cannon shows the backtank\'s bar (look at it)', True, shot('cannon_bar', hud=True)))
+    cmd('item replace entity @s armor.head with minecraft:air')
+    cmd('item replace entity @s armor.chest with minecraft:air')
+    cmd('gamemode creative')
+    return out
+
+
+def reach():
+    return num(cmd('attribute @s minecraft:block_interaction_range get'))
+
+
+def entity_reach():
+    return num(cmd('attribute @s minecraft:entity_interaction_range get'))
+
+
+def check_extendo():
+    x, z = 480, 0
+    arena(x, z)
+    out = []
+    cmd('clear @s')
+    cmd('gamemode survival')
+    base = reach()
+    cmd('item replace entity @s weapon.offhand with create:extendo_grip')
+    wait_ticks(5)
+    single = reach()
+    out.append(('the grip in the off hand: block reach +3, entity reach +3',
+                single is not None and base is not None and abs(single - base - 3) < 1e-6 and abs(entity_reach() - 6) < 1e-6,
+                f'{base} -> {single}, entity {entity_reach()}'))
+    cmd('item replace entity @s weapon.mainhand with create:extendo_grip')
+    wait_ticks(5)
+    dual = reach()
+    out.append(('a grip in each hand: +5', dual is not None and abs(dual - base - 5) < 1e-6, str(dual)))
+    cmd('item replace entity @s weapon.mainhand with minecraft:dirt 16')
+    wait_ticks(5)
+    # Place on a block 7 blocks from the eye (beyond 4.5, within 7.5).
+    cmd(f'setblock {x + 4} {Y} {z + 8} minecraft:stone')
+    cmd(f'tp @s {x + 4.5} {Y} {z + 1.5} 0 0')
+    time.sleep(0.5)
+    ctl('look-at', x + 4.5, Y + 1.0, z + 8.5)
+    time.sleep(0.4)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(5)
+    placed = block(x + 4, Y + 1, z + 8)
+    out.append(('a block placed 7 blocks away', 'dirt' in placed, placed))
+    out.append(('placing wore the grip by 1', held_damage('equipment.offhand') == 1,
+                cmd('data get entity @s equipment.offhand')))
+    if 'dirt' not in placed:
+        cmd(f'setblock {x + 4} {Y + 1} {z + 8} minecraft:dirt')
+    # Break it from there (survival: hold attack until it goes). Dirt: the wear is seen through the
+    # block's drops, which a block broken without its tool (stone by hand) doesn't make.
+    ctl('look-at', x + 4.5, Y + 1.5, z + 8.5)
+    time.sleep(0.3)
+    ctl('mouse', 'left', 'down')
+    end = time.time() + 12
+    while time.time() < end and 'air' not in block(x + 4, Y + 1, z + 8):
+        time.sleep(0.1)
+    ctl('mouse', 'left', 'up')
+    wait_ticks(3)  # the wear lands on the level tick after the break
+    gone = block(x + 4, Y + 1, z + 8)
+    out.append(('the block broken from 7 blocks away', 'air' in gone, gone))
+    out.append(('breaking wore the grip again', held_damage('equipment.offhand') == 2,
+                cmd('data get entity @s equipment.offhand')))
+    # Without the grip, back to the vanilla reach.
+    cmd('item replace entity @s weapon.offhand with minecraft:air')
+    wait_ticks(5)
+    out.append(('the grip put away: the reach is vanilla again', reach() == base, str(reach())))
+    cmd('gamemode creative')
+    return out
+
+
+CHECKS = {'x1_cannon': check_cannon, 'x1_backtank': check_backtank, 'x1_extendo': check_extendo}
 SMOKE = []
