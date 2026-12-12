@@ -25,15 +25,19 @@ def player_pos():
     return p.get('pos') or p.get('position')
 
 
-def click_seat(x, y, z, item=None):
-    """A right click on the top of the seat block at x y z, from two blocks south."""
+def click_seat(x, y, z, item=None, side=False):
+    """A right click on the top of the seat block at x y z (its south side with `side`, past a mob
+    sitting on it), from two blocks south."""
     if item:
         hold(item, 1)
     else:
         to_hand_empty()
     ctl('tp', x + 0.5, y, z + 2.5)
     time.sleep(0.4)
-    ctl('look-at', x + 0.5, y + 0.5, z + 0.35)
+    if side:
+        ctl('look-at', x + 0.5, y + 0.15, z + 1.0)
+    else:
+        ctl('look-at', x + 0.5, y + 0.5, z + 0.35)
     time.sleep(0.4)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
@@ -76,7 +80,7 @@ def check_seat_ground():
     ctl('look-at', s[0] + 0.5, Y + 0.6, s[2] + 0.5)
     time.sleep(0.6)
     shot('pig_seated')
-    click_seat(*s)
+    click_seat(*s, side=True)
     sat, said = riding()
     pig, psaid = riding('@e[type=pig,limit=1,sort=nearest]')
     out.append(('a click on the pig\'s seat puts the player there and the pig off', sat and not pig, f'{said} / {psaid}'))
@@ -111,6 +115,7 @@ def check_seat_carried():
     is carried with it (through a world reload while it moves), and is still seated on the seat block
     where the contraption puts it down."""
     x, z = 3040, 0
+    cmd('ride @s dismount')
     arena(x, z)
     out = []
     # A piston pushing the seat east.
@@ -203,6 +208,7 @@ def check_controls():
     """Contraption controls on a piston's drill contraption: a click mid-run switches the drill off (it
     leaves the stone in its way, Create's status message shows), another click switches it back on."""
     x, z = 3080, 0
+    cmd('ride @s dismount')
     arena(x, z)
     r = z + 6
     for i in (1, 2, 3):
@@ -217,8 +223,10 @@ def check_controls():
     time.sleep(0.5)
     cmd(f'setblock {x + 4} {Y} {r + 1} create:shaft[axis=z]')
     cmd(f'setblock {x + 4} {Y} {r + 2} create:creative_motor[facing=north]{{ScrollValue:16}}')
-    wait_ticks(6)
+    wait_ticks(20)
     off = offset_of(x + 4, Y, r) or 0.0
+    ctl('tp', x + 5.5 + off, Y, r - 2.5)
+    time.sleep(0.3)
     ctl('look-at', x + 5.5 + off, Y + 1.6, r)
     time.sleep(0.2)
     ctl('mouse', 'right', 'click')
@@ -251,6 +259,7 @@ def check_elevator():
     shows on the cabin's controls; scrolling on the controls picks a floor and a click sends the cabin
     there; a redstone pulse on another contact calls it; a second click on the pulley puts it down."""
     x, z = 3120, 0
+    cmd('ride @s dismount')
     arena(x, z)
     c = (x + 5, z + 5)
     top = Y + 10
@@ -260,7 +269,7 @@ def check_elevator():
     # The cabin: slime, its contact east, controls on top, a seat south.
     cmd(f'setblock {c[0]} {Y + 1} {c[1]} minecraft:slime_block')
     cmd(f'setblock {c[0] + 1} {Y + 1} {c[1]} create:redstone_contact[facing=east]')
-    cmd(f'setblock {c[0]} {Y + 2} {c[1]} create:contraption_controls[facing=south]')
+    cmd(f'setblock {c[0]} {Y + 2} {c[1]} create:contraption_controls[facing=north]')
     cmd(f'setblock {c[0]} {Y + 1} {c[1] + 1} create:yellow_seat')
     floors = [Y + 1, Y + 4, Y + 7]
     for fy in floors:
@@ -320,7 +329,11 @@ def check_elevator():
     wait_ticks(4)
     shot('cabin_controls_picked_roof')
     ctl('mouse', 'right', 'click')
-    wait_ticks(120)
+    wait_ticks(25)
+    ctl('look-at', c[0] + 0.5, top, c[1] + 0.5)
+    time.sleep(0.3)
+    shot('cabin_moving_belt')
+    wait_ticks(95)
     lit_top = block(c[0] + 2, floors[2], c[1])
     lit_bottom = block(c[0] + 2, floors[0], c[1])
     out.append(('scrolling on the controls and a click send the cabin to the picked floor, whose contact lights',
@@ -344,8 +357,9 @@ def check_elevator():
     wait_ticks(10)
     out.append(('a second click on the pulley puts the cabin down at the floor',
                 block(c[0], floors[1], c[1]) == 'minecraft:slime_block', block(c[0], floors[1], c[1])))
-    ctl('tp', c[0] + 3.5, floors[1] + 1, c[1] + 3.5)
-    ctl('look-at', c[0] + 0.5, top - 2, c[1] + 0.5)
+    ctl('tp', c[0] + 4.5, floors[1] + 1, c[1] + 4.5)
+    time.sleep(0.5)
+    ctl('look-at', c[0] + 0.5, floors[1] + 2, c[1] + 0.5)
     time.sleep(0.6)
     shot('elevator_put_down')
     return out

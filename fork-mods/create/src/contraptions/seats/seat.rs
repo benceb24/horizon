@@ -94,6 +94,8 @@ impl crate::saved::SavedData for SeatList {
 }
 
 static SEATS: crate::saved::Saved<SeatList> = crate::saved::Saved::new();
+/// Seats in the list not found in a loaded chunk, and for how many ticks.
+static MISSING: std::sync::Mutex<Vec<(u128, u32)>> = std::sync::Mutex::new(Vec::new());
 
 /// Keeps a new seat entity in the list.
 fn remember(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) {
@@ -475,6 +477,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     for (uuid, last) in mine {
         match host.entity_by_uuid(mod_api::EntityUuid(uuid)) {
             Some(e) => {
+                MISSING.lock().unwrap().retain(|m| m.0 != uuid);
                 if !tick_seat(host, level, e) {
                     gone.push(uuid);
                 } else if let Some(at) = e.position(&*host)
@@ -483,10 +486,25 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     moved.push((uuid, at));
                 }
             }
-            // Unloaded with its chunk, or gone while its chunk is loaded.
+            // Unloaded with its chunk, or gone while its chunk is loaded. A chunk's entities load
+            // after its blocks (after a reload too): only a seat missing for 5 s is gone.
             None => {
                 if level.block(&*host, last.map(|v| v.floor() as i32)).is_some() {
-                    gone.push(uuid);
+                    let mut m = MISSING.lock().unwrap();
+                    let n = match m.iter_mut().find(|e| e.0 == uuid) {
+                        Some(e) => {
+                            e.1 += 1;
+                            e.1
+                        }
+                        None => {
+                            m.push((uuid, 1));
+                            1
+                        }
+                    };
+                    if n > 100 {
+                        m.retain(|e| e.0 != uuid);
+                        gone.push(uuid);
+                    }
                 }
             }
         }
@@ -517,8 +535,28 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 continue;
             }
             seen.push(e.id());
-            if e.vehicle(&*host).is_none() && e.on_ground(&*host) == Some(true) {
-                fall_on(host, level, e);
+            match e.vehicle(&*host) {
+                // A seat the list lost (its world data not saved before a crash): kept again.
+                Some(v) if is_seat_entity(&*host, v) => {
+                    let u = v.uuid(host);
+                    let known = u.is_some_and(|u| SEATS.with(&*host, |l| l.seats.iter().any(|s| s.1 == u)));
+                    if !known {
+                        remember(host, level, v);
+                    }
+                }
+                None if e.on_ground(&*host) == Some(true) => fall_on(host, level, e),
+                _ => {}
+            }
+        }
+        // The players themselves (`entities_in` may leave them out).
+        let me = p.entity();
+        if let Some(v) = me.vehicle(&*host)
+            && is_seat_entity(&*host, v)
+        {
+            let u = v.uuid(host);
+                    let known = u.is_some_and(|u| SEATS.with(&*host, |l| l.seats.iter().any(|s| s.1 == u)));
+            if !known {
+                remember(host, level, v);
             }
         }
     }
