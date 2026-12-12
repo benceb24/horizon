@@ -163,13 +163,16 @@ fn signal_tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &
             changed |= set_overlay(nbt, boundary::overlay_for(&p, pos));
         }
     }
-    {
+    let red = signal_state(nbt) == SignalState::Red;
+    let was_red = {
         let mut reds = REDS.lock().unwrap();
-        if signal_state(nbt) == SignalState::Red {
-            reds.insert(pos);
-        } else {
-            reds.remove(&pos);
-        }
+        if red { !reds.insert(pos) } else { reds.remove(&pos) }
+    };
+    if red != was_red
+        && let Some(state) = level.block_state(&*host, pos)
+    {
+        // `notifyUpdate` → `setChanged`: comparators read the new output.
+        let _ = level.update_neighbors(host, pos, state, mod_api::NeighbourUpdate::OutputSignal);
     }
     if changed {
         queue_sync(&dimension, pos);
@@ -207,6 +210,15 @@ pub fn wrench(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Opt
     Some(mod_api::InteractionResult::Success)
 }
 
+/// `Level.hasNeighborSignal`: a signal into the block from any side.
+fn neighbor_signal(level: &dyn mod_api::LevelTicksHost, pos: [i32; 3]) -> bool {
+    Dir::ALL.iter().any(|&d| {
+        let v = d.normal();
+        let at = [pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]];
+        level.signal(at, crate::logistics::funnel::api_dir(d)) > 0
+    })
+}
+
 /// `SignalBlock`'s redstone.
 struct SignalBlock {
     key: BlockKey,
@@ -219,7 +231,7 @@ impl BlockPart for SignalBlock {
     fn neighbor_changed(&self, level: &mut dyn mod_api::LevelTicksHost, event: &mut mod_api::NeighborChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let powered = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
-        let neighbor = level.has_neighbor_signal(pos);
+        let neighbor = neighbor_signal(level, pos);
         if powered != neighbor {
             level.schedule_block_tick(pos, self.key, if powered { 4 } else { 1 });
         }
@@ -229,7 +241,7 @@ impl BlockPart for SignalBlock {
     fn tick_block(&self, level: &mut dyn mod_api::LevelWriteHost, event: &mut mod_api::TickBlockEvent) -> Flow {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let powered = crate::redstone::state::lprop(level, event.state, "powered").as_deref() == Some("true");
-        let neighbor = level.has_neighbor_signal(pos);
+        let neighbor = neighbor_signal(level, pos);
         if powered != neighbor {
             let _ = level.set_block_property(pos, "powered", if neighbor { "true" } else { "false" }, 2);
         }
@@ -238,6 +250,16 @@ impl BlockPart for SignalBlock {
 
     fn has_analog_output(&self, _level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
         event.output = true;
+    }
+
+    /// `onWrenched` (the port's wrench handler only covers its kinetic blocks).
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut mod_api::UseItemOnEvent<'_>) -> Option<mod_api::InteractionResult> {
+        let click = event.click;
+        let stack = click.stack?;
+        if stack.item().id(&*host) != "create:wrench" {
+            return None;
+        }
+        wrench(host, click)
     }
 
     /// `getAnalogOutputSignal`: 15 while red.
@@ -459,4 +481,16 @@ pub fn register(registrar: &mut dyn Registrar) {
     registrar.block_part(key, SignalBlock { key });
     let key = registrar.block_key(OBSERVER);
     registrar.block_part(key, ObserverBlock);
+}
+
+/// The client's answer to a wrench on a signal (`onWrenched` on the client: SUCCESS).
+pub fn client_use(host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -> Option<mod_api::InteractionResult> {
+    if event.phase != mod_api::UsePhase::Block {
+        return None;
+    }
+    let click = event.click;
+    let level = host.level(click.dimension.key().id())?;
+    let id = level.block(host, click.pos)?.id(host);
+    let wrench = click.stack.is_some_and(|s| s.item().id(host) == "create:wrench");
+    (id == SIGNAL && wrench).then_some(mod_api::InteractionResult::Success)
 }

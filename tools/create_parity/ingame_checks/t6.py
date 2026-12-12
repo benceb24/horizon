@@ -69,8 +69,8 @@ def check_signals():
     a = put_signal(SIGNAL, x + 6, z + 6, -1)
     b = put_signal(SIGNAL, x + 11, z + 6, -1)
     n1, g1, graphs1, text = report()
-    out.append(('two signals placed with their item: the network has two signals and two more signal groups',
-                any(g[1] == 2 for g in graphs1) and g1 == (g0 or 0) + 2, text[-300:]))
+    out.append(('two signals placed with their item: the network has two signals, its one group split in three',
+                any(g[1] == 2 for g in graphs1) and g1 == (g0 or 0) + 3, text[-300:]))
     wait_ticks(5)
     out.append(('both signals are green with no train', state(*a) == 'GREEN' and state(*b) == 'GREEN',
                 f'{state(*a)} {state(*b)} {block(a[0], Y, a[1])}'))
@@ -83,6 +83,10 @@ def check_signals():
     time.sleep(2)
     out.append(('screenshot: three coloured blocks of track while a signal item is held (look at it)', True,
                 shot('groups_overlay')))
+    # Comparators north of both signals, reading them.
+    for p in (a, b):
+        cmd(f'setblock {p[0]} {Y} {p[1] - 1} minecraft:comparator[facing=south]')
+    wait_ticks(4)
     # Which way they face: a train in the middle block turns one of them red.
     occupy(x + 9, z + 6)
     sa, sb = state(*a), state(*b)
@@ -93,10 +97,8 @@ def check_signals():
     to_hand_empty()
     time.sleep(1.5)
     out.append(('screenshot: one red light (look at it)', True, shot('red_light')))
-    # The comparator beside the red one.
+    # The comparator beside the red one (placed before the train came, it hears the change).
     red, green = (a, b) if east else (b, a)
-    cmd(f'setblock {red[0]} {Y} {red[1] - 1} minecraft:comparator[facing=south]')
-    wait_ticks(4)
     comp = nbt(red[0], Y, red[1] - 1, 'OutputSignal')
     out.append(('a comparator reads 15 from the red signal', re.search(r'\b15\b', comp) is not None, comp))
     unoccupy()
@@ -215,8 +217,65 @@ def check_observer():
     return out
 
 
+def state_at(p):
+    return state(p[0], p[1])
+
+
+def check_train_signals():
+    """A real train (T4) driven east past two signals: the one behind it turns red while it is in
+    the block between them, then the next one when it has passed that too."""
+    from ingame_checks.t4 import build_train, train_line, cruise
+    x, z = 300, 40
+    out = []
+    unoccupy()
+    station, built = build_train(x, z, 'T6Sig', carriages=1, west=10, east=110)
+    ok = isinstance(built, tuple) and built[0] is not None
+    out.append(('a one-carriage train is assembled (T4)', ok, str(built)[:300]))
+    if not ok:
+        return out
+    name = built[1]
+    a = put_signal(SIGNAL, x + 40, z + 4, -1)
+    b = put_signal(SIGNAL, x + 70, z + 4, -1)
+    wait_ticks(10)
+    out.append(('two signals ahead of it, both green', state_at(a) == 'GREEN' and state_at(b) == 'GREEN',
+                f'{state_at(a)} {state_at(b)}'))
+    cruise(name, 10)
+    seen = {}
+    end = time.time() + 60
+    while time.time() < end:
+        _, f, _ = train_line(name)
+        if f is None:
+            time.sleep(0.3)
+            continue
+        # The carriage is about 5 blocks long: its back is past a signal 8 blocks after the front.
+        if x + 52 <= f[0] <= x + 66 and 'between' not in seen:
+            seen['between'] = (f[0], state_at(a), state_at(b))
+            stand = (x + 55, Y + 6, z + 12)
+            cmd(f'setblock {stand[0]} {stand[1] - 1} {stand[2]} minecraft:barrier')
+            cmd(f'tp @s {stand[0] + 0.5} {stand[1]} {stand[2] + 0.5}')
+            ctl('look-at', x + 55, Y, z + 4)
+            to_hand_empty()
+            time.sleep(0.3)
+            seen['shot'] = shot('train_between')
+        if f[0] >= x + 82 and 'past' not in seen:
+            seen['past'] = (f[0], state_at(a), state_at(b))
+            cmd(f'c train {name} stop')
+            break
+        time.sleep(0.2)
+    btw = seen.get('between')
+    out.append(('the train between the signals: the first (behind it) is red, the second green',
+                btw is not None and btw[1] == 'RED' and btw[2] == 'GREEN', str(btw)))
+    out.append(('screenshot: train between the signals, the one behind it red (look at it)', 'shot' in seen,
+                seen.get('shot', '')))
+    past = seen.get('past')
+    out.append(('the train past the second: the second is red, the first green again',
+                past is not None and past[1] == 'GREEN' and past[2] == 'RED', str(past)))
+    return out
+
+
 CHECKS = {
     'signals': check_signals,
+    'train_signals': check_train_signals,
     'observer': check_observer,
 }
 SMOKE = ['signals']

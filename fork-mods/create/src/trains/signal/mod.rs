@@ -14,10 +14,10 @@
 //! their observers alive (`Train.earlyTick`), then signals work out their states
 //! (`tickPoints(false)`).
 //!
-//! Trains: package T4 saves each train's `SignalBlocks`, `ReservedSignalBlocks` and
-//! `OccupiedObservers` in `Train.extra` every tick (Create's keys); this tick reads them. The
-//! reservations a front made this tick (with their boundary) come from
-//! [`set_reservation_source`]. `/c occupy <pos>` puts a test train on the track at `pos` (the
+//! Trains: package T4's `motion::occupied_groups` (the trains in each group, from their
+//! `occupiedSignalBlocks` and `reservedSignalBlocks`) and `motion::reserved_groups` (the
+//! reservations fronts made this tick, with their boundary); observers come from each train's
+//! `OccupiedObservers` in `Train.extra` (Create's key, saved by T4 every tick). `/c occupy <pos>` puts a test train on the track at `pos` (the
 //! group there and the observers within a block and a half), until `/c occupy clear`.
 
 pub mod blocks;
@@ -27,7 +27,7 @@ pub mod overlay;
 pub mod propagate;
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use mod_api::{ClientHost, Compound, Flow, LevelRef, Registrar, RegistrationContext, ServerHost, Tag, Text};
 
@@ -53,15 +53,6 @@ pub(crate) fn forget_chain(signal: u128, side: bool) {
 /// id and the edge's nodes. [`railway_tick`] already sets those trains' `UpdateSignals`.
 pub fn take_notified_edges() -> Vec<(u128, NodeLoc, NodeLoc)> {
     std::mem::take(&mut *propagate::NOTIFIED.lock().unwrap())
-}
-
-/// Where this tick's reservations come from (T4: `motion::reserved_groups`): group and the
-/// boundary that reserved it.
-static RESERVATIONS: OnceLock<fn() -> Vec<(u128, u128)>> = OnceLock::new();
-
-/// Registers the source of the reservations made by train fronts this tick.
-pub fn set_reservation_source(source: fn() -> Vec<(u128, u128)>) {
-    let _ = RESERVATIONS.set(source);
 }
 
 /// The test trains of `/c occupy`: track block positions in the overworld.
@@ -146,8 +137,6 @@ fn id_list(extra: &Compound, key: &str) -> Vec<u128> {
 /// `occupiedObservers`).
 struct TrainBlocks {
     id: u128,
-    occupied: Vec<u128>,
-    reserved: Vec<u128>,
     observers: Vec<u128>,
 }
 
@@ -229,15 +218,11 @@ pub fn railway_tick(host: &mut dyn ServerHost, level: LevelRef) {
     let trains: Vec<TrainBlocks> = crate::trains::station::train::with(&*host, |ts| {
         ts.trains
             .iter()
-            .map(|t| TrainBlocks {
-                id: t.id,
-                occupied: id_list(&t.extra, "SignalBlocks"),
-                reserved: id_list(&t.extra, "ReservedSignalBlocks"),
-                observers: id_list(&t.extra, "OccupiedObservers"),
-            })
+            .map(|t| TrainBlocks { id: t.id, observers: id_list(&t.extra, "OccupiedObservers") })
             .collect()
     });
-    let reservations = RESERVATIONS.get().map(|f| f()).unwrap_or_default();
+    let occupied = crate::trains::motion::occupied_groups();
+    let reservations = crate::trains::motion::reserved_groups();
     // The test trains' spots on the graph.
     let tests: Vec<crate::trains::graph::helper::GraphLocation> = {
         let spots = TEST_OCCUPANTS.lock().unwrap().clone();
@@ -280,10 +265,12 @@ pub fn railway_tick(host: &mut dyn ServerHost, level: LevelRef) {
             propagate::resolve_intersections(rw, gid);
         }
         // `Train.earlyTick`: `addToSignalGroups` and `tickOccupiedObservers`.
-        for t in &trains {
-            for g in t.occupied.iter().chain(&t.reserved) {
-                groups::add_train(rw, *g, t.id);
+        for (g, ts) in &occupied {
+            for t in ts {
+                groups::add_train(rw, *g, *t);
             }
+        }
+        for t in &trains {
             for o in &t.observers {
                 if let Some(p) = rw.graphs.iter_mut().find_map(|g| g.points.get_mut(o))
                     && p.kind == PointType::Observer
@@ -427,6 +414,10 @@ impl crate::features::Feature for Signals {
 
     fn wrench(&self, host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<mod_api::InteractionResult> {
         blocks::wrench(host, click)
+    }
+
+    fn client_use(&self, host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -> Option<mod_api::InteractionResult> {
+        blocks::client_use(host, event)
     }
 
     fn parts(&self) -> &'static [crate::features::Part] {
