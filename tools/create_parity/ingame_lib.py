@@ -153,9 +153,31 @@ def relaunch():
     env = dict(os.environ, DISPLAY=DISPLAY, HORIZON_NO_AUDIO='1', HORIZON_LAUNCHER_NO_SELF_UPDATE='1')
     for key in ('HORIZON_HOME', 'HORIZON_LAUNCHER_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
         env[key] = str(WORK / 'home' / key)
-    subprocess.run([str(TARGET / 'horizon-ctl'), '--socket', str(SOCKET), 'launch', '--world', 'ingame',
-                    '--offscreen', '--wait', '--game', str(TARGET / 'horizon-client'), '--resources', str(RESOURCES[0]),
-                    '--game-dir', str(game)], env=env, cwd=game, check=True, stdout=subprocess.DEVNULL, timeout=600)
+    # The old game can still be saving under load when `quit` returns: a launch then failed and every
+    # later check with it. Wait for it to go, and try a second time.
+    game_gone()
+    err = ''
+    for _ in range(2):
+        run = subprocess.run([str(TARGET / 'horizon-ctl'), '--socket', str(SOCKET), 'launch', '--world', 'ingame',
+                              '--offscreen', '--wait', '--game', str(TARGET / 'horizon-client'), '--resources',
+                              str(RESOURCES[0]), '--game-dir', str(game)], env=env, cwd=game,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+        if run.returncode == 0:
+            return
+        err = run.stdout.strip()[-400:]
+        game_gone()
+        time.sleep(5)
+    raise RuntimeError(f'the game did not start again: {err}')
+
+
+def game_gone(timeout=90):
+    """Wait until no game answers on the socket (True), at most `timeout` seconds."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if ctl('status', check=False).get('kind') == 'connection':
+            return True
+        time.sleep(1)
+    return False
 
 
 # --- data, inventory and crafting by clicks (the survival walk's helpers) --------------------------------
@@ -350,12 +372,22 @@ def action_bar():
 
 
 def settle():
-    """Back to the playing screen, in creative, after a check: a failed check can leave a screen open
-    or the player in survival, which made every later check fail too."""
-    for _ in range(3):
-        screen = ctl('status', check=False).get('screen')
+    """Back to the playing screen, in creative, after a check: a failed check can leave a screen open,
+    the player in survival, the game on the title screen or gone, which made every later check fail too."""
+    for _ in range(5):
+        status = ctl('status', check=False)
+        if 'error' in status:
+            # Gone, or still quitting: wait until it is gone, then start it again.
+            if game_gone(30):
+                relaunch()
+            continue
+        screen = status.get('screen')
         if screen in (None, 'playing'):
             break
+        if screen == 'title':  # left on the title screen: open the world again
+            ctl('open', 'ingame', check=False)
+            ctl('wait-ready', 120, check=False)
+            continue
         ctl('close', check=False)
         time.sleep(0.5)
     cmd('gamemode creative')
