@@ -35,7 +35,33 @@ pub enum Kind {
     /// `ChassisScrollValueBehaviour`: a chassis' range, 1 to `maxChassisRange`, in
     /// `ScrollValue`; only with a wrench in hand (`requiresWrench`).
     Range,
+    /// A feature's own `ScrollValueBehaviour` (in `ScrollValue`), read and written by its rules.
+    Scroll(&'static Scroll),
 }
+
+/// How a feature's [`Kind::Scroll`] maps `ScrollValue` to the board's row and value and back
+/// (`getValueSettings`, `setValueSettings`, `formatSettings`), and what a short click does
+/// (`onShortInteract`).
+#[derive(Debug)]
+pub struct Scroll {
+    /// The row and value the board starts on, from the block entity data (None: not synced yet).
+    pub get: fn(Option<&Compound>) -> (i32, i32),
+    /// The `ScrollValue` a choice sets.
+    pub set: fn(i32, i32) -> i32,
+    /// The cursor's text.
+    pub format: fn(i32, i32) -> String,
+    /// A short click on the box, on the server.
+    pub short: Option<fn(&mut dyn mod_api::ServerHost, LevelRef, [i32; 3], mod_api::PlayerRef)>,
+}
+
+/// One scroll is one static: the same one only.
+impl PartialEq for Scroll {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl Eq for Scroll {}
 
 /// The slot a click hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -494,7 +520,7 @@ pub fn find(
                 shows_count(host, level, pos, &id) && filter_max(host, filter.as_ref()) > 1
             }
             Kind::SidedFilter => false,
-            Kind::Option(_) | Kind::Speed | Kind::Range => true,
+            Kind::Option(_) | Kind::Speed | Kind::Range | Kind::Scroll(_) => true,
         };
         return Some(Found {
             index: index as u8,
@@ -614,6 +640,15 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
                 icons,
             }
         }
+        // A feature's scroll comes with its own board (`features::ValueBoxes::board`).
+        Kind::Scroll(_) => Board {
+            title: "",
+            rows: vec![String::new()],
+            max: 0,
+            milestone: 1,
+            options: &[],
+            icons: [0.0, 0.0],
+        },
         Kind::Range => Board {
             title: if id == "create:radial_chassis" {
                 "create.contraptions.chassis.radius"
@@ -643,10 +678,13 @@ pub fn board(host: &dyn Host, id: &str, found: Found, nbt: Option<&Compound>) ->
 
 /// `getValueSettings`: the row and value the board starts on.
 pub fn current(found: Found, nbt: Option<&Compound>) -> (i32, i32) {
+    if let Kind::Scroll(s) = found.kind {
+        return (s.get)(nbt);
+    }
     let Some(nbt) = nbt else {
         return match found.kind {
             Kind::Speed => (1, 16),
-            Kind::Option(_) => (0, 0),
+            Kind::Option(_) | Kind::Scroll(_) => (0, 0),
             Kind::Range => (0, crate::contraptions::chassis::DEFAULT_RANGE - 1),
             _ => (0, 64),
         };
@@ -660,7 +698,7 @@ pub fn current(found: Found, nbt: Option<&Compound>) -> (i32, i32) {
             let (count, up_to) = super::filter::amount(&source);
             (if up_to { 0 } else { 1 }, count as i32)
         }
-        Kind::Option(_) => (0, kw::get_i32(nbt, kw::SCROLL_VALUE)),
+        Kind::Option(_) | Kind::Scroll(_) => (0, kw::get_i32(nbt, kw::SCROLL_VALUE)),
         Kind::Range => (0, crate::contraptions::chassis::range(nbt) - 1),
         Kind::Speed => {
             let v = if nbt.get(&kw::SCROLL_VALUE.into()).is_some() {
@@ -684,6 +722,7 @@ pub fn format(found: Found, board: &Board, row: i32, value: i32) -> String {
             }
         }
         Kind::Option(_) => String::new(),
+        Kind::Scroll(s) => (s.format)(row, value),
         Kind::Range => format!("{}", value + 1),
         Kind::Speed => format!(
             "{}{}",
