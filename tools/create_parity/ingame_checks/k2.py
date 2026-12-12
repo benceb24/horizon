@@ -35,9 +35,13 @@ def place_ejector_aimed(x, z, target):
     hold('create:weighted_ejector', 4)
     ctl('tp', target[0] + 0.5, Y, target[2] - 1.5)
     time.sleep(0.6)
-    ctl('interact', *target, 'up', '--sneak')
+    ctl('key', 'shift', 'down')
+    time.sleep(0.3)
+    ctl('interact', *target, 'up')
     wait_ticks(3)
     bar = action_bar()
+    ctl('key', 'shift', 'up')
+    time.sleep(0.3)
     ctl('tp', x + 0.5, Y, z - 2.5)
     time.sleep(0.6)
     ctl('look', 0, 30)
@@ -208,13 +212,14 @@ def check_chutes():
 
 
 def wrench_edge(pos, toward):
-    """A wrench click on the crafter at `pos`'s north face, near its edge toward `toward` (east or up)."""
+    """A wrench click on the back (south face) of the crafter at `pos`, which faces north, near its edge
+    toward `toward` (east or up): Create joins inputs from the back (`shouldConnect`, the ponder)."""
     hold('create:wrench', 1)
     x, y, z = pos
-    cmd(f'tp @s {x + 0.5} {y - 0.6} {z - 1.4} 0 0')
+    cmd(f'tp @s {x + 0.5} {y - 1} {z + 2.4} 180 0')
     time.sleep(0.5)
     hx, hy = (x + 0.9, y + 0.5) if toward == 'east' else (x + 0.5, y + 0.9)
-    ctl('look-at', hx, hy, z)
+    ctl('look-at', hx, hy, z + 1)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
@@ -268,6 +273,8 @@ def check_creative_crate():
     wait_ticks(4)
     out.append(('a player places the crate', 'creative_crate' in block(*c), block(*c)))
     hold('minecraft:diamond', 1)
+    # A step north of it, so the player looks down on its top.
+    cmd(f'setblock {c[0]} {Y} {c[2] - 2} minecraft:stone')
     click_top(c[0], c[1], c[2], height=14 / 16)
     wait_ticks(4)
     data = nbt(*c)
@@ -298,23 +305,26 @@ def check_belt_scroll():
     belt), and the items ride it."""
     x, z = 2160, 0
     arena(x, z)
+    ctl('tp', x + 4.5, Y, z + 1.5)
+    time.sleep(1)
     cmd(f'setblock {x + 3} {Y} {z + 4} create:shaft[axis=z]')
-    cmd(f'setblock {x + 9} {Y} {z + 4} create:shaft[axis=z]')
+    cmd(f'setblock {x + 7} {Y} {z + 4} create:shaft[axis=z]')
     hold('create:belt_connector', 1)
-    cmd(f'tp @s {x + 6.5} {Y} {z + 1.5} 0 30')
-    time.sleep(0.5)
     ctl('interact', x + 3, Y, z + 4, 'north')
-    ctl('interact', x + 9, Y, z + 4, 'north')
+    ctl('interact', x + 7, Y, z + 4, 'north')
     wait_ticks(4)
+    belt = block(x + 5, Y, z + 4)
+    out = [('the connector lays a belt', 'belt' in belt, belt)]
+    # The motor on the far side of the first shaft, out of the picture.
     cmd(f'setblock {x + 3} {Y} {z + 5} create:creative_motor[facing=north]{{ScrollValue:16}}')
     wait_ticks(10)
-    cmd(f'tp @s {x + 6.5} {Y + 1.5} {z + 2.5} 0 50')
+    cmd(f'tp @s {x + 5.5} {Y + 1} {z + 3.0} 0 60')
     time.sleep(0.6)
     a = shot('belt_scroll_a')
     wait_ticks(5)
     b = shot('belt_scroll_b')
     same = a.read_bytes() == b.read_bytes()
-    out = [('the belt surface moves (two shots 5 ticks apart differ)', not same, f'{a} {b}')]
+    out.append(('the belt surface moves (two shots 5 ticks apart differ)', 'belt' in belt and not same, f'{a} {b}'))
     hold('minecraft:iron_ingot', 4)
     ctl('interact', x + 5, Y, z + 4, 'up')
     wait_ticks(10)
