@@ -165,6 +165,8 @@ def check_station_assembly():
 
     def look_along(y_off=0):
         mid = track_at(2)
+        # A barrier to stand on: a creative player falls otherwise.
+        cmd(f'setblock {mid[0]} {Y + 5} {z + 12} minecraft:barrier')
         cmd(f'tp @s {mid[0] + 0.5} {Y + 6} {z + 12.5}')
         ctl('look-at', mid[0] + 0.5, Y + y_off, z + 4.5)
 
