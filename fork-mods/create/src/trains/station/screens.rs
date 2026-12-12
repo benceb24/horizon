@@ -171,7 +171,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
             .and_then(|l| l.block_property(&*host, pos, "assembling"))
             .as_deref()
             == Some("true");
-        let present = station::client_data(&*host, pos).is_some_and(|d| d.contains_key(&"HorizonTrain".into()));
+        let present = station::client_data(&*host, pos).is_some_and(|d| station::has_train(&d));
         if host.mod_screen_open("create") {
             *UI.lock().unwrap() = Some(new_ui(&*host, dim, pos, assembling && !present));
         }
@@ -186,14 +186,14 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         // `AssemblyScreen.tick`: a train made here goes back to the station screen.
         if let Some(ui) = guard.as_mut()
             && ui.leaving
-            && !station::client_data(&*host, ui.pos).is_some_and(|d| d.contains_key(&"HorizonTrain".into()))
+            && !station::client_data(&*host, ui.pos).is_some_and(|d| station::has_train(&d))
         {
             ui.leaving = false;
         }
         if let Some(ui) = guard.as_mut()
             && ui.assembly
             && !ui.leaving
-            && station::client_data(&*host, ui.pos).is_some_and(|d| d.contains_key(&"HorizonTrain".into()))
+            && station::client_data(&*host, ui.pos).is_some_and(|d| station::has_train(&d))
         {
             let name = ui.station_name.clone();
             OUTBOX.lock().unwrap().push(edit(ui, "", name));
