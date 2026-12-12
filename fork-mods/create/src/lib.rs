@@ -3031,6 +3031,7 @@ impl Hooks for Mod {
     fn server_stopping(&self, host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
         saved::close_all(&*host);
     }
+
     fn screen_mouse_button_pressed_pre(
         &self,
         host: &dyn ClientHost,
@@ -3096,6 +3097,7 @@ impl Hooks for Mod {
         }
         mod_api::Flow::Continue
     }
+
     fn level_tick_post(&self, mut host: HostSide, event: &mut LevelTickPostEvent) {
         self.own_level_tick_post(host.reborrow(), event);
         let HostSide::Server(host) = host else { return };

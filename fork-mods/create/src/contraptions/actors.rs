@@ -261,7 +261,9 @@ pub fn start(host: &mut dyn ServerHost, id: MovingStructureId, nbt: &mut Compoun
                 .property(&states, "facing")
                 .ok()
                 .flatten()
-                .and_then(Dir::parse);
+                .and_then(Dir::parse)
+                // A feature's actor may have no facing (a seat): it reads as up.
+                .or(matches!(kind, Kind::Feature(_)).then_some(Dir::Up));
             if let Some(facing) = facing {
                 actors.push(
                     Actor {

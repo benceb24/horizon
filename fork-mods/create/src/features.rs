@@ -144,7 +144,8 @@ pub struct Goggles {
 }
 
 /// A movement behaviour (`MovementBehaviour`) a feature adds: the block works while a
-/// contraption carries it. Its controller ticks it with the port's own actors.
+/// contraption carries it. Its controller ticks it with the port's own actors, every tick
+/// (the feature checks `isActive` itself); a block with no `facing` reads as facing up.
 #[derive(Clone, Copy)]
 pub struct Actor {
     /// The block's full id.
