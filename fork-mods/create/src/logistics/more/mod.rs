@@ -5,6 +5,7 @@
 //!   the item (`EjectorTargetHandler`).
 //! - [`launcher`]: `EntityLauncher`'s arc.
 
+pub mod crafter_input;
 pub mod ejector;
 pub mod launcher;
 
@@ -152,6 +153,26 @@ impl Feature for More {
         }
         let level = host.level(click.dimension.key().id())?;
         (block_id(host, level, click.pos)? == ejector::ID).then_some(InteractionResult::Success)
+    }
+
+    /// `EdgeInteractionHandler.onBlockActivated` for crafters: a wrench on the edge between two
+    /// crafters facing the same way joins or splits their inputs.
+    fn wrench(&self, host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
+        if crate::wrench::sneaking(&*host, click.player_entity_id) {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        if block_id(&*host, level, click.pos)? != crafter_input::ID {
+            return None;
+        }
+        let face = Dir::ALL.into_iter().find(|d| d.normal() == click.hit.face)?;
+        let d = crafter_input::activated_direction(&*host, level, click.pos, face, click.hit.point)?;
+        let n = d.normal();
+        let other = [click.pos[0] + n[0], click.pos[1] + n[1], click.pos[2] + n[2]];
+        crafter_input::toggle(host, level, click.pos, other);
+        let at = click.pos.map(|v| f64::from(v) + 0.5);
+        let _ = level.play_sound(host, "minecraft:entity.item_frame.add_item", at, mod_api::SoundSource::Blocks, 0.25, 0.1);
+        Some(InteractionResult::Success)
     }
 
     /// `EjectorItem.updateCustomBlockEntityTag` → `EjectorTargetHandler.flushSettings`: a placed
