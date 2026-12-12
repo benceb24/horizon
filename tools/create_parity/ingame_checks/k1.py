@@ -290,8 +290,8 @@ def check_steam_whistle():
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     whistle = block(x + 4, Y + 2, z + 4)
-    out = [('on a tank\'s top it stands, facing the player (north)',
-            'steam_whistle[' in whistle and 'wall=false' in whistle and 'facing=north' in whistle, whistle)]
+    out = [('on a tank\'s top it stands, facing the look (south, as Create)',
+            'steam_whistle[' in whistle and 'wall=false' in whistle and 'facing=south' in whistle, whistle)]
     for _ in range(2):
         ctl('look-at-block', x + 4, Y + 2, z + 4, 'north')
         ctl('mouse', 'right', 'click')
