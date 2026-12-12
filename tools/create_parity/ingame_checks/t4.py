@@ -32,7 +32,7 @@ def shot(name, hud=False):
     return str(path)
 
 
-def stand(x, y, z):
+def stand_at(x, y, z):
     """Puts the player on a barrier at (x, y, z) so a camera spot in the air holds still."""
     bx, by, bz = int(x // 1), int(y // 1) - 1, int(z // 1)
     cmd(f'setblock {bx} {by} {bz} minecraft:barrier')
@@ -170,6 +170,8 @@ def assemble(x, z, station, stand, name, carriages=2):
         glue(b0, top_block, ((xa + xb) / 2 + 0.5, Y + 1, z + 8.5))
     open_station(station, stand)
     left, top = window(200, 178)
+    time.sleep(0.5)
+    shot(f'assemble_screen_{x}')
     ctl('click-at', left + 94 + 13, top + 178 - 24 + 9)
     wait_ticks(20)
     time.sleep(0.5)
@@ -296,7 +298,7 @@ def follow_shot(name, label, until, timeout=40):
     while time.time() < end:
         _, f, _ = train_line(name)
         if f and until(f):
-            stand(f[0] - 4, Y + 9, f[2] - 8)
+            stand_at(f[0] - 4, Y + 9, f[2] - 8)
             ctl('look-at', f[0] - 2, Y + 1, f[2])
             time.sleep(0.3)
             return shot(label), f
@@ -354,7 +356,7 @@ def check_train_curve():
     wait_speed(name, 0.0, 20)
     _, f, _ = train_line(name)
     if f:
-        stand(f[0] + 6, Y + 4, f[2] - 22)
+        stand_at(f[0] + 6, Y + 4, f[2] - 22)
         ctl('look-at', f[0], Y + 1, f[2] - 10)
         time.sleep(0.6)
         out.append(('screenshot of the stopped train on the south line (look at it)', True, shot('after_curve')))
@@ -401,12 +403,12 @@ def check_train_crash():
         if lines.count('derailed') >= 2:
             break
         time.sleep(0.3)
-    stand(x + 40, Y + 6, z + 14.5)
+    stand_at(x + 40, Y + 6, z + 14.5)
     ctl('look-at', x + 40, Y + 1, z + 4.5)
     time.sleep(0.6)
     out.append(('the trains collide: both are derailed', lines.count('derailed') >= 2, lines[-400:]))
     msgs = json.dumps(ctl('messages', 20))
-    out.append(('the owner is told of the collision', 'ollision' in msgs, msgs[-300:]))
+    out.append(('the owner is told of the collision', 'Collision with other Train' in msgs, msgs[-300:]))
     out.append(('screenshot after the crash (look at it)', True, shot('crash')))
     return out
 
@@ -417,3 +419,60 @@ CHECKS = {
     'train_crash': check_train_crash,
 }
 SMOKE = []
+
+
+def check_train_slope():
+    """The train runs up a slope curve (2 up over 12 along, as T1 lays it) at 10 m/s: the carriages
+    pitch with it and it carries on along the upper line without derailing."""
+    x, z = 1300, 0
+    name = 'T4Slope'
+    out = []
+    floor(x - 32, z, x + 122, z + 12)
+    cmd(f'fill {x + 40} {Y} {z} {x + 122} {Y + 1} {z + 12} minecraft:stone')
+    lay_row(x - 30, x + 30, z + 4)
+    cmd(f'fill {x + 42} {Y + 2} {z + 4} {x + 120} {Y + 2} {z + 4} {TRACK}[shape=xo]')
+    wait_ticks(10)
+    hold(TRACK, 64)
+    bar = t1.connect((x + 30, z + 4), (x + 42, z + 4), (-1, 0), (1, 0), yb=Y + 2)
+    wait_ticks(10)
+    joined = t1.joined((x + 30, z + 4, 1, 0, Y), (x + 42, z + 4, -1, 0, Y + 2))
+    out.append(('a slope curve joins the low line to the line 2 up', joined, bar))
+    if not joined:
+        return out
+    station, stand, err = place_station(x, z, name)
+    if err:
+        out.append(('the station is placed', False, err))
+        return out
+    front, details = assemble(x, z, station, stand, name, 2)
+    out.append(('a two-carriage train is assembled', front is not None, str(details)[:300]))
+    if front is None:
+        return out
+    name = details[0]
+    cruise(name, 10)
+    end = time.time() + 30
+    mid = None
+    while time.time() < end:
+        _, f, _ = train_line(name)
+        if f and f[0] > x + 38:
+            stand_at(f[0] - 6, Y + 3, z + 11)
+            ctl('look-at', f[0] - 6, Y + 2, z + 4.5)
+            time.sleep(0.2)
+            mid = shot('slope_climb')
+            break
+        time.sleep(0.2)
+    out.append(('screenshot of the train on the slope (look at it)', mid is not None, str(mid)))
+    end = time.time() + 30
+    line, f = '', None
+    while time.time() < end:
+        speed, f, line = train_line(name)
+        if f and f[0] > x + 75:
+            break
+        time.sleep(0.4)
+    out.append(('it climbs onto the upper line at 10 m/s without derailing',
+                f is not None and f[0] > x + 75 and abs(f[1] - (Y + 3)) < 0.05 and 'derailed' not in line
+                and speed is not None and abs(speed - 10.0) < 0.05, line))
+    cmd(f'c train {name} stop')
+    wait_speed(name, 0.0, 20)
+    return out
+
+CHECKS['train_slope'] = check_train_slope
