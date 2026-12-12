@@ -107,3 +107,35 @@ pub fn filter_slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], which: u8, _
 pub fn filter_board(host: &dyn Host, found: value_box::Found, nbt: Option<&mod_api::Compound>) -> value_box::Board {
     value_box::board(host, "create:brass_funnel", found, nbt)
 }
+
+/// `FilteringRenderer` with `HatchFilterSlot`: the filter item on the sloped top, turned with the
+/// hatch and tipped back 45 degrees, at the slot's scale (`0.5 * 0.965`), then as
+/// `ValueBoxRenderer.renderItemIntoValueBox` (a flat item half size and pushed in).
+pub fn draw(host: &dyn mod_api::ClientHost, pos: [i32; 3], nbt: &mod_api::Compound, draw: &mut dyn mod_api::BlockEntityDrawContext) {
+    let Some(level) = host.level(host.dimension()) else { return };
+    let Some(filter) = crate::logistics::filter::of_nbt(nbt) else { return };
+    let Some(stack) = mod_api::ItemStack::from_nbt(host, &filter) else { return };
+    let Some(offset) = filter_slot(host, level, pos, 0, Dir::Up) else { return };
+    let facing = level.block_property(host, pos, "facing").and_then(|f| Dir::parse(&f)).unwrap_or(Dir::North);
+    let angle: f32 = match facing {
+        Dir::West => -90.0,
+        Dir::North => 180.0,
+        Dir::East => 90.0,
+        _ => 0.0,
+    };
+    crate::render_logistics::front_light(host, pos, Dir::Up, draw);
+    draw.push();
+    draw.translate([offset[0] as f32, offset[1] as f32, offset[2] as f32]);
+    draw.rotate_about([0.0, 1.0, 0.0], angle, [0.0; 3]);
+    draw.rotate_about([1.0, 0.0, 0.0], -45.0, [0.0; 3]);
+    let slot = 0.5 * 0.965;
+    draw.scale([slot, slot, slot]);
+    let block_item = host.block_key(&stack.item().id(host)).is_some();
+    let s = if block_item { 1.0 } else { 0.5 } + 1.0 / 64.0;
+    draw.scale([s, s, s]);
+    if !block_item {
+        draw.translate([0.0, 0.0, -0.15]);
+    }
+    draw.item(&stack, mod_api::ItemDisplayContext::Fixed, None, 0);
+    draw.pop();
+}

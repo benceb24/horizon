@@ -39,6 +39,10 @@ pub static FEATURE: Boxes = Boxes;
 /// Packagers whose neighbours changed this tick (`neighborChanged`), checked for a new redstone
 /// input after the level's tick.
 static REDSTONE: Mutex<Vec<(String, [i32; 3])>> = Mutex::new(Vec::new());
+/// Packagers placed this tick: `getStateForPlacement` sets `POWERED` from the neighbours' signal,
+/// which the placement hook can't read, so it is set right after the level's tick (no rising
+/// edge: Create's placed block entity isn't activated either).
+static PLACED: Mutex<Vec<(String, [i32; 3])>> = Mutex::new(Vec::new());
 /// Item hatches due to close (`ItemHatchBlock.tick`).
 static CLOSING: Mutex<Vec<(String, [i32; 3])>> = Mutex::new(Vec::new());
 
@@ -100,11 +104,13 @@ impl BlockPart for PackagerEntity {
 }
 
 /// What `PackagerBlock.useItemOn` passes on to the item: a wrench, a factory gauge, a stock
-/// link onto an unlinked packager, a frogport.
+/// link onto an unlinked packager, a frogport, and a funnel (which skips the block's use).
 fn passes_to_block(host: &dyn Host, level: LevelRef, pos: [i32; 3], held: Option<&str>) -> bool {
     match held {
         Some("create:wrench" | "create:factory_gauge" | "create:package_frogport") => true,
         Some("create:stock_link") => level.block_property(host, pos, "linked").as_deref() != Some("true"),
+        // `FunnelItem.funnelItemAlwaysPlacesWhenUsed`: a funnel skips the block's use.
+        Some("create:andesite_funnel" | "create:brass_funnel") => true,
         _ => false,
     }
 }
@@ -193,6 +199,10 @@ impl BlockEntityPart for HatchEntity {
             tag.insert(crate::logistics::filter::FILTER.into(), v.clone());
         }
         Some(tag)
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        hatch::draw(host, event.pos, &event.entity.nbt, &mut *event.draw);
     }
 
     /// `FilteringBehaviour.destroy`: a filter item in the slot drops.
@@ -340,11 +350,31 @@ impl Feature for Boxes {
                 let _ = packager::with(host, level, at.pos, packager::activate);
             }
         }
+        for pos in take(&PLACED) {
+            if At::of(&*host, level, pos).is_none() {
+                continue;
+            }
+            let now = level.has_neighbor_signal(&*host, pos);
+            let was = level.block_property(&*host, pos, "powered").as_deref() == Some("true");
+            if now != was {
+                crate::kinetics::world::set_property(host, level, pos, "powered", if now { "true" } else { "false" });
+            }
+        }
         for pos in take(&CLOSING) {
             if level.block(&*host, pos).is_some_and(|b| b.id(&*host) == hatch::HATCH) {
                 crate::kinetics::world::set_property(host, level, pos, "open", "false");
             }
         }
+    }
+
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> Flow {
+        let placed = host.block_state_string(event.state).unwrap_or_default();
+        let id = placed.split('[').next().unwrap_or_default();
+        if id == packager::PACKAGER || id == packager::REPACKAGER {
+            let dim = host.dimension().to_owned();
+            PLACED.lock().unwrap().push((dim, [event.pos.x, event.pos.y, event.pos.z]));
+        }
+        Flow::Continue
     }
 
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
@@ -379,8 +409,8 @@ impl Feature for Boxes {
                 }
                 let facing = facing.unwrap_or(if ctx.sneaking { order[0] } else { order[0].opposite() });
                 let s = level.state_with_property(event.state, "facing", dir_name(facing))?;
-                // `POWERED` from the neighbours' signal isn't readable here: a powered spot is
-                // caught by the next neighbour change.
+                // `POWERED` from the neighbours' signal isn't readable here: `entity_place`
+                // queues it for after the tick.
                 Some(Some(s))
             }
             _ => None,
@@ -512,8 +542,24 @@ fn open_package(host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) ->
         let stack = click.stack.clone();
         let items = package::items(&*host, &stack);
         let _ = living.set_hand_item(host, click.hand, stack.shrink(1));
+        // A spawn egg spawns its mob a block ahead of the player (one egg of the stack).
+        let ahead = player.entity().position(&*host).zip(player.entity().rotation(&*host)).map(|(p, [yaw, _])| {
+            let (s, c) = yaw.to_radians().sin_cos();
+            [(p[0] - f64::from(s)).floor() + 0.5, p[1].floor(), (p[2] + f64::from(c)).floor() + 0.5]
+        });
+        let dim = click.dimension.key().id().to_owned();
         for item in items {
-            let _ = player.give_stack(host, item);
+            let id = item.item().id(&*host);
+            let mut left = Some(item);
+            if let (Some(kind), Some(at), Some(egg)) = (id.strip_suffix("_spawn_egg"), ahead, left.as_ref()) {
+                let kind = spawn_egg_entity(egg).unwrap_or_else(|| kind.to_owned());
+                if host.summon(&dim, &kind, at, Compound::new()).is_some() {
+                    left = left.and_then(|s| s.shrink(1));
+                }
+            }
+            if let Some(item) = left {
+                let _ = player.give_stack(host, item);
+            }
         }
         if let Some(level) = host.level(click.dimension.key().id()) {
             crate::fx::play_at_block(host, level, crate::fx::sounds::PACKAGE_POP, click.pos, 1.0, 1.0);
@@ -521,6 +567,16 @@ fn open_package(host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) ->
     }
     *event.cancellation_result = InteractionResult::Success;
     Flow::Cancel
+}
+
+/// The entity a spawn egg names in its `minecraft:entity_data` component, if it has one.
+fn spawn_egg_entity(stack: &mod_api::ItemStack) -> Option<String> {
+    let comps = stack.components()?.as_nbt();
+    let Some(Tag::Compound(data)) = comps.get(&"minecraft:entity_data".into()) else { return None };
+    match data.get(&"id".into()) {
+        Some(Tag::String(s)) => Some(s.to_string_lossy()),
+        _ => None,
+    }
 }
 
 /// `PackageItem.appendHoverText`: `→ address` in gold, then up to three of its stacks
