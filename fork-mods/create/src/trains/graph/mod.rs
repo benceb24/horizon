@@ -207,6 +207,28 @@ fn apply(host: &mut dyn ServerHost, level: LevelRef) {
                     }
                     continue;
                 }
+                // A curve-holding track gone without its block entity's side effects: T1 lets
+                // the curves' other ends go (read from the graph's curved edges starting here).
+                let had_turn = o.as_ref().is_some_and(|(_, p)| p[2].as_deref() == Some("true"));
+                let keeps_turn = n.as_ref().is_some_and(|(_, p)| p[2].as_deref() == Some("true"));
+                if had_turn && !keeps_turn {
+                    let curves: Vec<crate::trains::track::shape::Bezier> = RAILWAYS.with(&*host, |rw| {
+                        let mut out: Vec<crate::trains::track::shape::Bezier> = Vec::new();
+                        for g in &rw.graphs {
+                            for e in g.all_edges() {
+                                if let Some(t) = &e.turn
+                                    && t.be_positions[0] == pos
+                                    && *e.node1.dim == *d
+                                    && !out.iter().any(|c| c.key() == t.key())
+                                {
+                                    out.push((**t).clone());
+                                }
+                            }
+                        }
+                        out
+                    });
+                    crate::trains::track::block::removed_without_side_effects(pos, curves);
+                }
                 if let Some((name, props)) = &o {
                     let shape = props[0].as_deref().and_then(crate::trains::track::shape::Shape::parse);
                     if let Some(shape) = shape {

@@ -73,7 +73,13 @@ fn destroy(host: &mut dyn ServerHost, player: mod_api::PlayerRef, pos: [i32; 3],
     {
         return;
     }
+    let shape_before = level.block_property(&*host, pos, "shape");
     let Some(curve) = block::remove_curve(host, level, pos, target) else { return };
+    // `TrackPropagator.onRailRemoved(level, pos, blockState)`.
+    if let Some(shape) = shape_before {
+        let here = if curve.be_positions[0] == pos { curve.clone() } else { curve.secondary() };
+        crate::trains::graph::rail_removed(level.dimension_id(), pos, &shape, vec![std::sync::Arc::new(here)]);
+    }
     let creative = player.is_creative(&*host).unwrap_or(false);
     let state = level.block_state(&*host, pos);
     if !creative {
