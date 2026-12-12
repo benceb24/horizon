@@ -564,7 +564,7 @@ ONE_STACK = {"wrench", "goggles", "extendo_grip", "potato_cannon", "handheld_wor
              "chest_minecart_contraption", "super_glue", "sand_paper", "red_sand_paper", "shopping_list",
              "clipboard", "schematic", "schematic_and_quill", "package", "rare_package"}
 # The buckets come with the world fluids (`FLUIDS` below): the game makes `<fluid>_bucket`.
-NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "vertical_gearbox", "chocolate_bucket",
+NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "chocolate_bucket",
              "honey_bucket"}
 # Blocks whose item is an item of its own (`BacktankItem`: a chestplate that places the block when used
 # on one, as `copper_backtank_placeable` does in Create): the block declares no item of its own and
