@@ -319,6 +319,20 @@ pub fn insert(
     side: Dir,
     simulate: bool,
 ) -> Option<ItemStack> {
+    let arrival = if side.axis() == Axis::Y { 0.5 } else { 0.0 };
+    insert_at(host, level, pos, stack, side, arrival, simulate)
+}
+
+/// [`insert`] with the held position it arrives at (`beltPosition`).
+fn insert_at(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    stack: ItemStack,
+    side: Dir,
+    arrival: f32,
+    simulate: bool,
+) -> Option<ItemStack> {
     let Some(entity) = host.block_entity(level, pos) else {
         return Some(stack);
     };
@@ -328,7 +342,6 @@ pub fn insert(
     let Some(mut slots) = depot::read_slots(&*host, level, pos, depot::SLOTS) else {
         return Some(stack);
     };
-    let arrival = if side.axis() == Axis::Y { 0.5 } else { 0.0 };
     let was_empty = slots.iter().all(Option::is_none);
     let rest = take_into(&*host, &mut data, &mut slots, stack.clone(), arrival, simulate);
     if !simulate && rest.as_ref().map(|r| r.count()) != Some(stack.count()) {
@@ -1058,8 +1071,8 @@ pub fn board(_host: &dyn Host, _found: crate::logistics::value_box::Found, _nbt:
 }
 
 /// The ejector's item capability (`DepotItemHandler` over its `DepotBehaviour`): what goes in
-/// takes the belt input's way (only while charged, up to `maxStackSize`), from `side` (the face
-/// touched; None: from above). Its held stack can be taken.
+/// takes the belt input's way (only while charged, up to `maxStackSize`). Its held stack can be
+/// taken.
 pub struct EjectorItems {
     pub level: LevelRef,
     pub pos: [i32; 3],
@@ -1102,12 +1115,9 @@ impl mod_api::ResourceHandler<mod_api::ItemResource> for EjectorItems {
         if index != 0 || amount == 0 {
             return 0;
         }
-        // The way it moves: away from the face it comes through.
-        let moving = self
-            .side
-            .and_then(|d| Dir::parse(crate::fluids::dir_name(d)))
-            .map_or(Dir::Down, Dir::opposite);
-        let rest = insert(host, self.level, self.pos, stack, moving, false);
+        // `DepotItemHandler.insertItem`: a new `TransportedItemStack` (from above, at belt
+        // position 0), sliding to the middle before it can be launched.
+        let rest = insert_at(host, self.level, self.pos, stack, Dir::Down, 0.0, false);
         amount - rest.map_or(0, |r| r.count())
     }
     fn extract(
