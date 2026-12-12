@@ -94,6 +94,14 @@ impl Feature for More {
                     *event.cancellation_result = InteractionResult::Success;
                     return Flow::Cancel;
                 }
+                // `ChuteItem.place` on a chute's side: a diagonal chute.
+                if let Some(face) = chute_side(&*h, level, click, held.as_deref()) {
+                    if crate::logistics::chute::place_diagonal(h, level, click.pos, face) == Some(true) {
+                        consume_one(h, click);
+                    }
+                    *event.cancellation_result = InteractionResult::Success;
+                    return Flow::Cancel;
+                }
                 if event.phase != mod_api::UsePhase::Block
                     || held.as_deref() == Some("create:wrench")
                     || block_id(&*h, level, click.pos).as_deref() != Some(ejector::ID)
@@ -109,8 +117,14 @@ impl Feature for More {
                 }
             }
             HostSide::Client(h) => {
-                // `EjectorTargetHandler.rightClickingBlocksSelectsThem`.
                 let held = click.stack.map(|s| s.item().id(&*h));
+                if let Some(level) = h.level(click.dimension.key().id())
+                    && chute_side(&*h, level, click, held.as_deref()).is_some()
+                {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return Flow::Cancel;
+                }
+                // `EjectorTargetHandler.rightClickingBlocksSelectsThem`.
                 if held.as_deref() != Some(ejector::ID)
                     || click.hand != Hand::Main
                     || !crate::wrench::sneaking(&*h, click.player_entity_id)
@@ -205,6 +219,30 @@ impl Feature for More {
             arc(&mut lines, sel, pos);
         }
         let _ = event.draw.lines(&lines);
+    }
+}
+
+/// A chute item used on a chute's side, not sneaking: the side.
+fn chute_side(host: &dyn mod_api::Host, level: LevelRef, click: &mod_api::BlockClick<'_>, held: Option<&str>) -> Option<Dir> {
+    if held != Some("create:chute") || click.hand != Hand::Main || crate::wrench::sneaking(host, click.player_entity_id) {
+        return None;
+    }
+    let face = Dir::ALL.into_iter().find(|d| d.normal() == click.hit.face)?;
+    if face.axis() == crate::kinetics::geometry::Axis::Y || !crate::logistics::chute::is_chute(host, level, click.pos) {
+        return None;
+    }
+    Some(face)
+}
+
+/// A placement by hand uses one of the stack, except in creative.
+fn consume_one(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) {
+    let Some(player) = host.player(click.player) else { return };
+    if player.is_creative(&*host).unwrap_or(false) {
+        return;
+    }
+    let living = LivingRef::new(player.entity());
+    if let Some(stack) = living.hand_item(&*host, click.hand) {
+        let _ = living.set_hand_item(host, click.hand, stack.shrink(1));
     }
 }
 
