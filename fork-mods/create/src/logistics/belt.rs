@@ -966,7 +966,7 @@ fn resolve_ending(
     let id = id_at(host, level, next).unwrap_or_default();
     if matches!(
         id.as_str(),
-        "create:depot" | "create:belt" | "create:item_drain"
+        "create:depot" | "create:belt" | "create:item_drain" | "create:weighted_ejector"
     ) {
         return Ending::Insert;
     }
@@ -998,6 +998,8 @@ fn insert_next(
             }
             slots[depot::HELD] = Some(stack);
             depot::write_slots(host, level, next, &slots);
+            // `DepotBehaviour.insert` from the side: the slide.
+            crate::fx::play_at_block(host, level, crate::fx::sounds::DEPOT_SLIDE, next, 1.0, 1.0);
             None
         }
         Some("create:item_drain") => {
@@ -1012,6 +1014,10 @@ fn insert_next(
             rest
         }
         Some("create:belt") => insert_from_side(host, level, next, moving, stack, 1.0, false),
+        // `EjectorBlockEntity`'s depot: merging, only while charged.
+        Some(crate::logistics::more::ejector::ID) => {
+            crate::logistics::more::ejector::insert(host, level, next, stack, moving, false)
+        }
         _ => Some(stack),
     }
 }
@@ -1021,7 +1027,7 @@ fn insert_next(
 pub fn accepts(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
     matches!(
         id_at(host, level, pos).as_deref(),
-        Some("create:depot" | "create:belt" | "create:item_drain")
+        Some("create:depot" | "create:belt" | "create:item_drain" | "create:weighted_ejector")
     )
 }
 

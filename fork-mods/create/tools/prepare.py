@@ -1185,12 +1185,13 @@ def write_wheel_models(assets):
 #   BLOCK_ENTITIES  {name, ...}         blocks the package gives a block entity (checked to be declared).
 #   NO_ITEM         {name, ...}         blocks without an item of their own, as `NO_ITEM`.
 #   KEEP_ASSETS     [path, ...]         more carried paths to keep, as `KEEP_ASSETS` (`data/...` works too).
+#   MODELS          {path: model}       port-made models written to `assets/create/models/<path>.json`.
 #
 # Two packages naming the same block, item, shape or default is an error (each name has one owner);
 # tag values and the sets merge.
 
 DECL_DIR = HERE / "decl"
-DECL_DICTS = ("BLOCKS", "ITEMS", "SHAPES", "COLLISION", "DEFAULTS")
+DECL_DICTS = ("BLOCKS", "ITEMS", "SHAPES", "COLLISION", "DEFAULTS", "MODELS")
 DECL_SETS = ("BLOCK_ENTITIES", "NO_ITEM")
 
 
@@ -1318,6 +1319,10 @@ def main():
     info_dir = args.block_info
     blockstates = sorted((assets / "create" / "blockstates").glob("*.json"))
     write_wheel_models(assets)
+    for path, model in decls["MODELS"].items():
+        model_file = assets / "create" / "models" / f"{path}.json"
+        model_file.parent.mkdir(parents=True, exist_ok=True)
+        model_file.write_text(json.dumps(model, indent=1) + "\n")
     out_blocks = data / "create" / "horizon" / "block"
     out_blocks.mkdir(parents=True, exist_ok=True)
     declared_blocks = []
