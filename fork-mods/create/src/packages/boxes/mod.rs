@@ -181,7 +181,19 @@ impl BlockEntityPart for PackagerEntity {
 struct HatchEntity;
 
 #[mod_api::horizon_part]
-impl BlockPart for HatchEntity {}
+impl BlockPart for HatchEntity {
+    /// `ItemHatchBlock.useItemOn` with an empty hand (a held item is answered earlier, in
+    /// `use_item_on_block`, so a sneaking click with an item still reaches the hatch).
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.stack.is_some() || click.hand != Hand::Main {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        let sneaking = crate::wrench::sneaking(&*host, click.player_entity_id);
+        Some(hatch::deposit(host, level, click.pos, click.player, sneaking))
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for HatchEntity {
@@ -437,10 +449,18 @@ impl Feature for Boxes {
             return Flow::Continue;
         }
         let click = event.click;
+        // A click on the filter slot is the slot's (`ValueSettingsInputHandler` runs first).
+        let on_slot = |h: &dyn Host, level: LevelRef| {
+            let face = Dir::from_offset(click.hit.face);
+            face.is_some_and(|face| {
+                let nbt = h.block_entity(level, click.pos).and_then(|e| e.data(h));
+                value_box::find(h, level, click.pos, face, click.hit.point, nbt.as_ref(), false).is_some()
+            })
+        };
         match host {
             HostSide::Server(h) => {
                 let Some(level) = h.level(click.dimension.key().id()) else { return Flow::Continue };
-                if !level.block(&*h, click.pos).is_some_and(|b| b.id(&*h) == hatch::HATCH) {
+                if !level.block(&*h, click.pos).is_some_and(|b| b.id(&*h) == hatch::HATCH) || on_slot(&*h, level) {
                     return Flow::Continue;
                 }
                 if click.hand != Hand::Main {
@@ -457,7 +477,7 @@ impl Feature for Boxes {
             }
             HostSide::Client(h) => {
                 let Some(level) = h.level(click.dimension.key().id()) else { return Flow::Continue };
-                if !level.block(&*h, click.pos).is_some_and(|b| b.id(&*h) == hatch::HATCH) {
+                if !level.block(&*h, click.pos).is_some_and(|b| b.id(&*h) == hatch::HATCH) || on_slot(&*h, level) {
                     return Flow::Continue;
                 }
                 let sneaking = crate::wrench::sneaking(&*h, click.player_entity_id);
@@ -478,6 +498,9 @@ impl Feature for Boxes {
         let click = event.click;
         let level = host.level(click.dimension.key().id())?;
         let id = level.block(host, click.pos)?.id(host);
+        if id == hatch::HATCH && click.stack.is_none() {
+            return Some(InteractionResult::Success);
+        }
         if id != packager::PACKAGER && id != packager::REPACKAGER {
             return None;
         }
