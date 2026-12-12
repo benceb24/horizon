@@ -106,11 +106,11 @@ impl BlockEntityPart for BogeyEntity {
         let (id, axis) = if carried {
             // On a carriage: the carried block's state isn't in the level; the data says which.
             let id = match event.entity.nbt.get(&"HorizonBogeyType".into()) {
-                Some(Tag::String(s)) => s.to_string_lossy().into_owned(),
+                Some(Tag::String(s)) => s.to_string_lossy(),
                 _ => SMALL.to_owned(),
             };
             let axis = match event.entity.nbt.get(&"HorizonBogeyAxis".into()) {
-                Some(Tag::String(s)) => s.to_string_lossy().into_owned(),
+                Some(Tag::String(s)) => s.to_string_lossy(),
                 _ => "z".to_owned(),
             };
             (id, axis)
@@ -135,17 +135,6 @@ impl BlockEntityPart for BogeyEntity {
     }
 }
 
-/// The partial models (`AllPartialModels.BOGEY_*`), drawn unturned.
-pub const PARTS: &[crate::features::Part] = &[
-    ("bogey_frame", "create:block/track/bogey/bogey_frame", Dir::Up),
-    ("bogey_wheel", "create:block/track/bogey/bogey_wheel", Dir::Up),
-    ("bogey_drive", "create:block/track/bogey/bogey_drive", Dir::Up),
-    ("bogey_drive_belt", "create:block/track/bogey/bogey_drive_belt", Dir::Up),
-    ("bogey_drive_piston", "create:block/track/bogey/bogey_drive_piston", Dir::Up),
-    ("bogey_drive_wheel", "create:block/track/bogey/bogey_drive_wheel", Dir::Up),
-    ("bogey_drive_wheel_pin", "create:block/track/bogey/bogey_drive_wheel_pin", Dir::Up),
-    ("bogey_shaft", "create:block/shaft", Dir::Up),
-];
 
 fn part(name: &str, dir: Dir) -> Option<mod_api::ModelRef> {
     crate::features::shared().models.get(name, dir)

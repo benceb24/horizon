@@ -11,7 +11,6 @@
 //! points are placed on the graph as Create places its `TravellingPoint`s, for T4 to move.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use mod_api::{Compound, Host, LevelRef, MovingStructureId, ServerHost, StructureAssembly, StructurePose, Tag, Text};
 
@@ -233,7 +232,7 @@ pub fn track_clicked(host: &mut dyn ServerHost, level: LevelRef, info: &Info, po
     }
     let _ = level.destroy_block(host, target, true, None, false);
     // `getBogeyAnchor`: a small bogey across the track (`axis` along it).
-    let axis = if track.shape.name() == "xo" { "x" } else { "z" };
+    let axis = if track.shape == crate::trains::track::shape::Shape::Xo { "x" } else { "z" };
     let wet = level.block_property(&*host, pos, "waterlogged").as_deref() == Some("true");
     let Some(state) = bogey::state(&*host, bogey::SMALL, axis, wet) else { return Clicked::Pass };
     let _ = level.set_block(host, target, state, mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS);
@@ -471,7 +470,7 @@ pub fn assemble(
         }
         // The engine's limits (plan risk 4).
         let too_far = blocks.iter().any(|p| (0..3).any(|i| (p[i] - anchor[i]).abs() > mod_api::MOVING_STRUCTURE_MAX_REACH as i32));
-        if too_far || blocks.len() > mod_api::MOVING_STRUCTURE_MAX_BLOCKS {
+        if too_far || blocks.len() > mod_api::MOVING_STRUCTURE_MAX_BLOCKS as usize {
             return Err(Failure::gui("structureTooLarge", vec![mod_api::MOVING_STRUCTURE_MAX_BLOCKS.to_string()], carriage));
         }
         any_forward |= forward;
@@ -618,8 +617,6 @@ pub fn disassemble(host: &mut dyn ServerHost, level: LevelRef, t: &Train, dir: D
     true
 }
 
-#[allow(dead_code)]
-fn _arc(_: Arc<str>) {}
 
 #[cfg(test)]
 mod tests {

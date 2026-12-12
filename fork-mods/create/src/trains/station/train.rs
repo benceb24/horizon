@@ -8,9 +8,8 @@
 //! carriage's `HorizonStructure`. Keys this model doesn't know (T4's motion, T7's schedule
 //! runtime and navigation) are kept as they were read: `extra` holds them.
 
-use std::sync::Arc;
 
-use mod_api::{Compound, Host, ServerHost, Tag};
+use mod_api::{Compound, ServerHost, Tag};
 
 use crate::saved::{Saved, SavedData};
 use crate::trains::graph::location::{NodeLoc, Palette};
@@ -499,7 +498,7 @@ fn int(c: &Compound, k: &str) -> i32 {
 
 fn string(c: &Compound, k: &str) -> String {
     match c.get(&k.into()) {
-        Some(Tag::String(s)) => s.to_string_lossy().into_owned(),
+        Some(Tag::String(s)) => s.to_string_lossy(),
         _ => String::new(),
     }
 }
@@ -564,7 +563,7 @@ fn dimension_of(host: &dyn ServerHost, t: &Train) -> String {
     t.carriages
         .first()
         .and_then(|c| host.structure_info(mod_api::MovingStructureId::from_raw(c.structure)))
-        .map(|i| i.dimension.to_string())
+        .and_then(|i| i.level.id(host))
         .unwrap_or_else(|| "minecraft:overworld".to_owned())
 }
 
@@ -575,8 +574,6 @@ pub fn structures_present(host: &dyn ServerHost, t: &Train) -> bool {
         .all(|c| host.structure_info(mod_api::MovingStructureId::from_raw(c.structure)).is_some())
 }
 
-#[allow(dead_code)]
-fn _arc(_: Arc<str>) {}
 
 #[cfg(test)]
 mod tests {

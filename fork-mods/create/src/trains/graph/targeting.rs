@@ -38,8 +38,9 @@ pub const ITEMS: [(&str, PointType); 3] = [
     ("create:track_observer", PointType::Observer),
 ];
 
-/// The blocks given a plain targeting block entity until their packages give them their own.
-pub const TEMP_ENTITIES: [&str; 3] = ["track_station", "track_signal", "track_observer"];
+/// The blocks given a plain targeting block entity until their packages give them their own
+/// (T3's station has its own: `trains::station::station`).
+pub const TEMP_ENTITIES: [&str; 2] = ["track_signal", "track_observer"];
 
 pub const SELECTED_POS: &str = "create:track_targeting_item_selected_pos";
 pub const SELECTED_DIRECTION: &str = "create:track_targeting_item_selected_direction";
@@ -584,8 +585,8 @@ impl Hovered {
 static CLIENT: Mutex<(Option<Hovered>, Option<bool>)> = Mutex::new((None, None));
 
 pub fn register(registrar: &mut dyn Registrar, _context: &RegistrationContext) {
-    for block in TEMP_ENTITIES {
-        let key = registrar.block_key(&format!("create:{block}"));
+    for (block, _) in ITEMS {
+        let key = registrar.block_key(block);
         registrar.block_part(key, TargetBlock);
     }
     let types = registrar.block_entity_type("track_target").blocks(&TEMP_ENTITIES).build();
