@@ -8,7 +8,7 @@
 use super::Game;
 use glam::{DQuat, DVec3};
 use horizon_core::nbt::{Compound, Tag};
-use horizon_protocol::structure_sync::{Message, PoseForm, StructureForm};
+use horizon_protocol::structure_sync::{Message, PoseForm, RidersForm, StructureForm};
 use horizon_world::registry::BlockStateId;
 use mod_api::{
     CarriedBlock, DimensionKey, DisassemblyReport, LevelRef, MOVING_STRUCTURE_MAX_BLOCKS,
@@ -86,6 +86,16 @@ pub(crate) struct Carried {
     pub(crate) nbt: Option<Compound>,
 }
 
+/// An entity kept at a local point of a structure (`structure_attach_entity`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Attached {
+    /// Its id now; None on the server while it waits for the entity of `uuid` to load.
+    pub(crate) entity: Option<u32>,
+    /// The server's: its UUID, what the attachment is saved by.
+    pub(crate) uuid: Option<[i32; 4]>,
+    pub(crate) local: DVec3,
+}
+
 /// A moving structure, the server's or a client's copy.
 pub(crate) struct Body {
     pub(crate) level: DimensionKey,
@@ -117,6 +127,19 @@ pub(crate) struct Body {
     pub(crate) boxes: Vec<[f64; 6]>,
     /// The client's mesh, built once (`native_moving_structure_draw`).
     pub(crate) mesh: std::cell::RefCell<Option<super::native_moving_structure_draw::Mesh>>,
+    /// The entities kept at its local points, oldest first.
+    pub(crate) attached: Vec<Attached>,
+    /// The server's: whether `attached` changed since its clients were told.
+    pub(crate) attached_dirty: bool,
+    /// The server's: the pose its attached entities were last put at.
+    pub(crate) placed: Pose,
+    /// The entities standing on it, carried by it, with their feet's local point: the server's
+    /// this tick (for its clients), a client's as of the pose it draws to.
+    pub(crate) standing: Vec<(u32, DVec3)>,
+    /// The server's: whether its clients were last told a list that wasn't empty. A client's:
+    /// the list the server sent with the latest pose, taken with that pose.
+    pub(crate) standing_told: bool,
+    pub(crate) next_standing: Option<Vec<(u32, DVec3)>>,
 }
 
 impl Body {
@@ -154,6 +177,12 @@ impl Body {
             form_dirty: false,
             boxes: Vec::new(),
             mesh: Default::default(),
+            attached: Vec::new(),
+            attached_dirty: false,
+            placed: pose,
+            standing: Vec::new(),
+            standing_told: false,
+            next_standing: None,
         }
     }
 
@@ -252,7 +281,7 @@ pub(crate) struct MovingStructures {
     /// Whether the server read its saved structures for this world.
     loaded: bool,
     /// Whether the server's structures changed since they were saved.
-    dirty: bool,
+    pub(crate) dirty: bool,
     /// Disassembled ones whose clients have to be told: number, the connections told of it, and
     /// the pose it was put back at (snapped to the grid), so what stood on it lands with it.
     removed: Vec<(u64, BTreeSet<u32>, Pose)>,
@@ -264,6 +293,17 @@ pub(crate) struct MovingStructures {
     /// The server's: the entity (by id) each seated structure rides (`set_structure_vehicle`),
     /// by the structure's number. Not saved.
     pub(crate) vehicles: BTreeMap<u64, u32>,
+    /// A client's: each attached entity's structure and where it is drawn from and to over
+    /// this tick (`place_client_riders`), by entity id.
+    pub(crate) drawn_attached: std::collections::HashMap<u32, (u64, DVec3, DVec3)>,
+    /// A client's: the structure the window's player stood on or jumped from this tick, whose
+    /// frame it moves in (`carry_local_player`).
+    pub(crate) carried_by: Option<u64>,
+    /// A client's: how far this tick's carry and push moved the window's player, which the
+    /// frames between ticks draw it moving over.
+    pub(crate) carry_offset: DVec3,
+    /// A client's: the structure the window's player turned with last frame and its drawn heading.
+    pub(crate) frame_turn: Option<(u64, f64)>,
 }
 
 impl MovingStructures {
@@ -432,6 +472,22 @@ impl Game<'_> {
                     spin_degrees: d,
                 };
             }
+            if let Some(Tag::List(saved)) = s.get("attached") {
+                for a in saved {
+                    let uuid = match a.get("uuid") {
+                        Some(Tag::IntArray(v)) if v.len() == 4 => [v[0], v[1], v[2], v[3]],
+                        _ => continue,
+                    };
+                    let Some(local) = doubles(a.get("local"), 3) else {
+                        continue;
+                    };
+                    body.attached.push(Attached {
+                        entity: None,
+                        uuid: Some(uuid),
+                        local: DVec3::new(local[0], local[1], local[2]),
+                    });
+                }
+            }
             self.moving_structure_shapes(&mut body);
             highest = highest.max(id);
             self.moving_structures.bodies.insert(id, body);
@@ -493,6 +549,20 @@ impl Game<'_> {
                         ]),
                     ),
                     ("data", Tag::Compound(b.data.clone())),
+                    (
+                        "attached",
+                        Tag::List(
+                            b.attached
+                                .iter()
+                                .filter_map(|a| {
+                                    Some(Tag::compound([
+                                        ("uuid", Tag::IntArray(a.uuid?.to_vec())),
+                                        ("local", doubles(&a.local.to_array())),
+                                    ]))
+                                })
+                                .collect(),
+                        ),
+                    ),
                     (
                         "palette",
                         Tag::List(
@@ -1244,6 +1314,7 @@ impl Game<'_> {
             if body.level != level {
                 continue;
             }
+            body.standing.clear();
             let m = body.motion;
             let spin = m.spin_degrees != 0.0 && DVec3::from_array(m.spin_axis).length() > 0.0;
             if m.velocity == [0.0; 3] && !spin {
@@ -1260,6 +1331,7 @@ impl Game<'_> {
             self.moving_structures.dirty = true;
         }
         self.carry_on_moving_structures();
+        self.place_attached_entities();
     }
 
     /// The changes since the last call told to the Horizon clients: a structure to a client
@@ -1283,8 +1355,13 @@ impl Game<'_> {
         if structures.bodies.is_empty() && structures.removed.is_empty() {
             return;
         }
-        let mut outbox: BTreeMap<u32, (Vec<StructureForm>, Vec<(u64, PoseForm)>, Vec<u64>)> =
-            BTreeMap::new();
+        type Out = (
+            Vec<StructureForm>,
+            Vec<(u64, PoseForm)>,
+            Vec<u64>,
+            Vec<RidersForm>,
+        );
+        let mut outbox: BTreeMap<u32, Out> = BTreeMap::new();
         for (id, seen, landed) in structures.removed.drain(..) {
             for conn in seen {
                 let out = outbox.entry(conn).or_default();
@@ -1303,6 +1380,25 @@ impl Game<'_> {
             let cz = (body.pose.position.z.floor() as i32) >> 4;
             let moved = body.pose != body.shown;
             let form_dirty = std::mem::take(&mut body.form_dirty);
+            let attached_dirty = std::mem::take(&mut body.attached_dirty);
+            // Who stands on it goes out each tick it moves with someone on it, and once more
+            // when the last got off.
+            let standing_now = !body.standing.is_empty();
+            let standing_changed = standing_now || body.standing_told;
+            body.standing_told = standing_now;
+            let riders = |body: &Body| RidersForm {
+                id,
+                attached: body
+                    .attached
+                    .iter()
+                    .filter_map(|a| Some((a.entity?, a.local.to_array())))
+                    .collect(),
+                standing: body
+                    .standing
+                    .iter()
+                    .map(|(e, l)| (*e, l.to_array()))
+                    .collect(),
+            };
             body.seen
                 .retain(|conn| guests.iter().any(|(c, _)| c == conn));
             for &(conn, g) in &guests {
@@ -1322,9 +1418,17 @@ impl Game<'_> {
                         }
                         out.0.push(form);
                         body.seen.insert(conn);
+                        if !body.attached.is_empty() || standing_now {
+                            out.3.push(riders(body));
+                        }
                     }
-                } else if near && moved {
-                    out.1.push((id, body.pose.form()));
+                } else if near && (moved || attached_dirty || standing_changed) {
+                    if moved {
+                        out.1.push((id, body.pose.form()));
+                    }
+                    if attached_dirty || standing_changed {
+                        out.3.push(riders(body));
+                    }
                 } else if !near && told {
                     out.2.push(id);
                     body.seen.remove(&conn);
@@ -1332,7 +1436,7 @@ impl Game<'_> {
             }
             body.shown = body.pose;
         }
-        for (conn, (adds, poses, removes)) in outbox {
+        for (conn, (adds, poses, removes, riders)) in outbox {
             let Some((_, g)) = guests.iter().find(|(c, _)| *c == conn) else {
                 continue;
             };
@@ -1341,6 +1445,9 @@ impl Game<'_> {
             }
             for chunk in poses.chunks(horizon_protocol::structure_sync::MAX_STRUCTURES) {
                 g.send_structure_sync(&Message::Pose(chunk.to_vec()));
+            }
+            for chunk in riders.chunks(16) {
+                g.send_structure_sync(&Message::Riders(chunk.to_vec()));
             }
             for chunk in removes.chunks(horizon_protocol::structure_sync::MAX_STRUCTURES) {
                 g.send_structure_sync(&Message::Remove(chunk.to_vec()));
@@ -1370,6 +1477,35 @@ impl Game<'_> {
                     };
                     if let Some(body) = self.moving_structures.held.get_mut(&id) {
                         body.pending.push_back(pose);
+                    }
+                }
+            }
+            Message::Riders(forms) => {
+                let list = |v: Vec<(u32, [f64; 3])>| -> Vec<(u32, DVec3)> {
+                    v.into_iter()
+                        .filter(|(_, l)| l.iter().all(|c| c.is_finite()))
+                        .map(|(e, l)| (e, DVec3::from_array(l)))
+                        .collect()
+                };
+                for f in forms {
+                    let Some(body) = self.moving_structures.held.get_mut(&f.id) else {
+                        continue;
+                    };
+                    body.attached = list(f.attached)
+                        .into_iter()
+                        .map(|(entity, local)| Attached {
+                            entity: Some(entity),
+                            uuid: None,
+                            local,
+                        })
+                        .collect();
+                    let standing = list(f.standing);
+                    // Taken with the pose it came with, at the next client tick; one for a
+                    // structure that isn't moving applies now.
+                    if body.pending.is_empty() {
+                        body.standing = standing;
+                    } else {
+                        body.next_standing = Some(standing);
                     }
                 }
             }
@@ -1435,6 +1571,8 @@ impl Game<'_> {
         if let Some(old) = self.moving_structures.held.get(&f.id) {
             body.shown = old.pose;
             body.carried = old.carried;
+            body.attached = old.attached.clone();
+            body.standing = old.standing.clone();
         }
         self.moving_structure_shapes(&mut body);
         self.moving_structures.held.insert(f.id, body);

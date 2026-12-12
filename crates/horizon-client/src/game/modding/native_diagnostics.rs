@@ -53,6 +53,12 @@ impl Game<'_> {
     pub(super) fn block_state_registry_size(&self) -> u32 {
         u32::try_from(self.res.behaviours().table.state_count()).unwrap_or(u32::MAX)
     }
+    /// `DiagnosticsHost::log`: the mod's line in the game log, marked with its id, cut at 4096
+    /// bytes; past 200 lines a second for one mod the rest of that second is dropped and counted.
+    pub(super) fn log(&self, level: mod_api::ModLogLevel, message: &str) {
+        let owner = mod_api::content::crash::current_native_mod().unwrap_or_default();
+        mod_log(&owner, level, message, std::time::Instant::now());
+    }
     /// `DiagnosticsHost::biome_registry_size`: the biomes the world plays with.
     pub(super) fn biome_registry_size(&self) -> u32 {
         u32::try_from(world_biomes!(self).list.len()).unwrap_or(u32::MAX)
@@ -187,5 +193,79 @@ mod tests {
             game.stop_serving();
             assert!(!packet_counts::counting());
         });
+    }
+}
+
+/// Lines one mod may log a second.
+const MOD_LOG_PER_SECOND: u32 = 200;
+/// The longest line a mod logs, in bytes.
+const MOD_LOG_MAX_BYTES: usize = 4096;
+
+/// Each mod's logging this second: when the second began, lines written, lines dropped.
+static MOD_LOG_RATE: std::sync::Mutex<
+    std::collections::BTreeMap<String, (std::time::Instant, u32, u32)>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Whether a mod's line at `now` is written, and how many dropped lines to report first.
+fn mod_log_admit(owner: &str, now: std::time::Instant) -> (bool, u32) {
+    let Ok(mut rates) = MOD_LOG_RATE.lock() else {
+        return (true, 0);
+    };
+    let entry = rates.entry(owner.to_owned()).or_insert((now, 0, 0));
+    let mut dropped = 0;
+    if now.duration_since(entry.0) >= std::time::Duration::from_secs(1) {
+        dropped = std::mem::take(&mut entry.2);
+        *entry = (now, 0, 0);
+    }
+    if entry.1 >= MOD_LOG_PER_SECOND {
+        entry.2 += 1;
+        return (false, dropped);
+    }
+    entry.1 += 1;
+    (true, dropped)
+}
+
+fn mod_log(owner: &str, level: mod_api::ModLogLevel, message: &str, now: std::time::Instant) {
+    let (write, dropped) = mod_log_admit(owner, now);
+    let target = "horizon::mod";
+    if dropped > 0 {
+        log::warn!(target: target, "[{owner}] {dropped} log lines dropped (over {MOD_LOG_PER_SECOND} a second)");
+    }
+    if !write {
+        return;
+    }
+    let mut end = message.len().min(MOD_LOG_MAX_BYTES);
+    while !message.is_char_boundary(end) {
+        end -= 1;
+    }
+    let line = &message[..end];
+    use mod_api::ModLogLevel as L;
+    let level = match level {
+        L::Error => log::Level::Error,
+        L::Warn => log::Level::Warn,
+        L::Debug => log::Level::Debug,
+        L::Trace => log::Level::Trace,
+        _ => log::Level::Info,
+    };
+    log::log!(target: target, level, "[{owner}] {line}");
+}
+
+#[cfg(test)]
+mod mod_log_tests {
+    use super::*;
+
+    #[test]
+    fn a_mod_past_its_lines_a_second_is_cut_and_told_how_many() {
+        let start = std::time::Instant::now();
+        let owner = "mod_log_rate_test";
+        for _ in 0..MOD_LOG_PER_SECOND {
+            assert_eq!(mod_log_admit(owner, start), (true, 0));
+        }
+        assert_eq!(mod_log_admit(owner, start), (false, 0));
+        assert_eq!(mod_log_admit(owner, start), (false, 0));
+        // Another mod has its own count.
+        assert_eq!(mod_log_admit("mod_log_rate_other", start), (true, 0));
+        let later = start + std::time::Duration::from_millis(1001);
+        assert_eq!(mod_log_admit(owner, later), (true, 2));
     }
 }

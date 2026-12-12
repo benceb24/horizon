@@ -1399,6 +1399,10 @@ impl Game<'_> {
             if observe_level && let Some(level) = self.level(dim.id()) {
                 self.native_level_tick_post(level);
             }
+            // Mods set poses in `level_tick_post`: the entities kept on structures follow.
+            if server {
+                self.place_attached_entities();
+            }
             #[cfg(feature = "state-digest")]
             self.state_digest_tick(dim, running);
             horizon_client::spans::time("server_debug", || self.publish_server_debug(dim));

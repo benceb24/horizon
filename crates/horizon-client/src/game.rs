@@ -11258,6 +11258,7 @@ impl Game<'_> {
                     if advance_frame || completed_live_frame {
                         self.extras_retry()?;
                         self.apply_mouse_look();
+                        self.turn_with_moving_structure();
                         self.input_look(elapsed.as_secs_f32());
                         self.advance_flight();
                         self.tick_world_icon();

@@ -162,6 +162,9 @@ pub(crate) fn advance_held_structures(held: &mut std::collections::BTreeMap<u64,
         body.shown = body.pose;
         if let Some(next) = body.pending.pop_front() {
             body.pose = next;
+            if let Some(standing) = body.next_standing.take() {
+                body.standing = standing;
+            }
         }
         while body.pending.len() > 1 {
             if let Some(next) = body.pending.pop_front() {
@@ -197,45 +200,80 @@ impl Game<'_> {
         out.into_iter().map(aabb).collect()
     }
 
-    /// Before the window's player moves: carried by each structure it stood on since the last
-    /// tick, pushed out of any that moved into it.
+    /// Before the window's player moves: carried by the structure it stood on since the last
+    /// tick (or jumped from, while it is over it), pushed out of any that moved into it. Its
+    /// copies of the entities on structures go where the structures are drawn
+    /// (`place_client_riders`). The view turns with the structure each frame instead
+    /// (`turn_with_moving_structure`).
     pub(in crate::game) fn carry_local_player(&mut self) {
         advance_held_structures(&mut self.moving_structures.held);
+        self.moving_structures.carry_offset = DVec3::ZERO;
+        self.place_client_riders();
         let leaving = std::mem::take(&mut self.moving_structures.leaving);
         if self.moving_structures.held.is_empty() && leaving.is_empty() {
+            self.moving_structures.carried_by = None;
             return;
         }
         let level = self.dim.key();
         let mut moved = DVec3::ZERO;
-        let mut yaw = 0.0;
-        if let Some(player) = self.player.as_ref() {
+        let mut on = None;
+        let seated = self
+            .riding
+            .and_then(|r| self.moving_structures.drawn_attached.get(&r))
+            .map(|&(sid, _, _)| sid);
+        if let Some(sid) = seated {
+            // A seat of a structure: the ride puts the player on it.
+            on = Some(sid);
+        } else if let Some(player) = self.player.as_ref() {
             let bounds = bounds_of(player.bounds());
             let feet = DVec3::new(player.position.x, player.position.y, player.position.z);
-            let bodies = self
-                .moving_structures
-                .in_level(level, true)
-                .map(|(_, b)| b)
-                .chain(leaving.iter().filter(|b| b.level == level));
-            for body in bodies {
+            for (sid, body) in self.moving_structures.in_level(level, true) {
                 if stands_on(body, body.carried, &bounds)
-                    && let Some((by, turn)) = carry(body, body.carried, body.pose, feet)
+                    && let Some((by, _)) = carry(body, body.carried, body.pose, feet)
                 {
                     moved = by;
-                    yaw = turn;
+                    on = Some(sid);
                     break;
                 }
             }
+            if on.is_none() {
+                for body in leaving.iter().filter(|b| b.level == level) {
+                    if stands_on(body, body.carried, &bounds)
+                        && let Some((by, _)) = carry(body, body.carried, body.pose, feet)
+                    {
+                        moved = by;
+                        break;
+                    }
+                }
+            }
+            // In the air over the structure it jumped from: still in its frame, so a jump on
+            // a fast platform lands where it was taken from.
+            if on.is_none()
+                && moved == DVec3::ZERO
+                && !player.ground.on_ground
+                && let Some(sid) = self.moving_structures.carried_by
+                && let Some(body) = self.moving_structures.held.get(&sid)
+                && body.level == level
+                && super::native_moving_structure_attach::over(body, body.carried, feet)
+            {
+                if let Some((by, _)) = carry(body, body.carried, body.pose, feet) {
+                    moved = by;
+                }
+                on = Some(sid);
+            }
         }
+        self.moving_structures.carried_by = on;
         for body in self.moving_structures.held.values_mut() {
             body.carried = body.pose;
+        }
+        if seated.is_some() {
+            return;
         }
         let Some(player) = self.player.as_mut() else {
             return;
         };
         if moved != DVec3::ZERO {
             player.position = player.position.add_vector(Vec3::new(moved.x, moved.y, moved.z));
-            self.yaw += yaw;
-            player.yaw += yaw;
         }
         let bounds = bounds_of(player.bounds());
         let mut boxes = Vec::new();
@@ -249,6 +287,7 @@ impl Game<'_> {
                 player.velocity = Vec3::new(player.velocity.x, 0.0, player.velocity.z);
             }
         }
+        self.moving_structures.carry_offset = moved + push;
     }
 
     /// On the server, as the structures of the level being ticked moved: its dropped items and
@@ -265,17 +304,21 @@ impl Game<'_> {
             return;
         }
         let structures = &self.moving_structures;
-        let ride = |bounds: [f64; 6], position: Vec3| -> Option<(DVec3, DVec3)> {
+        // Each carried entity's structure and its feet's local point after the carry, for the
+        // clients (`Body::standing`).
+        let ride = |bounds: [f64; 6], position: Vec3| -> Option<(DVec3, DVec3, Option<(u64, DVec3)>)> {
             let feet = DVec3::new(position.x, position.y, position.z);
             let mut moved = DVec3::ZERO;
+            let mut on = None;
             let mut boxes = Vec::new();
             for id in &moving {
                 let body = &structures.bodies[id];
-                if moved == DVec3::ZERO
+                if on.is_none()
                     && stands_on(body, body.carried, &bounds)
                     && let Some((by, _)) = carry(body, body.carried, body.pose, feet)
                 {
                     moved = by;
+                    on = Some((*id, body.pose.to_local(body.pivot, feet + by)));
                 }
                 let shifted = [
                     bounds[0] + moved.x,
@@ -290,7 +333,7 @@ impl Game<'_> {
             let shifted = [0, 1, 2, 3, 4, 5].map(|k| bounds[k] + moved[k % 3]);
             let push = push_out(&shifted, &boxes);
             let total = moved + push;
-            (total != DVec3::ZERO).then_some((total, push))
+            (total != DVec3::ZERO || on.is_some()).then_some((total, push, on))
         };
         let mut item_moves = Vec::new();
         for (i, item) in self.dropped.iter().enumerate() {
@@ -304,7 +347,18 @@ impl Game<'_> {
                 mob_moves.push((i, m));
             }
         }
-        for (i, (by, push)) in item_moves {
+        let mut standing: Vec<(u64, u32, DVec3)> = Vec::new();
+        for &(i, (_, _, on)) in &item_moves {
+            if let Some((sid, local)) = on {
+                standing.push((sid, self.dropped[i].id, local));
+            }
+        }
+        for &(i, (_, _, on)) in &mob_moves {
+            if let Some((sid, local)) = on {
+                standing.push((sid, self.mobs[i].id, local));
+            }
+        }
+        for (i, (by, push, _)) in item_moves {
             self.dropped.update(i, |item| {
                 item.position = item.position.add_vector(Vec3::new(by.x, by.y, by.z));
                 if push.y > 0.0 && item.velocity.y < 0.0 {
@@ -313,7 +367,7 @@ impl Game<'_> {
                 }
             });
         }
-        for (i, (by, push)) in mob_moves {
+        for (i, (by, push, _)) in mob_moves {
             self.mobs.update(i, |mob| {
                 mob.position = mob.position.add_vector(Vec3::new(by.x, by.y, by.z));
                 if push.y > 0.0 && mob.velocity.y < 0.0 {
@@ -325,6 +379,11 @@ impl Game<'_> {
         for body in self.moving_structures.bodies.values_mut() {
             if body.level == level {
                 body.carried = body.pose;
+            }
+        }
+        for (sid, entity, local) in standing {
+            if let Some(body) = self.moving_structures.bodies.get_mut(&sid) {
+                body.standing.push((entity, local));
             }
         }
     }

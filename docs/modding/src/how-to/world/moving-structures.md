@@ -131,6 +131,51 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
 - On a client, `host.client_structures()` lists the structures the client was sent with their pose
   this tick and the server's mod data: what a client mod draws extra parts on.
 
+## Seats: entities kept on a structure
+
+A structure has no passengers of its own. Create's seats on a contraption or a train carriage are an
+entity of the mod's (a `minecraft:interaction`, say) that the engine keeps at a point of the structure:
+
+```rust,ignore
+let seat = host.summon(dimension, "minecraft:interaction", info.to_world(local), nbt)?;
+host.structure_attach_entity(id, host.entity(seat)?, local)?; // local: anchor-relative, in blocks
+// Later: host.structure_detach_entity(seat_ref) lets it go where it is.
+```
+
+- After the poses are set each tick (by a structure's motion, and again after the level's
+  `level_tick_post`, where mods drive structures), the server puts each attached entity at
+  `pose × local`. Only its position changes; it is not turned. What rides it rides along, and a mob
+  riding it turns with the structure.
+- Clients are told which entities are attached (`horizon:structure_sync`, kind 3) and put their copy
+  of each, and its riders, at the pose the structure is *drawn* at, so a seat never lags its
+  structure, even on a minecart or a fast train. The window's player riding one turns their view
+  with the structure each frame, as Create's `ContraptionPlayerPassengerRotation` turns it.
+- The attachment is saved with the structure by the entity's UUID; after a load the entity is found
+  again when its chunk loads. `structure_attached(id)` lists the attached entities (those loaded);
+  on a client `client_structure_attached(id)` lists them with where the window draws each this
+  frame (for picking or drawing a seat).
+- An entity is attached to one structure at a time: attaching it again moves it. Disassembly and
+  `remove_structure` end every attachment of the structure; the entities stay where they are, so a
+  mod discards its seat entities first. A player can't be attached (seat them on a seat instead).
+
+## Fast structures
+
+A structure may move fast: trains reach 40 m/s, 2 blocks a tick. What stands on it is carried by the
+point it stands on each tick, and the window's player is drawn moving over the tick as the structure
+is, so riding stays smooth at any speed. A player who jumps on a moving structure stays in its frame
+while over it (inside its footprint, above its lowest block): they land where they jumped from. One
+who walks off its edge falls. Clients are also told each tick which items and mobs stand on a moving
+structure and where, and draw them with it, so they don't trail behind the structure by the
+entity sync's delay. `fork-mods/structure-demo` has the scenes that check it (`/structdemo fast`,
+`/structdemo turn`).
+
+## Logging from a mod
+
+A WebAssembly mod has no standard output. `host.log(ModLogLevel::Info, "...")` (on every host, both
+sides) writes a line into the game's log, marked with the mod's id (`[structdemo] ...`, log target
+`horizon::mod`). Lines are cut at 4096 bytes, and past 200 lines a second a mod's lines are dropped
+with one line saying how many.
+
 ## What touches a structure
 
 - **Collision.** Each carried block's collision boxes stop the window's player and the server's items,
@@ -171,8 +216,8 @@ again without asking it until the structure is sent again.
 
 ## Limits and what is not there yet
 
-- A structure is not an entity: it has no `EntityRef`, no seats or passengers (use your own seat
-  entity and move it with the structure), and entity selectors do not find it.
+- A structure is not an entity: it has no `EntityRef`, no passengers of its own (attach a seat
+  entity with `structure_attach_entity`), and entity selectors do not find it.
 - Carried blocks don't tick and their block entities don't run while carried (Create's
   `MovementBehaviour` actors are the mod's: read the blocks and act on the level).
 - Mobs' own movement does not collide with structures yet: they are pushed out and carried by the
