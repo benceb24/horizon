@@ -102,7 +102,10 @@ def check_sequenced_gearshift():
     log = block(x + 4, Y + 3, z + 4)
     out.append(('it turns 90°, stops and puts the log back across (axis z)',
                 'oak_log[axis=z' in log and not bearing_running(x + 4, Y + 2, z + 4)[0], log))
-    out.append(('back to idle after the program', 'state=0' in block(x + 4, Y + 1, z + 4), block(x + 4, Y + 1, z + 4)))
+    # `run` at END: idle (index -1); the state drops to 0 only without a signal (the lever is on).
+    idx = nbt(x + 4, Y + 1, z + 4, 'InstructionIndex')
+    out.append(('idle after the program (index -1; state kept while powered, as Create)',
+                idx.strip().endswith(': -1'), f'{idx} {block(x + 4, Y + 1, z + 4)}'))
     shot4 = WORK / 'sequencer_turned.png'
     clean_shot(shot4)
     out.append(('turning and turned screenshots (look at them)', shot4.exists(), f'{shot3} {shot4}'))
@@ -174,7 +177,10 @@ def check_crusher_orientations():
             f'{{Item:{{id:"minecraft:cobblestone",count:1}},PickupDelay:32767}}')
         wait_ticks(160)
         far = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y},z={z + 4.5 + dz * 2},distance=..1.8] run data get entity @s Item.id')
-        out.append(('cobblestone fed from the back comes out crushed at the front', 'gravel' in far or 'flint' in far, far))
+        where = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y},z={z + 4.5},distance=..6] run data get entity @s Pos')
+        what = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y},z={z + 4.5},distance=..6] run data get entity @s Item.id')
+        out.append(('cobblestone fed from the back comes out crushed at the front', 'gravel' in far or 'flint' in far,
+                    f'{far} | items: {what} at {where}; crush: {nbt(x + 4, Y, z + 4, "Crush")}'))
         shot = WORK / 'crusher_sideways.png'
         ctl('tp', x + 8.5, Y + 2, z + 4.5 + dz * 3)
         ctl('look-at', x + 5.5, Y + 0.5, z + 4.5)
