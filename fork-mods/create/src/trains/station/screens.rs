@@ -550,6 +550,12 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
         };
         if let Some(f) = field {
             ui.widgets.set_focus(host, Some(f));
+            // `setHighlightPos(0)` with the cursor at the end: the whole name selected.
+            if let Some(t) = ui.widgets.text_field_mut(f) {
+                let len = t.value().chars().count();
+                t.edit.set_cursor(0, false);
+                t.edit.set_cursor(len, true);
+            }
             event.cancelled = true;
             return Flow::Cancel;
         }

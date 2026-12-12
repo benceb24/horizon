@@ -50,17 +50,32 @@ def click_block(x, y, z, face='up', stand=None, sneak=False):
     wait_ticks(4)
 
 
+def click_track(x, z, from_dx, from_dz, y=Y):
+    """Right-clicks the track at x y z with what is in hand, standing off along (from_dx, from_dz)
+    (as T2's check does)."""
+    cmd(f'tp @s {x + 0.5 + 2.5 * from_dx} {y} {z + 0.5 + 2.5 * from_dz}')
+    time.sleep(0.4)
+    ctl('look-at', x + 0.5, y + 0.1, z + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+
+
 def gui_size():
-    """The GUI's scaled size, from `status` (1280x720 at scale 2 when it doesn't say)."""
-    s = ctl('status', check=False)
-    for k in ('gui', 'gui_size', 'scaled'):
-        v = s.get(k)
-        if isinstance(v, (list, tuple)) and len(v) == 2:
-            return float(v[0]), float(v[1])
-        if isinstance(v, dict) and 'width' in v:
-            return float(v['width']), float(v['height'])
-    scale = float(s.get('gui_scale') or 2)
-    return 1280 / scale, 720 / scale
+    """The GUI's scaled size: `guiScale` from the options, auto as vanilla's `calculateScale` picks it
+    (the largest scale leaving at least 320 by 240) for the 1280 by 720 window."""
+    w, h = 1280, 720
+    opt = ctl('options-get', 'guiScale', check=False)
+    scale = 0
+    try:
+        scale = int(json.dumps(opt).split('"value":')[1].split(',')[0].strip(' }"'))
+    except (IndexError, ValueError):
+        scale = 0
+    if scale <= 0:
+        scale = 1
+        while w // (scale + 1) >= 320 and h // (scale + 1) >= 240:
+            scale += 1
+    return w / scale, h / scale
 
 
 def window(w, h):
@@ -105,7 +120,7 @@ def check_station_assembly():
     target = (x + 4, Y, z + 4)
     # The station item clicked on the track from its west side, looking east, then placed beside it.
     hold(STATION, 4)
-    click_block(*target, stand=(x + 1.5, Y, z + 6.5))
+    click_track(target[0], target[2], -1, 1)
     station = (x + 4, Y, z + 6)
     click_block(station[0], Y - 1, station[2], stand=(x + 4.5, Y, z + 8.5))
     data = station_data(station)
@@ -118,7 +133,7 @@ def check_station_assembly():
 
     # The station's screen: an empty-hand click opens it.
     to_hand_empty()
-    click_block(*station, face='north', stand=(x + 4.5, Y, z + 8.5))
+    click_block(*station, face='south', stand=(x + 4.5, Y, z + 8.5))
     time.sleep(0.8)
     out.append(('a click on the station opens its screen', screen_name() not in (None, 'playing'), str(screen_name())))
     out.append(('screenshot of the station screen (look at it)', True, shot('station_screen', hud=True)))
@@ -126,7 +141,7 @@ def check_station_assembly():
     left, top = window(200, 127)
     ctl('click-at', left + 100, top + 7)
     time.sleep(0.3)
-    ctl('type', '--replace', 'Central')
+    ctl('type', 'Central')
     ctl('key', 'enter', 'tap')
     wait_ticks(10)
     named = nbt(*station, 'HorizonStationName')
@@ -157,12 +172,12 @@ def check_station_assembly():
     cmd('gamemode survival')
     to_hand_empty()
     t0 = track_at(0)
-    click_block(*t0, stand=(t0[0] + 0.5, Y, t0[2] + 2.5))
+    click_track(t0[0], t0[2], 0, 1)
     bar = action_bar()
     out.append(('survival, no casing: "requires casing"', 'casing' in bar.lower(), bar))
     # With casing: a bogey on the track, one casing used.
     hold('create:railway_casing', 8)
-    click_block(*t0, stand=(t0[0] + 0.5, Y, t0[2] + 2.5))
+    click_track(t0[0], t0[2], 0, 1)
     bogey0 = (t0[0], Y + 1, t0[2])
     bar = action_bar()
     left_casing = count_of('create:railway_casing')
@@ -170,7 +185,7 @@ def check_station_assembly():
                 'small_bogey' in block(*bogey0) and left_casing == 7, f'{block(*bogey0)} {bar} casing {left_casing}'))
     cmd('gamemode creative')
     # One bogey alone: "nothing attached".
-    click_block(*station, face='north', stand=(x + 4.5, Y, z + 8.5))
+    click_block(*station, face='south', stand=(x + 4.5, Y, z + 8.5))
     time.sleep(0.8)
     left, top = window(200, 178)
     ctl('click-at', left + 94 + 13, top + 178 - 24 + 9)
@@ -183,7 +198,7 @@ def check_station_assembly():
     wait_ticks(5)
     # A second bogey too close is refused (the click passes), four blocks on is a bogey.
     t4 = track_at(4)
-    click_block(*t4, stand=(t4[0] + 0.5, Y, t4[2] + 2.5))
+    click_track(t4[0], t4[2], 0, 1)
     bogey1 = (t4[0], Y + 1, t4[2])
     out.append(('casing four blocks on makes the second bogey', 'bogey' in block(*bogey1), block(*bogey1)))
     # The wrench switches a bogey's size.
@@ -219,7 +234,7 @@ def check_station_assembly():
     before = blocks_in(xa - 1, Y + 1, za - 1, xb + 1, Y + 3, zb + 1)
     # Assemble.
     to_hand_empty()
-    click_block(*station, face='north', stand=(x + 4.5, Y, z + 8.5))
+    click_block(*station, face='south', stand=(x + 4.5, Y, z + 8.5))
     time.sleep(0.8)
     left, top = window(200, 178)
     ctl('click-at', left + 94 + 13, top + 178 - 24 + 9)
@@ -243,7 +258,7 @@ def check_station_assembly():
     out.append(('the parked train survives a reload', 'Nearest Trains' in report and 'HorizonTrain' in nbt(*station), report[-300:]))
     # Disassembly: the station screen's disassemble button.
     to_hand_empty()
-    click_block(*station, face='north', stand=(x + 4.5, Y, z + 8.5))
+    click_block(*station, face='south', stand=(x + 4.5, Y, z + 8.5))
     time.sleep(0.8)
     left, top = window(200, 127)
     ctl('click-at', left + 94 + 13, top + 65 + 9)
