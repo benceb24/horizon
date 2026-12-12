@@ -220,7 +220,12 @@ impl MovingStructureInfo {
     /// What the game knows of structure `id`, at `pose`, with the rest empty: the game fills it.
     // hidden: a game-side constructor; mods read infos the game gives
     #[doc(hidden)]
-    pub fn new(id: MovingStructureId, level: DimensionKey, kind: String, pose: StructurePose) -> Self {
+    pub fn new(
+        id: MovingStructureId,
+        level: DimensionKey,
+        kind: String,
+        pose: StructurePose,
+    ) -> Self {
         Self {
             id,
             level,
@@ -254,7 +259,11 @@ impl MovingStructureInfo {
 pub fn pose_to_world(pose: &StructurePose, pivot: [f64; 3], local: [f64; 3]) -> [f64; 3] {
     let r = quaternion_rotate(
         pose.rotation,
-        [local[0] - pivot[0], local[1] - pivot[1], local[2] - pivot[2]],
+        [
+            local[0] - pivot[0],
+            local[1] - pivot[1],
+            local[2] - pivot[2],
+        ],
     );
     [
         pose.position[0] + r[0],
@@ -446,7 +455,10 @@ mod tests {
     fn a_quarter_turn_about_y_takes_south_to_east() {
         // Counterclockwise from above (+y looking down): south (+z) goes to east (+x).
         let q = quaternion_axis_angle([0.0, 1.0, 0.0], 90.0);
-        assert!(close(quaternion_rotate(q, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]));
+        assert!(close(
+            quaternion_rotate(q, [0.0, 0.0, 1.0]),
+            [1.0, 0.0, 0.0]
+        ));
     }
 
     #[test]
@@ -457,7 +469,10 @@ mod tests {
             rotation: quaternion_axis_angle([0.0, 1.0, 0.0], 90.0),
         };
         // The pivot stays put; a block one east of the anchor's centre turns to the north.
-        assert!(close(pose_to_world(&pose, pivot, pivot), [10.5, 64.5, -3.5]));
+        assert!(close(
+            pose_to_world(&pose, pivot, pivot),
+            [10.5, 64.5, -3.5]
+        ));
         let east = pose_to_world(&pose, pivot, [1.5, 0.5, 0.5]);
         assert!(close(east, [10.5, 64.5, -4.5]));
         assert!(close(pose_to_local(&pose, pivot, east), [1.5, 0.5, 0.5]));
