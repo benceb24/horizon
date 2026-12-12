@@ -759,6 +759,7 @@ impl BlockPart for CreateBlock {
             "clutch"
                 | "gearshift"
                 | "adjustable_chain_gearshift"
+                | "sequenced_gearshift"
                 | "smart_chute"
                 | "andesite_funnel"
                 | "brass_funnel"
@@ -803,7 +804,7 @@ impl BlockPart for CreateBlock {
     /// `onRemove` of a multiblock part, for removals that skip block entity side effects
     /// (`/setblock`): its structure splits once the level has ticked.
     fn has_analog_output(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
-        if matches!(self.path, "speedometer" | "stressometer") {
+        if matches!(self.path, "speedometer" | "stressometer" | "sequenced_gearshift") {
             event.output = true;
         }
     }
@@ -817,6 +818,17 @@ impl BlockPart for CreateBlock {
                 .unwrap()
                 .as_ref()
                 .and_then(|m| m.get(&p).copied())
+                .unwrap_or(0);
+        }
+        // `SequencedGearshiftBlock.getAnalogOutputSignal`: its `state` (read from the state's
+        // string: the signal hooks' level can't read properties).
+        if self.path == "sequenced_gearshift"
+            && let Some(full) = _level.state_string(event.state)
+        {
+            event.output = full
+                .split(['[', ',', ']'])
+                .find_map(|kv| kv.strip_prefix("state="))
+                .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
         }
     }
@@ -856,6 +868,7 @@ impl BlockPart for CreateBlock {
                 | "gearshift"
                 | "encased_chain_drive"
                 | "adjustable_chain_gearshift"
+                | "sequenced_gearshift"
                 | "smart_chute"
                 | "andesite_funnel"
                 | "brass_funnel"
@@ -1271,6 +1284,8 @@ impl BlockEntityPart for KineticEntity {
                 | "fluid_valve"
                 | "turntable"
                 | "mechanical_crafter"
+                | "speedometer"
+                | "stressometer"
         ) || path.ends_with("valve_handle")
             || features::kinetic_block(path).is_some_and(|k| k.ticks)
         {
@@ -1304,6 +1319,28 @@ impl BlockEntityPart for KineticEntity {
             } else {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
+            return;
+        }
+        if let Some(gauge @ ("speedometer" | "stressometer")) = path_of(&*host, state) {
+            // `GaugeBlock.getAnalogOutputSignal` reads the dial: refresh the comparators' copy from
+            // the saved data (a reload starts it empty) and tell them when it moves.
+            let nbt = &event.entity.nbt;
+            let signal = goggles::gauge_signal(
+                gauge == "stressometer",
+                kw::get_f32(nbt, kw::SPEED),
+                kw::get_f32(nbt, kw::STRESS),
+                kw::get_f32(nbt, kw::CAPACITY),
+                kw::get_bool(nbt, kw::OVERSTRESSED),
+            );
+            let old = goggles::GAUGE_SIGNALS
+                .lock()
+                .unwrap()
+                .get_or_insert_with(Default::default)
+                .insert(pos, signal);
+            if old != Some(signal) {
+                let _ = level.update_neighbors(host, pos, state, mod_api::NeighbourUpdate::OutputSignal);
+            }
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             return;
         }
         if path_of(&*host, state) == Some("turntable") {
@@ -1733,6 +1770,7 @@ impl BlockEntityPart for KineticEntity {
             contraptions::clockwork::HOUR_ANGLE,
             contraptions::clockwork::HOUR_RATE,
             contraptions::clockwork::MINUTE_STRUCTURE,
+            "Pointer", // `FluidValveBlockEntity.pointer`, drawn by `render::draw_valve_pointer`
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());

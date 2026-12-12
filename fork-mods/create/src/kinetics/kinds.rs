@@ -28,6 +28,11 @@ pub enum Split {
     Gearshift {
         powered: bool,
     },
+    /// `SequencedGearshiftBlockEntity.getRotationSpeedModifier`: the faces off the source turn
+    /// by the running instruction's speed modifier (0 while idle: the far side stops).
+    Sequenced {
+        modifier: i8,
+    },
 }
 
 /// What makes a generator turn.

@@ -160,6 +160,10 @@ impl Kinetics {
                 self.chain_drive_changed(host, level, pos, path);
                 continue;
             }
+            if id.as_deref() == Some("create:sequenced_gearshift") {
+                super::more::sequencer::redstone_update(host, level, pos, self);
+                continue;
+            }
             if !matches!(
                 id.as_deref(),
                 Some(
@@ -369,6 +373,7 @@ impl Kinetics {
                     totals.stress,
                     totals.capacity,
                     outcome.entry,
+                    outcome.sequence,
                 );
             }
             for (pos, node) in &nodes {
@@ -403,6 +408,12 @@ impl Kinetics {
             let signal = get_i32(&block_data(host, level, pos).unwrap_or_default(), CHAIN_SIGNAL);
             chain.modifier = super::chain_drive::gearshift_modifier(signal);
         }
+        let mut sequence = None;
+        if let super::kinds::Split::Sequenced { modifier } = &mut desc.split {
+            let data = block_data(host, level, pos).unwrap_or_default();
+            *modifier = super::more::sequencer::modifier(&data);
+            sequence = super::more::sequencer::seq_of(&data);
+        }
         let generated = match desc.generator {
             Generator::None => 0.0,
             _ => generated_speed(&desc, nbt.as_ref()?),
@@ -419,6 +430,7 @@ impl Kinetics {
             generated,
             driven,
             target,
+            sequence,
         })
     }
 
@@ -434,6 +446,7 @@ impl Kinetics {
         stress: f32,
         capacity: f32,
         entry: Option<Dir>,
+        sequence: Option<super::network::Seq>,
     ) {
         let Some(entity) = host.block_entity(level, pos) else {
             return;
@@ -445,7 +458,8 @@ impl Kinetics {
             && get_f32(&old, THEORETICAL) == theoretical
             && get_bool(&old, OVERSTRESSED) == overstressed
             && get_f32(&old, STRESS) == stress
-            && get_f32(&old, CAPACITY) == capacity;
+            && get_f32(&old, CAPACITY) == capacity
+            && super::more::sequencer::seq_of(&old) == sequence;
         if same {
             return;
         }
@@ -456,6 +470,7 @@ impl Kinetics {
         data.insert(STRESS.into(), f32_tag(stress));
         data.insert(CAPACITY.into(), f32_tag(capacity));
         data.insert(SOURCE.into(), Tag::Int(source));
+        data.insert(super::more::sequencer::SEQUENCE.into(), super::more::sequencer::seq_tag(sequence));
         let _ = entity.merge_data(host, data);
         // Gauges tell comparators when their dial moves (`GaugeBlock.getAnalogOutputSignal`).
         let block = level.block(&*host, pos).map(|b| b.id(&*host)).unwrap_or_default();

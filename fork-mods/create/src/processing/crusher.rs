@@ -4,9 +4,14 @@
 //! what falls into the gap. As Create (`updateControllers`), the wheels keep an invisible
 //! `crushing_wheel_controller` in the gap: its full outline takes the crosshair and its 13 px
 //! collision holds the next items back while one stack is crushed. The wheel on the gap's
-//! negative side keeps the controller's inventory in its own block entity (`Crush`). Only a
-//! downward-crushing pair (`facing` down, the common build) works: Create's sideways and upward
-//! controllers are not ported.
+//! negative side keeps the controller's inventory in its own block entity (`Crush`). A pair
+//! crushes the way the controller faces (`axis x side` by the speed): down, sideways or up. A
+//! downward pair takes what falls into the gap; the others pull what touches the gap along their
+//! facing (`movement = min(speed / 4, .5)`) and take it once it is past the gap's centre less .25
+//! (`CrushingWheelControllerBlockEntity.tick`), and throw the results out of the far side
+//! (`outPos`, `outSpeed`), into a depot below that side's neighbour when there is one; what they
+//! threw out is not taken in again (`BypassCrushingWheel`: the port lists those entities in
+//! `Crush.Bypass`).
 //!
 //! A stack falling into the gap is taken whole (`intakeItem`); `remainingTime` starts at the
 //! recipe's `processing_time` (100 without one) and drops by
@@ -95,8 +100,8 @@ fn offset(pos: [i32; 3], d: Dir, n: i32) -> [i32; 3] {
     [pos[0] + v[0] * n, pos[1] + v[1] * n, pos[2] + v[2] * n]
 }
 
-/// The gap this wheel runs, if it is the pair's negative-side wheel and the pair crushes down.
-fn gap(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) -> Option<[i32; 3]> {
+/// The gap this wheel runs, and the way it crushes, if it is the pair's negative-side wheel.
+fn gap(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) -> Option<([i32; 3], Dir)> {
     if rpm == 0.0 {
         return None;
     }
@@ -112,15 +117,15 @@ fn gap(host: &dyn Host, level: LevelRef, pos: [i32; 3], axis: Axis, rpm: f32) ->
         if other_rpm == 0.0 || (other_rpm > 0.0) == (rpm > 0.0) {
             continue;
         }
-        if controller_facing(axis, side, rpm) != Some(Dir::Down) {
+        let Some(facing) = controller_facing(axis, side, rpm) else {
             continue;
-        }
+        };
         let middle = offset(pos, side, 1);
         if matches!(
             level.block(host, middle).map(|b| b.id(host)).as_deref(),
             Some("minecraft:air" | CONTROLLER)
         ) {
-            return Some(middle);
+            return Some((middle, facing));
         }
     }
     None
@@ -224,7 +229,7 @@ pub fn is_gap(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
         let Some(axis) = level.block_property(host, wheel, "axis").and_then(|a| Axis::parse(&a)) else {
             continue;
         };
-        if gap(host, level, wheel, axis, speed_at(host, level, wheel)) == Some(pos) {
+        if gap(host, level, wheel, axis, speed_at(host, level, wheel)).map(|g| g.0) == Some(pos) {
             return true;
         }
     }
@@ -262,7 +267,7 @@ pub fn tick(
 ) -> bool {
     let rpm = get_f32(nbt, SPEED);
     update_controllers(host, level, pos, axis, rpm);
-    let Some(gap) = gap(&*host, level, pos, axis, rpm) else {
+    let Some((gap, facing)) = gap(&*host, level, pos, axis, rpm) else {
         return false;
     };
     let speed = working_speed(rpm);
@@ -275,11 +280,47 @@ pub fn tick(
     let lo = [gap[0] as f64, gap[1] as f64, gap[2] as f64];
     let hi = [lo[0] + 1.0, lo[1] + 1.0, lo[2] + 1.0];
     let mut changed = false;
+    let centre = [lo[0] + 0.5, lo[1] + 0.5, lo[2] + 0.5];
+    let along = facing.axis() as usize;
+    let sign = if facing.positive() { 1.0 } else { -1.0 };
+    let mut bypass = bypass_list(&state);
+    let mut seen_bypass: Vec<i32> = Vec::new();
     if let Some(entities) = level.entities_in(&*host, lo, hi) {
         for entity in entities {
+            let id = entity.id() as i32;
+            if bypass.contains(&id) {
+                seen_bypass.push(id);
+                continue;
+            }
+            if facing != Dir::Down && empty && !changed {
+                // Pulled along the facing, centred across it (not while sneaking).
+                if let Some(p) = entity.position(&*host) {
+                    let movement = f64::from((speed / 4.0).min(0.5)) * sign;
+                    let mut v = [(centre[0] - p[0]) / 2.0, 0.0, (centre[2] - p[2]) / 2.0];
+                    // Create sets the rest to 0 (no falling while pulled sideways).
+                    v[along] = movement;
+                    // Create's processed entity collides with nothing (`getCollisionShape` is
+                    // empty for `processingEntity`); here the controller's 13 px shape would hold
+                    // an item at its edge, so an item is moved by the motion directly (its own
+                    // motion zeroed, or it would move twice).
+                    if host.item_entity(entity).is_some() {
+                        let _ = entity.set_velocity(host, [0.0; 3]);
+                        let _ = entity.teleport_to(host, [p[0] + v[0], p[1] + v[1], p[2] + v[2]], None);
+                    } else {
+                        let _ = entity.set_velocity(host, v);
+                    }
+                }
+            }
             if let Some(item) = host.item_entity(entity) {
-                // An item comes in once it is down in the gap (not one just dropped out of it).
-                let inside = entity.position(&*host).is_some_and(|p| p[1] >= lo[1]);
+                // Down: an item comes in once it is down in the gap (not one just dropped out of
+                // it). Otherwise once it is past the centre less .25 the way the pair crushes.
+                let inside = entity.position(&*host).is_some_and(|p| {
+                    if facing == Dir::Down {
+                        p[1] >= lo[1]
+                    } else {
+                        p[along] * -sign < (centre[along] - 0.25) * -sign
+                    }
+                });
                 if !empty || changed || !inside {
                     continue;
                 }
@@ -309,13 +350,20 @@ pub fn tick(
             }
         }
     }
+    // Thrown-out entities stay bypassed while they are still in the gap.
+    bypass.retain(|id| seen_bypass.contains(id));
+    let bypass_changed = bypass != bypass_list(&state);
     if !changed {
-        if empty {
+        if empty && !bypass_changed {
             return false;
         }
-        changed = process(host, book, level, pos, gap, speed, &mut state, &mut slots);
+        if !empty {
+            changed = process(host, book, level, pos, gap, facing, speed, &mut state, &mut slots, &mut bypass);
+        }
     }
-    if changed {
+    if changed || bypass != bypass_list(&state) {
+        changed = true;
+        set_bypass(&mut state, &bypass);
         write_items(&*host, &mut state, &slots);
         nbt.insert(CRUSH.into(), Tag::Compound(state));
     }
@@ -341,9 +389,11 @@ fn process(
     level: LevelRef,
     pos: [i32; 3],
     gap: [i32; 3],
+    facing: Dir,
     speed: f32,
     state: &mut Compound,
     slots: &mut [Option<ItemStack>],
+    bypass: &mut Vec<i32>,
 ) -> bool {
     let applied = matches!(state.get(&APPLIED.into()), Some(Tag::Byte(1)));
     let mut remaining = get_f32(state, REMAINING);
@@ -378,6 +428,9 @@ fn process(
         return true;
     }
     state.insert(REMAINING.into(), f32_tag(0.0));
+    if facing != Dir::Down {
+        return throw_out(host, level, gap, facing, slots, bypass);
+    }
     // Into a depot under the gap (`DirectBeltInputBehaviour`), else out under the gap.
     let below = [gap[0], gap[1] - 1, gap[2]];
     if level.block(&*host, below).map(|b| b.id(&*host)).as_deref() == Some("create:depot") {
@@ -408,6 +461,72 @@ fn process(
     for slot in slots.iter_mut() {
         if let Some(stack) = slot.take() {
             let _ = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, [0.0; 3], 10);
+        }
+    }
+    true
+}
+
+const BYPASS: &str = "Bypass";
+
+fn bypass_list(state: &Compound) -> Vec<i32> {
+    match state.get(&BYPASS.into()) {
+        Some(Tag::IntArray(v)) => v.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+fn set_bypass(state: &mut Compound, list: &[i32]) {
+    if list.is_empty() {
+        state.remove(&BYPASS.into());
+    } else {
+        state.insert(BYPASS.into(), Tag::IntArray(list.to_vec().into()));
+    }
+}
+
+/// The results of a sideways or upward pair: into a depot under the next block along the facing
+/// (not upwards), else out of the far side at `centre + .55 * facing`, moving
+/// `.25` along a horizontal facing or `.5` up.
+fn throw_out(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    gap: [i32; 3],
+    facing: Dir,
+    slots: &mut [Option<ItemStack>],
+    bypass: &mut Vec<i32>,
+) -> bool {
+    if facing != Dir::Up {
+        let n = facing.normal();
+        let next = [gap[0] + n[0], gap[1] - 1, gap[2] + n[2]];
+        if level.block(&*host, next).map(|b| b.id(&*host)).as_deref() == Some("create:depot") {
+            if let Some(mut held) = depot::read_slots(&*host, level, next, depot::SLOTS) {
+                let mut moved = false;
+                for slot in slots.iter_mut() {
+                    let Some(stack) = slot.take() else { continue };
+                    if let Some(left) = items::insert(&*host, &mut held, 0..1, stack) {
+                        *slot = Some(left);
+                    } else {
+                        moved = true;
+                    }
+                }
+                if moved {
+                    depot::write_slots(host, level, next, &held);
+                }
+            }
+            return true;
+        }
+    }
+    let n = facing.normal().map(f64::from);
+    let at = [
+        gap[0] as f64 + 0.5 + 0.55 * n[0],
+        gap[1] as f64 + 0.5 + 0.55 * n[1],
+        gap[2] as f64 + 0.5 + 0.55 * n[2],
+    ];
+    let motion = [0.25 * n[0], if facing == Dir::Up { 0.5 } else { 0.0 }, 0.25 * n[2]];
+    for slot in slots.iter_mut() {
+        if let Some(stack) = slot.take()
+            && let Ok(Some(entity)) = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, motion, 10)
+        {
+            bypass.push(entity.id() as i32);
         }
     }
     true

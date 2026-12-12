@@ -37,6 +37,20 @@ pub struct Node {
     pub driven: bool,
     /// A rotation speed controller's set speed (`targetSpeed`, `ScrollValue`); 0 for other blocks.
     pub target: f32,
+    /// A sequenced gearshift's own sequence context (`SequenceContext`, set by its running
+    /// instruction); None for other blocks.
+    pub sequence: Option<Seq>,
+}
+
+/// `SequencedGearshiftBlockEntity.SequenceContext`: the running instruction's mode and its value
+/// relative to the gearshift's speed, which spreads to the blocks it turns (`copySequenceContextFrom`).
+/// `run` counts the gearshift's runs, so a repeated instruction reads as a new context.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seq {
+    /// `SequencerInstructions` ordinal (0 TURN_ANGLE, 1 TURN_DISTANCE).
+    pub mode: u8,
+    pub value: f64,
+    pub run: i32,
 }
 
 /// One network's totals.
@@ -61,6 +75,8 @@ pub struct Outcome {
     /// The face its rotation comes in through (`KineticBlockEntity.source`), for blocks that
     /// turn their faces differently (gearboxes, clutches, gearshifts).
     pub entry: Option<Dir>,
+    /// The sequence context the block took from its source (`KineticBlockEntity.sequenceContext`).
+    pub sequence: Option<Seq>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -111,6 +127,13 @@ pub fn axis_modifier(desc: &Desc, entry: Option<Dir>, d: Dir) -> f32 {
         Split::Gearshift { powered } => {
             if d != source && powered {
                 -1.0
+            } else {
+                1.0
+            }
+        }
+        Split::Sequenced { modifier } => {
+            if d != source {
+                f32::from(modifier)
             } else {
                 1.0
             }
@@ -256,8 +279,13 @@ pub fn connected(a: &Desc, b: &Desc, diff: Pos) -> bool {
 /// the changed one breaks, as Create breaks the block being placed.
 pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
     let mut sol = Solution::default();
-    // (speed, source face, network)
-    let mut assigned: BTreeMap<Pos, (f32, Option<Dir>, usize)> = BTreeMap::new();
+    // (speed, source face, network, sequence context)
+    let mut assigned: BTreeMap<Pos, (f32, Option<Dir>, usize, Option<Seq>)> = BTreeMap::new();
+    // A sequenced gearshift keeps its own context (`copySequenceContextFrom` does nothing);
+    // any other block takes its source's.
+    let own_or = |n: &Node, from: Option<Seq>| {
+        if matches!(n.desc.split, Split::Sequenced { .. }) { n.sequence } else { from }
+    };
     // A motor already driven, or just placed, waits for the other sources: Create attaches a
     // new block to the network around it before its own generation is considered.
     let defers = |p: &Pos, n: &Node| {
@@ -276,7 +304,7 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
     let mut network_sources: Vec<Vec<Pos>> = Vec::new();
 
     for (src, generated, deferred) in sources {
-        if let Some(&(speed, _, net)) = assigned.get(&src) {
+        if let Some(&(speed, _, net, _)) = assigned.get(&src) {
             if deferred && speed != 0.0 && generated <= speed {
                 // Driven: it turns with the network and adds its capacity.
                 sol.driven.insert(src);
@@ -294,10 +322,10 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
         }
         let net = network_sources.len();
         network_sources.push(vec![src]);
-        assigned.insert(src, (generated, None, net));
+        assigned.insert(src, (generated, None, net, own_or(&nodes[&src], None)));
         let mut queue = VecDeque::from([src]);
         while let Some(cur) = queue.pop_front() {
-            let (speed, entry, _) = assigned[&cur];
+            let (speed, entry, _, seq) = assigned[&cur];
             let here = &nodes[&cur].desc;
             for off in NEIGHBOURHOOD {
                 let next = add(cur, off);
@@ -306,7 +334,7 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                 };
                 let next_entry_if_new = Dir::from_offset(off).map(Dir::opposite);
                 let conveyed = controller_conveyed(&nodes[&cur], speed, there, off);
-                if let Some(&(their_speed, their_entry, their_net)) = assigned.get(&next) {
+                if let Some(&(their_speed, their_entry, their_net, _)) = assigned.get(&next) {
                     // A controller sets its cog's speed whatever turns the cog: no loop to check.
                     if their_net != net || conveyed.is_some() {
                         continue;
@@ -338,7 +366,7 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                     sol.breaks.insert(pick_break(cur, next, prefer));
                     continue;
                 }
-                assigned.insert(next, (new_speed, next_entry, net));
+                assigned.insert(next, (new_speed, next_entry, net, own_or(there, seq)));
                 queue.push_back(next);
             }
         }
@@ -347,12 +375,13 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
     let mut networks = vec![Totals::default(); network_sources.len()];
     for (pos, node) in nodes {
         let outcome = match assigned.get(pos) {
-            Some(&(speed, entry, net)) => {
+            Some(&(speed, entry, net, sequence)) => {
                 networks[net].stress += node.desc.impact * speed.abs();
                 Outcome {
                     speed,
                     network: Some(net),
                     entry,
+                    sequence,
                 }
             }
             None => Outcome::default(),
@@ -448,6 +477,7 @@ mod tests {
             generated,
             driven: false,
             target: 0.0,
+            sequence: None,
         }
     }
 

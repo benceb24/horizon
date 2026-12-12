@@ -433,7 +433,7 @@ pub fn tick(
         speed
     };
     if !stalled {
-        let new = angle + rpm * 0.3;
+        let new = angle + crate::kinetics::more::sequencer::bearing_step(nbt, rpm * 0.3);
         angle = new % 360.0;
     }
     nbt.insert(ANGLE.into(), f32_tag(angle));

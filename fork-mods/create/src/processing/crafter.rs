@@ -6,8 +6,7 @@
 //! inventory or belt the last crafter points at, or drops in front.
 //!
 //! Saved as Create saves it: `Inventory`, `GroupedItems.Grid` (`x`, `y`, `item`), `Phase`,
-//! `CountDown`, `Cover`. Not ported: connected inputs (the wrench on crafters' edges), the
-//! crafter's arrow and lid drawing.
+//! `CountDown`, `Cover`; connected inputs in `logistics::more::crafter_input`.
 
 use mod_api::serde_json::Value;
 use mod_api::{Compound, Host, InteractionResult, ItemStack, LevelRef, ServerHost, Tag};
@@ -539,6 +538,7 @@ fn has_target_inventory(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
 /// its data changed.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut Compound, game_time: i64) -> bool {
     let before = nbt.clone();
+    crate::logistics::more::crafter_input::repair(host, level, pos, nbt);
     let rpm = get_f32(nbt, SPEED);
     let mut ch = Chain { me: pos, mine: nbt };
     let phase = Phase::of(ch.mine);
@@ -751,16 +751,26 @@ pub struct CrafterItems {
     pub pos: [i32; 3],
 }
 
-impl mod_api::ResourceHandler<mod_api::ItemResource> for CrafterItems {
-    fn size(&self, _host: &mut dyn ServerHost) -> usize {
-        1
+impl CrafterItems {
+    /// The crafter behind slot `index`: the group's members in Create's order
+    /// (`ConnectedInput.getItemHandler`, a `CombinedInvWrapper` of one slot each).
+    fn member(&self, host: &dyn Host, index: usize) -> Option<[i32; 3]> {
+        crate::logistics::more::crafter_input::members(host, self.level, self.pos).get(index).copied()
     }
-    fn resource(&self, host: &mut dyn ServerHost, _index: usize) -> Option<mod_api::ItemResource> {
-        let d = block_data(&*host, self.level, self.pos)?;
+}
+
+impl mod_api::ResourceHandler<mod_api::ItemResource> for CrafterItems {
+    fn size(&self, host: &mut dyn ServerHost) -> usize {
+        crate::logistics::more::crafter_input::members(&*host, self.level, self.pos).len()
+    }
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<mod_api::ItemResource> {
+        let at = self.member(&*host, index)?;
+        let d = block_data(&*host, self.level, at)?;
         slot(&*host, &d).map(|s| mod_api::ItemResource::of(&s))
     }
-    fn amount(&self, host: &mut dyn ServerHost, _index: usize) -> u32 {
-        block_data(&*host, self.level, self.pos)
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.member(&*host, index)
+            .and_then(|at| block_data(&*host, self.level, at))
             .and_then(|d| slot(&*host, &d))
             .map_or(0, |s| s.count())
     }
@@ -771,14 +781,15 @@ impl mod_api::ResourceHandler<mod_api::ItemResource> for CrafterItems {
         &self,
         host: &mut dyn ServerHost,
         _tx: &mod_api::Transaction,
-        _index: usize,
+        index: usize,
         resource: &mod_api::ItemResource,
         amount: u32,
     ) -> u32 {
         if amount == 0 {
             return 0;
         }
-        let Some(mut d) = block_data(&*host, self.level, self.pos) else {
+        let Some(at) = self.member(&*host, index) else { return 0 };
+        let Some(mut d) = block_data(&*host, self.level, at) else {
             return 0;
         };
         if Phase::of(&d) != Phase::Idle || get_bool(&d, COVER) || slot(&*host, &d).is_some() {
@@ -786,9 +797,10 @@ impl mod_api::ResourceHandler<mod_api::ItemResource> for CrafterItems {
         }
         let Some(one) = resource.to_stack(1) else { return 0 };
         set_slot(&*host, &mut d, Some(&one));
-        if let Some(e) = host.block_entity(self.level, self.pos) {
+        if let Some(e) = host.block_entity(self.level, at) {
             let _ = e.merge_data(host, d);
         }
+        crate::features::shared().kinetics.sync(self.level.dimension_id(), at);
         1
     }
     fn extract(
