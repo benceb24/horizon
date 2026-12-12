@@ -463,4 +463,35 @@ mod tests {
         assert_eq!(chest.state.get("facing"), Some("east"));
         assert!(chest.nbt.is_some());
     }
+
+    /// Files written by Java Create (its ponder scenes) and vanilla (structure files) load and
+    /// write back unchanged: `SC1_NBT_DIR=<folder> cargo test -- --ignored files_on_disk`.
+    #[test]
+    #[ignore = "needs SC1_NBT_DIR with .nbt files (Mojang/Create data, not in the repo)"]
+    fn files_on_disk_load_and_round_trip() {
+        let dir = std::env::var("SC1_NBT_DIR").expect("SC1_NBT_DIR");
+        let mut stack = vec![std::path::PathBuf::from(dir)];
+        let mut n = 0;
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if p.extension().and_then(|x| x.to_str()) != Some("nbt") {
+                    continue;
+                }
+                let bytes = std::fs::read(&p).unwrap();
+                let s = Schematic::from_file(&bytes).unwrap_or_else(|e| panic!("{}: {e:?}", p.display()));
+                assert!(s.size.iter().all(|v| *v > 0), "{}", p.display());
+                assert!(!s.palette.is_empty(), "{}", p.display());
+                let again = Schematic::from_file(&s.to_file()).unwrap();
+                assert_eq!(again, s, "{}", p.display());
+                n += 1;
+            }
+        }
+        assert!(n > 0);
+        eprintln!("{n} files loaded");
+    }
 }
