@@ -293,7 +293,7 @@ pub fn upgrade(host: &dyn ServerHost, schematic: &mut Schematic) {
         return;
     };
     for s in &mut schematic.palette {
-        if let Ok(up) = host.upgrade_block_state_nbt(version, s.to_nbt()) {
+        if let Ok(up) = host.upgrade_block_state_nbt(version, s.to_legacy_nbt()) {
             *s = State::from_nbt(&up);
         }
     }

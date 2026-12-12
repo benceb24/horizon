@@ -89,9 +89,10 @@ def world_blocks(lo, hi):
 
 
 def state_string(entry):
-    """`Name[k=v,...]` from a palette entry, properties sorted."""
-    name = entry['Name'][1]
-    props = entry.get('Properties', (10, {}))[1]
+    """`Name[k=v,...]` from a palette entry, properties sorted. 26.3 files use `id`/`properties`,
+    older ones (Java Create's) `Name`/`Properties`."""
+    name = (entry.get('id') or entry['Name'])[1]
+    props = (entry.get('properties') or entry.get('Properties') or (10, {}))[1]
     if not props:
         return name
     return name + '[' + ','.join(f'{k}={v[1]}' for k, v in sorted(props.items())) + ']'

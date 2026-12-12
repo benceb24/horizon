@@ -11,7 +11,7 @@ import shapes as _s
 BLOCK_ENTITIES = {"schematic_table"}
 
 BLOCKS = {
-    "schematic_table": {"properties": {"push_reaction": "IMMOVEABLE"}},
+    "schematic_table": {"properties": {"push_reaction": "IMMOVEABLE"}, "menu": "create:schematic_table"},
 }
 
 SHAPES = {"schematic_table": _s.table("facing", _s.horizontal([[4, 0, 4, 12, 12, 12], [0, 11, 2, 16, 14, 14]], base="south"))}

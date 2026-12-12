@@ -61,11 +61,13 @@ impl State {
         matches!(self.name.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
     }
 
-    /// `NbtUtils.readBlockState`'s input: `{Name, Properties}`.
+    /// `NbtUtils.readBlockState`'s input: `{id, properties}` in 26.3 files, `{Name, Properties}`
+    /// in older ones (Java Create's 1.21.1 files). Either is read.
     pub fn from_nbt(c: &Compound) -> State {
-        let name = string(c, "Name").unwrap_or_else(|| "minecraft:air".into());
+        let name = string(c, "id").or_else(|| string(c, "Name")).unwrap_or_else(|| "minecraft:air".into());
         let mut properties = Vec::new();
-        if let Some(Tag::Compound(p)) = c.get(&"Properties".into()) {
+        let props = c.get(&"properties".into()).or_else(|| c.get(&"Properties".into()));
+        if let Some(Tag::Compound(p)) = props {
             for (k, v) in p {
                 if let Tag::String(v) = v {
                     properties.push((k.to_string_lossy(), v.to_string_lossy()));
@@ -76,16 +78,25 @@ impl State {
         State { name, properties }
     }
 
-    /// `NbtUtils.writeBlockState`.
+    /// `NbtUtils.writeBlockState` (26.3: `{id, properties}`).
     pub fn to_nbt(&self) -> Compound {
+        self.to_nbt_keys("id", "properties")
+    }
+
+    /// The pre-26.3 form `{Name, Properties}`, which the datafixer expects for older versions.
+    pub fn to_legacy_nbt(&self) -> Compound {
+        self.to_nbt_keys("Name", "Properties")
+    }
+
+    fn to_nbt_keys(&self, name: &str, properties: &str) -> Compound {
         let mut c = Compound::new();
-        c.insert("Name".into(), Tag::String(self.name.as_str().into()));
+        c.insert(name.into(), Tag::String(self.name.as_str().into()));
         if !self.properties.is_empty() {
             let mut p = Compound::new();
             for (k, v) in &self.properties {
                 p.insert(k.as_str().into(), Tag::String(v.as_str().into()));
             }
-            c.insert("Properties".into(), Tag::Compound(p));
+            c.insert(properties.into(), Tag::Compound(p));
         }
         c
     }
@@ -486,6 +497,8 @@ mod tests {
                 let s = Schematic::from_file(&bytes).unwrap_or_else(|e| panic!("{}: {e:?}", p.display()));
                 assert!(s.size.iter().all(|v| *v > 0), "{}", p.display());
                 assert!(!s.palette.is_empty(), "{}", p.display());
+                // Every sample has blocks: a palette read as all air means a key was missed.
+                assert!(s.palette.iter().any(|st| !st.is_air()), "{}: palette read as air", p.display());
                 let again = Schematic::from_file(&s.to_file()).unwrap();
                 assert_eq!(again, s, "{}", p.display());
                 n += 1;
