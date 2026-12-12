@@ -238,6 +238,12 @@ fn short_interact(
     player: PlayerRef,
     hand: Hand,
 ) {
+    if let Kind::Scroll(s) = found.kind {
+        if let Some(short) = s.short {
+            short(host, level, pos, player);
+        }
+        return;
+    }
     if !matches!(found.kind, Kind::Filter | Kind::SidedFilter) {
         return;
     }
@@ -360,6 +366,9 @@ fn set_value(
         Kind::SidedFilter => return,
         Kind::Option(n) => {
             write.insert(kw::SCROLL_VALUE.into(), Tag::Int(value.clamp(0, n - 1)));
+        }
+        Kind::Scroll(s) => {
+            write.insert(kw::SCROLL_VALUE.into(), Tag::Int((s.set)(row, value)));
         }
         Kind::Range => {
             let v = (value + 1).clamp(1, crate::contraptions::MAX_CHASSIS_RANGE);
