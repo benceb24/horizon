@@ -178,3 +178,24 @@ turning). Mark it `draft: true` with the reason until they do. Things that bit:
 - Only glued (or chassis-held) blocks ride a cart contraption besides the block above the assembler; a cart
   assembler is placed by clicking a rail with it. Killing a contraption entity puts its blocks back, so
   `prepare` kills entities before clearing.
+
+## In-game checks (`ingame.py`)
+
+A real single-player game driven through horizon-ctl (clicks, placements, keys), for what RCON can't
+see. Checks live in `ingame_checks/<package>.py` (`CHECKS = {name: function}`, optional `SMOKE`);
+`ingame_checks/base.py` holds the checks from before the split, `ingame_lib.py` the shared helpers
+(`from ingame_lib import *`). Each package owns its own check file; two files naming one check fail.
+
+```sh
+tools/create_parity/use_build.sh g0           # link a shared game build into target/{fast,release}
+python3 tools/create_parity/ingame.py --list  # checks, their package, smoke membership
+python3 tools/create_parity/ingame.py smoke   # ~3 min subset, run after merges
+python3 tools/create_parity/ingame.py t1      # one package's checks
+python3 tools/create_parity/ingame.py depot glue --keep
+```
+
+Set `CREATE_INGAME_DISPLAY` (own Xvfb `:N`, N >= 100), `CREATE_INGAME_SOCKET` (short, under
+/tmp/claude-1000/) and `CREATE_INGAME_WORK` (a game dir under your worktree's `.local/`), and hold one
+of the in-game locks (`flock .local/create-95/locks/ingame-1 ...`). After each check the runner goes
+back to the playing screen in creative, so a failed check doesn't break the ones after it. The upgrade
+checks use `.local/create-95/game/old-hmod/create.hmod` (old Create code on the current mod API).
