@@ -20,13 +20,22 @@ use super::shape::{self, Bezier, Shape};
 
 pub const FAKE_TRACK: &str = "create:fake_track";
 
+/// A property of a track state, from its string (some level hosts lack `state_property`:
+/// ENGINE_REQUESTS R1-1).
+fn prop(level: &dyn LevelHost, state: mod_api::BlockState, key: &str) -> Option<String> {
+    let full = level.state_string(state)?;
+    let (name, props) = full.split_once('[')?;
+    if name != TRACK {
+        return None;
+    }
+    let want = format!("{key}=");
+    props.trim_end_matches(']').split(',').find_map(|kv| kv.strip_prefix(want.as_str())).map(str::to_owned)
+}
+
 /// The track shape of a state, read through a level host.
 pub fn shape_in(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Shape> {
     let state = level.block_state(pos)?;
-    if level.state_block(state)? != TRACK {
-        return None;
-    }
-    Shape::parse(level.state_property(state, "shape")?)
+    Shape::parse(&prop(level, state, "shape")?)
 }
 
 pub struct TrackBlock;
@@ -103,7 +112,7 @@ impl BlockEntityPart for TrackEntity {
         let host: &dyn LevelHost = match level {
             LevelSide::Server(h) | LevelSide::Client(h) => h,
         };
-        (host.state_property(event.state, "turn") == Some("true")).then(Compound::new)
+        (prop(host, event.state, "turn").as_deref() == Some("true")).then(Compound::new)
     }
 
     fn block_entity_update_tag(&self, event: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
