@@ -1,5 +1,5 @@
 {
- "feature": "packages and packagers (L1)",
+ "feature": "l1",
  "scenarios": [
   {
    "name": "packager_packs_chest_with_sign",
@@ -116,8 +116,8 @@
    ]
   },
   {
-   "name": "packager_bulky_alone",
-   "what": "A sword (not stackable) goes into a package alone; the iron after it stays for the next one.",
+   "name": "packager_sword_with_iron",
+   "what": "A sword and iron behind a powered packager go into one package: a sword is not bulky (only packages and the like go alone).",
    "setup": [
     "setblock @(0,0,0) minecraft:chest[facing=north]{Items:[{Slot:0b,id:\"minecraft:iron_sword\",count:1},{Slot:1b,id:\"minecraft:iron_ingot\",count:10}]}",
     "setblock @(1,0,0) create:packager[facing=east]"
