@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use naga::ShaderStage;
-use naga::front::glsl::{Frontend, Options};
+use naga::front::glsl::Options;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 use crate::Preprocessed;
@@ -1414,37 +1414,15 @@ pub(super) fn split_sampler(ty: &str) -> (String, &'static str) {
     (base, if shadow { "samplerShadow" } else { "sampler" })
 }
 
-/// How deep naga's GLSL frontend may recurse while it parses and lowers a pack's stage: each
-/// statement, operator and call argument is a step, and an `else if` is a statement inside the
-/// `else`. naga's own default (32) suits its callers' 2 MiB thread stacks; packs nest deeper:
-/// Complementary picks a block's material in a tree of `if (mat < ...)` blocks 14 deep
-/// (`lib/materials/materialHandling/terrainIPBR.glsl`), around the material's own code.
-const GLSL_NESTING_LIMIT: u16 = 1024;
-
-/// The stack [`compile`] runs on. naga's frontend, validator and Horizon's passes over a module
-/// recurse once per nested block or expression: 120 nested blocks overflowed a test thread's
-/// 2 MiB in an unoptimized build, and 450 (900 steps) fit in this one there. The stack is only
-/// reserved; a shallow shader touches little of it.
-const COMPILE_STACK: usize = 128 << 20;
-
-fn parse_glsl(
-    kind: ShaderStage,
-    text: &str,
-) -> Result<naga::Module, naga::front::glsl::ParseErrors> {
-    Frontend::default().parse_with_nesting_limit(&Options::from(kind), text, GLSL_NESTING_LIMIT)
-}
-
-/// Parses and validates one stage; errors at the pack's files and lines. On a thread with a
-/// stack deep enough for [`GLSL_NESTING_LIMIT`] (packs load on threads with ordinary stacks).
+/// Parses and validates one stage; errors at the pack's files and lines. Both recurse per level
+/// of the stage's nesting, so both run on the stack sized for it (`crate::on_glsl_stack`).
 fn compile(stage: &Stage, text: &str, header_lines: usize) -> Result<naga::Module, Vec<Error>> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .name("glsl compile".into())
-            .stack_size(COMPILE_STACK)
-            .spawn_scoped(scope, || compile_here(stage, text, header_lines))
-            .expect("a thread to compile a shader stage")
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    crate::on_glsl_stack(|| compile_here(stage, text, header_lines)).unwrap_or_else(|message| {
+        Err(vec![Error {
+            file: stage.pp.files.first().cloned().unwrap_or_default(),
+            line: 1,
+            message,
+        }])
     })
 }
 
@@ -1487,7 +1465,7 @@ fn compile_here(
         }
     };
     let parse = |text: &str| {
-        parse_glsl(stage.kind, text).map_err(|e| {
+        crate::parse_glsl(&Options::from(stage.kind), text).map_err(|e| {
             e.errors
                 .into_iter()
                 .map(|e| at(text, e.meta, e.kind.to_string()))
@@ -1502,7 +1480,7 @@ fn compile_here(
     let mut tries = 0;
     let mut module = loop {
         tries += 1;
-        match parse_glsl(stage.kind, &text) {
+        match crate::parse_glsl(&Options::from(stage.kind), &text) {
             Ok(m) => break m,
             Err(e) => match e.errors.iter().find_map(|e| {
                 scalar_swizzle(&text, e)

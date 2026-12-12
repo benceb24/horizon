@@ -11,12 +11,14 @@ use crate::{
     registry::{BlockRegistry, BlockStateId, BlockTableFile},
     worldgen::tags::TagDefinitions,
 };
+pub(crate) use cache::keyed as keyed_snapshots;
 use horizon_core::geometry::{Aabb, Direction, ShapeOp, Vec3, VoxelShape};
 use serde_json::Value;
 use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
 #[path = "data/cache.rs"]
 mod cache;
 pub(super) use cache::set_dir as set_cache_dir;
+pub use cache::shared as snapshots;
 
 /// Per-state flags read from vanilla accessors over an empty level.
 pub mod state_flags {
@@ -349,7 +351,6 @@ named_blocks! {
     torchflower = "torchflower",
     pitcher_plant = "pitcher_plant",
     pitcher_crop = "pitcher_crop",
-    moss_block = "moss_block",
     short_grass = "short_grass",
     tall_grass = "tall_grass",
     fern = "fern",

@@ -41,9 +41,9 @@ type Result<T> = core::result::Result<T, Error>;
 // The limit covers active recursive parse and lowering steps, not the number of
 // tokens, statements, or arguments in a shader. Leave room on ordinary Rust
 // loader/test thread stacks for the large debug-build lowering frames and the
-// uncounted calls between guarded steps. A caller that runs the frontend on a
-// thread with a larger stack can allow more with
-// [`Frontend::parse_with_nesting_limit`].
+// uncounted calls between guarded steps. A step takes up to about 45 KiB of stack
+// in a debug build and 2.5 KiB in an optimized one; a caller with a stack sized
+// for more passes its own limit to `parse_with_nesting_limit`.
 const NESTING_LIMIT: u16 = 32;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -230,11 +230,10 @@ impl Frontend {
         self.parse_with_nesting_limit(options, source, NESTING_LIMIT)
     }
 
-    /// [`parse`](Self::parse), allowing `nesting_limit` active recursive parse
-    /// and lowering steps instead of the default 32. Every step takes stack: a
-    /// caller raising the limit runs this on a thread with a stack to match.
-    /// Each statement (an `else if` is a statement nested in the `else`), each
-    /// operator and each call argument is one step.
+    /// [`parse`](Self::parse) with `nesting_limit` active recursive parse and
+    /// lowering steps in place of the default 32, for a caller whose stack holds
+    /// that many: past it, the shader is refused with
+    /// [`ErrorKind::NestingLimitExceeded`] rather than overflowing the stack.
     pub fn parse_with_nesting_limit(
         &mut self,
         options: &Options,

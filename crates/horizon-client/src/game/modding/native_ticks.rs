@@ -60,8 +60,7 @@ impl TickRound {
     /// own tick (`r.entity_tick_each(kind)` or `r.entity_tick_each_entity()`).
     pub(super) fn each(&self, kind: &str) -> bool {
         self.listening
-            && (self.each_all
-                || (self.each_any && mod_api::__private::entity_tick_each_for(kind)))
+            && (self.each_all || (self.each_any && mod_api::__private::entity_tick_each_for(kind)))
     }
     /// Whether a part ended the tick of item `id` (`on_entity_item_update`).
     pub(super) fn halted(&self, id: u32) -> bool {
@@ -93,13 +92,13 @@ impl Game<'_> {
     /// server, never a client), and only while a mod listens
     /// (`native_entity_tick_listened`). Its list is kept between ticks.
     pub(super) fn native_tick_round(&mut self) -> TickRound {
-        let server = self.serving.is_some() || self.options.dedicated.is_some();
+        let server = self.is_logical_server();
         let mut listened = false;
         if server {
             self.native_entity_tick_listened(&mut listened);
         }
         let listening = server && listened;
-        let sections = self.is_logical_server() && self.entity_section_scope().is_some();
+        let sections = server && self.entity_section_scope().is_some();
         let each_any = listening && mod_api::__private::entity_tick_each_any();
         let each_all = each_any && mod_api::__private::entity_tick_each_all();
         TickRound {
@@ -297,8 +296,12 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                game.mobs
-                    .push(Mob::new(201, zombie.clone(), Vec3::new(2.0, 64.0, 2.0), 0.0));
+                game.mobs.push(Mob::new(
+                    201,
+                    zombie.clone(),
+                    Vec3::new(2.0, 64.0, 2.0),
+                    0.0,
+                ));
                 game.mobs
                     .push(Mob::new(202, zombie, Vec3::new(4.0, 64.0, 2.0), 0.0));
                 for m in game.mobs.iter_mut() {

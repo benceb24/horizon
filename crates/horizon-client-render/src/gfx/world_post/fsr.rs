@@ -956,7 +956,7 @@ mod tests {
         let colour = [1.6f32, 0.5, 0.125];
         let mut output = None;
         for _ in 0..6 {
-            post.jitter(window, true, false, glam::Mat4::IDENTITY, glam::DVec3::ZERO);
+            post.jitter(window, true, false, glam::Mat4::IDENTITY, glam::DVec3::ZERO, None);
             post.set_projection(0.05, 512.0, 1.2);
             let (color, depth) = post.prepare(&device, window, true, false).unwrap();
             let mut encoder = device.create_command_encoder(&Default::default());
