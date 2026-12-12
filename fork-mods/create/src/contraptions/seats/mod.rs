@@ -126,7 +126,8 @@ impl crate::features::Feature for Seats {
     }
 
     fn parts(&self) -> &'static [crate::features::Part] {
-        controls::PARTS
+        static ALL: std::sync::OnceLock<Vec<crate::features::Part>> = std::sync::OnceLock::new();
+        ALL.get_or_init(|| [controls::PARTS, elevator::PARTS].concat())
     }
 
     fn value_boxes(&self) -> &'static [crate::features::ValueBoxes] {

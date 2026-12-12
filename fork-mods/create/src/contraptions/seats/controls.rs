@@ -509,14 +509,67 @@ fn draw(host: &dyn ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) 
     let nbt = event.entity.nbt.clone();
     let carried = crate::contraptions::carried_by(&nbt);
     if let Some(sid) = carried {
-        let off = carried_off(host, sid, &filter_of(&nbt));
         let pos = event.pos;
-        draw_parts(host, &mut *event.draw, facing, button(host, pos, Some(sid), 0.0), off);
+        let pressed = button(host, pos, Some(sid), event.draw.partial());
+        if let Some(floor) = super::elevator::floor_shown(host, sid) {
+            draw_parts(host, &mut *event.draw, facing, pressed, false);
+            draw_floor(&mut *event.draw, facing, &floor, pressed);
+            return;
+        }
+        let off = carried_off(host, sid, &filter_of(&nbt));
+        draw_parts(host, &mut *event.draw, facing, pressed, off);
         return;
     }
     let pressed = button(host, event.pos, None, event.draw.partial());
     draw_parts(host, &mut *event.draw, facing, pressed, get_bool(&nbt, "Disabled"));
     draw_filter(host, &mut *event.draw, facing, &nbt);
+}
+
+/// `ContraptionControlsRenderer.renderInContraption` on an elevator: the picked floor's short
+/// name large and its long name small on the panel, white when it is the target, orange when not.
+fn draw_floor(draw: &mut dyn mod_api::BlockEntityDrawContext, facing: Dir, floor: &super::elevator::FloorShown, pressed: f32) {
+    let (bright, dark) = if floor.at_target { (0xEDEAE5u32, 0xBBB6B0u32) } else { (0xEE9246, 0xD94A27) };
+    let depth = -pressed / 24.0;
+    draw.push();
+    draw.rotate_about([0.0, 1.0, 0.0], slots::horizontal_angle(facing), [0.5, 0.5, 0.5]);
+    draw.translate([0.4, 1.125, 0.5]);
+    draw.rotate_about([1.0, 0.0, 0.0], -67.5, [0.0; 3]);
+    let full = 0xFF00_0000u32;
+    if !floor.short.trim().is_empty() {
+        let text = Text::literal(floor.short.clone());
+        let actual = draw.text_width(&text).unwrap_or(0.0);
+        let width = actual.max(12.0);
+        let scale = 1.0 / (5.0 * (width - 0.5));
+        draw.push();
+        draw.translate([0.0, 0.15, depth - 0.25]);
+        draw.scale([scale, -scale, scale]);
+        draw.translate([(width - actual).max(0.0) / 2.0, (width - 8.0) / 2.0, 0.0]);
+        let _ = draw.text(&text, [0.0, 0.0], full | bright, true, None);
+        draw.translate([0.5, 0.5, -0.0625]);
+        let shadow = mix(dark, 0, 0.35);
+        let _ = draw.text(&text, [0.0, 0.0], full | shadow, true, None);
+        draw.pop();
+    }
+    if !floor.long.trim().is_empty() {
+        let text = Text::literal(floor.long.clone());
+        let actual = draw.text_width(&text).unwrap_or(0.0);
+        let width = actual.max(55.0);
+        let scale = 1.0 / (3.0 * (width - 0.5));
+        draw.push();
+        draw.translate([-0.0635, 0.06, depth - 0.25]);
+        draw.scale([scale, -scale, scale]);
+        draw.translate([(width - actual).max(0.0) / 2.0, (width - 8.0) / 2.0, 0.0]);
+        let _ = draw.text(&text, [0.0, 0.0], full | bright, true, None);
+        draw.pop();
+    }
+    draw.pop();
+}
+
+/// `Color.mixColors`: `a` towards `b` by `t`.
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let ch = |c: u32, s: u32| ((c >> s) & 0xFF) as f32;
+    let m = |s: u32| ((ch(a, s) + (ch(b, s) - ch(a, s)) * t) as u32 & 0xFF) << s;
+    m(16) | m(8) | m(0)
 }
 
 /// Whether the carried controls' kind is switched off on structure `sid`, as the client has it.
