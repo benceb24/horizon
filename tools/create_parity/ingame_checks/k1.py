@@ -274,7 +274,65 @@ def check_valve_rotation():
     return out
 
 
+def check_steam_whistle():
+    """A steam whistle the player puts on a tank over a lit blaze burner, grown twice with another
+    whistle: it stands facing the player, its pitch counts the extension (2), a redstone signal
+    powers it and it sounds (`HorizonLit`); with the burner out it stops. On a tank's side it hangs
+    on the wall; on stone it isn't placed."""
+    x, z = 120, Z0
+    arena(x, z)
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=kindled,facing=south]')
+    cmd(f'setblock {x + 4} {Y + 1} {z + 4} create:fluid_tank')
+    ctl('tp', x + 4.5, Y + 2, z + 1.5)
+    time.sleep(1)
+    hold('create:steam_whistle', 8)
+    ctl('look-at-block', x + 4, Y + 1, z + 4, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    whistle = block(x + 4, Y + 2, z + 4)
+    out = [('on a tank\'s top it stands, facing the player (north)',
+            'steam_whistle[' in whistle and 'wall=false' in whistle and 'facing=north' in whistle, whistle)]
+    for _ in range(2):
+        ctl('look-at-block', x + 4, Y + 2, z + 4, 'north')
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    ext = block(x + 4, Y + 3, z + 4)
+    wait_ticks(4)
+    pitch = nbt(x + 4, Y + 2, z + 4, 'Pitch')
+    out.append(('a whistle used on it twice grows one double extension; pitch 2',
+                'shape=double' in ext and pitch.strip().endswith(': 2'), f'{ext} {pitch}'))
+    cmd(f'setblock {x + 5} {Y + 2} {z + 4} minecraft:redstone_block')
+    wait_ticks(6)
+    lit = nbt(x + 4, Y + 2, z + 4, 'HorizonLit')
+    out.append(('powered over a lit burner it sounds', 'powered=true' in block(x + 4, Y + 2, z + 4) and '1b' in lit,
+                f'{block(x + 4, Y + 2, z + 4)} {lit}'))
+    shot = WORK / 'whistle.png'
+    ctl('tp', x + 4.5, Y + 2.5, z + 1.5)
+    ctl('look-at', x + 4.5, Y + 2.5, z + 4.5)
+    time.sleep(1)
+    clean_shot(shot)
+    out.append(('whistle screenshot (look at it)', shot.exists(), str(shot)))
+    cmd(f'setblock {x + 4} {Y} {z + 4} create:blaze_burner[blaze=none,facing=south]')
+    wait_ticks(6)
+    lit = nbt(x + 4, Y + 2, z + 4, 'HorizonLit')
+    out.append(('with the burner out it stops', '0b' in lit, lit))
+    # On the tank's west side: hangs on the wall, facing east (towards the tank).
+    ctl('tp', x + 1.5, Y + 1, z + 4.5)
+    time.sleep(0.5)
+    ctl('look-at-block', x + 4, Y + 1, z + 4, 'west')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    wall = block(x + 3, Y + 1, z + 4)
+    out.append(('on a tank\'s side it hangs on the wall', 'wall=true' in wall and 'facing=east' in wall, wall))
+    ctl('look-at-block', x + 2, Y - 1, z + 6, 'up')
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    out.append(('on stone it isn\'t placed', 'whistle' not in block(x + 2, Y, z + 6), block(x + 2, Y, z + 6)))
+    return out
+
+
 CHECKS = {
+    'steam_whistle': check_steam_whistle,
     'sequenced_gearshift': check_sequenced_gearshift,
     'flywheel': check_flywheel,
     'crusher_orientations': check_crusher_orientations,
