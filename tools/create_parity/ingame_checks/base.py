@@ -83,9 +83,15 @@ def check_water_wheel():
     hold('minecraft:water_bucket', 1)
     ctl('tp', x + 2.5, Y, z + 2.5)
     ctl('look-at-block', *ledge, face)
+    # Harness fix (S0b): a use right after the look poured from the stale look about one run in
+    # three (the wheel stayed at 0): let the look land first, and give the water time to fall.
+    wait_ticks(5)
     ctl('use-item')
-    wait_ticks(30)
-    speed = nbt(x + 4, Y, z + 4, 'Speed')
+    for _ in range(6):
+        wait_ticks(10)
+        speed = nbt(x + 4, Y, z + 4, 'Speed')
+        if 'Speed' not in speed and '0.0f' not in speed and 'f' in speed:
+            break
     out = [('a bucket of water falling past a placed wheel turns it', 'Speed' not in speed and '0.0f' not in speed
             and 'f' in speed, f'{state} speed {speed}')]
     hold('create:shaft', 8)
