@@ -358,4 +358,66 @@ mod tests {
         assert_eq!(back.graphs[0].id, rw.graphs[0].id);
         assert_eq!(back.groups.len(), 1);
     }
+
+    /// The quarter turn of `scenarios/t2.json` (`t2_curve`): straight rows into both ends of a
+    /// radius 7.5 curve from (0,0,0) east to (8,0,8).
+    fn curve_world() -> MapWorld {
+        use crate::trains::track::shape::Bezier;
+        let mut w = MapWorld::default();
+        for x in -3..=0 {
+            w.put([x, 0, 0], Shape::Xo);
+        }
+        for z in 8..=11 {
+            w.put([8, 0, z], Shape::Zo);
+        }
+        let b = Bezier {
+            be_positions: [[0, 0, 0], [8, 0, 8]],
+            starts: [[1.0, 0.0, 0.5], [8.5, 0.0, 8.0]],
+            axes: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+            normals: [[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+            smoothing: None,
+            primary: true,
+            girder: false,
+            material: "create:andesite".into(),
+        };
+        let a = w.blocks.get_mut(&[0, 0, 0]).unwrap();
+        a.has_be = true;
+        a.curves = vec![Arc::new(b.clone())];
+        let e = w.blocks.get_mut(&[8, 0, 8]).unwrap();
+        e.has_be = true;
+        e.curves = vec![Arc::new(b.secondary())];
+        w
+    }
+
+    fn node_counts(rw: &Railways) -> Vec<usize> {
+        let mut v: Vec<usize> = rw.graphs.iter().map(|g| g.nodes.len()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_curve_joins_its_rows_and_goes_with_its_end() {
+        let mut w = curve_world();
+        let d = dim(OVERWORLD);
+        let mut rw = Railways::default();
+        add_all(&mut rw, &w);
+        // Create: one graph; the rows' far ends, the curve's two ends and x = 0 on the 16 grid.
+        assert_eq!(node_counts(&rw), vec![5]);
+        // The curve's end at (8,0,8) broken: the block goes, then (as T1 does a tick later) the
+        // other end lets go of the curve and loses `turn`.
+        let old_b = w.blocks.remove(&[8, 0, 8]).unwrap();
+        let mut old_a = w.blocks[&[0, 0, 0]].clone();
+        let a = w.blocks.get_mut(&[0, 0, 0]).unwrap();
+        a.has_be = false;
+        a.curves.clear();
+        for (pos, old) in [([8, 0, 8], &mut old_b.clone()), ([0, 0, 0], &mut old_a)] {
+            old.has_be = false;
+            old.curves.clear();
+            let ends = removed_ends(&rw, &w, &d, pos, old);
+            on_rail_removed(&mut rw, &w, &d, pos, &ends);
+        }
+        on_rail_added(&mut rw, &w, &d, [0, 0, 0]);
+        // Create (the oracle's `t2_curve_removed`): x = -3, 0, 1 on one row; z = 9, 12 on the other.
+        assert_eq!(node_counts(&rw), vec![2, 3]);
+    }
 }

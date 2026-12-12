@@ -6,6 +6,7 @@
    "what": "Five straight tracks along x: one graph, two nodes.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,0) @(4,0,0) create:track[shape=xo]"
    ],
    "steps": [
@@ -22,6 +23,7 @@
    "what": "Forty tracks along x: a node every 16 blocks.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(1,0,0) @(40,0,0) create:track[shape=xo]"
    ],
    "steps": [
@@ -38,6 +40,7 @@
    "what": "Twenty tracks along z.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,0) @(0,0,19) create:track[shape=zo]"
    ],
    "steps": [
@@ -54,6 +57,7 @@
    "what": "Two rows with a gap: two graphs.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,0) @(2,0,0) create:track[shape=xo]",
     "fill @(4,0,0) @(6,0,0) create:track[shape=xo]"
    ],
@@ -71,6 +75,7 @@
    "what": "Two rows, then the gap filled: the graphs merge.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,0) @(2,0,0) create:track[shape=xo]",
     "fill @(4,0,0) @(6,0,0) create:track[shape=xo]"
    ],
@@ -97,6 +102,7 @@
    "what": "A row broken in the middle splits, then shrinks from an end.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,0) @(8,0,0) create:track[shape=xo]"
    ],
    "steps": [
@@ -131,6 +137,7 @@
    "what": "A plain crossing: a node at the centre and four ends.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,2) @(4,0,2) create:track[shape=xo]",
     "setblock @(2,0,0) create:track[shape=zo]",
     "setblock @(2,0,1) create:track[shape=zo]",
@@ -152,6 +159,7 @@
    "what": "Diagonal rows both ways.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "setblock @(0,0,0) create:track[shape=pd]",
     "setblock @(1,0,1) create:track[shape=pd]",
     "setblock @(2,0,2) create:track[shape=pd]",
@@ -179,6 +187,7 @@
    "what": "A flat track, three ascending north, a flat track on top.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "setblock @(0,0,1) create:track[shape=zo]",
     "setblock @(0,0,0) create:track[shape=an]",
     "setblock @(0,1,-1) create:track[shape=an]",
@@ -199,6 +208,7 @@
    "what": "Three parallel rows: three graphs, then the middle one removed.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(0,0,0) @(5,0,0) create:track[shape=xo]",
     "fill @(0,0,2) @(5,0,2) create:track[shape=xo]",
     "fill @(0,0,4) @(5,0,4) create:track[shape=xo]"
@@ -226,6 +236,7 @@
    "what": "A quarter turn of radius 8 (Connections copied as Create writes them) between two straight tracks, with rows beyond.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(-3,0,0) @(-1,0,0) create:track[shape=xo]",
     "fill @(8,0,9) @(8,0,11) create:track[shape=zo]",
     "setblock @(0,0,0) create:track[shape=xo,turn=true]{Connections:[{Positions:[{Pos:[I;0,0,0]},{Pos:[I;8,0,8]}],Starts:[{V:[1.0d,0.0d,0.5d]},{V:[8.5d,0.0d,8.0d]}],Axes:[{V:[1.0d,0.0d,0.0d]},{V:[0.0d,0.0d,-1.0d]}],Normals:[{V:[0.0d,1.0d,0.0d]},{V:[0.0d,1.0d,0.0d]}],Primary:1b,Girder:0b,Material:\"create:andesite\"}]}",
@@ -245,6 +256,7 @@
    "what": "The quarter turn, then one of its ends broken: the curve's edge goes.",
    "informational": true,
    "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
     "fill @(-3,0,0) @(-1,0,0) create:track[shape=xo]",
     "fill @(8,0,9) @(8,0,11) create:track[shape=zo]",
     "setblock @(0,0,0) create:track[shape=xo,turn=true]{Connections:[{Positions:[{Pos:[I;0,0,0]},{Pos:[I;8,0,8]}],Starts:[{V:[1.0d,0.0d,0.5d]},{V:[8.5d,0.0d,8.0d]}],Axes:[{V:[1.0d,0.0d,0.0d]},{V:[0.0d,0.0d,-1.0d]}],Normals:[{V:[0.0d,1.0d,0.0d]},{V:[0.0d,1.0d,0.0d]}],Primary:1b,Girder:0b,Material:\"create:andesite\"}]}",
@@ -265,6 +277,30 @@
     },
     {
      "cmd": "create trains"
+    },
+    {
+     "probe": "the far end lets go of the curve",
+     "block": [
+      0,
+      0,
+      0
+     ],
+     "is": [
+      "create:track[shape=xo,turn=false]",
+      "create:track[shape=xo,turn=true]"
+     ]
+    },
+    {
+     "probe": "the broken end is gone",
+     "block": [
+      8,
+      0,
+      8
+     ],
+     "is": [
+      "minecraft:air",
+      "create:track"
+     ]
     }
    ]
   }
