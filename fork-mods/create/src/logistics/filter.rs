@@ -151,6 +151,8 @@ fn test_saved(host: &dyn Host, filter: &Compound, item: &Compound, match_nbt: bo
             blacklist
         }
         "create:attribute_filter" => attributes(host, &comps, item),
+        "create:package_filter" => ItemStack::from_nbt(host, item)
+            .is_some_and(|stack| crate::packages::boxes::package_filter::test(host, filter, &stack)),
         _ => {
             if s(item.get(&"id".into())).as_deref() != Some(id.as_str()) {
                 return false;

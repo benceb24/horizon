@@ -265,6 +265,15 @@ pub trait Feature: Sync {
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> Flow {
         Flow::Continue
     }
+    /// The state the feature's block is placed in (`getStateForPlacement`), asked before the
+    /// port's own placement rules: Some answers (`Some(None)` refuses the placement).
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mod_api::StateForPlacementEvent<'_>,
+    ) -> Option<Option<mod_api::BlockState>> {
+        None
+    }
     fn block_drops(&self, level: &dyn LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> Flow {
         Flow::Continue
     }
