@@ -49,9 +49,20 @@ change.
 ## Checked
 
 - The mod builds for wasm with no warnings.
-- In game: the whole `ingame.py` suite on g0 with this build, compared with S0b's g0 baseline
-  (results in the final message of the package).
-- `run.py run kinetics contraptions` against the Java oracle on g0.
+- In game, full `ingame.py` suite on g0 with this build: same PASS/FAIL list as S0b's
+  `ingame-g0.log`, except `gauge`, which passed here (flaky; it failed in the baseline).
+- In game, the checks after `viewer` (with `--old-hmod`), against S0b's
+  `ingame-g0-after-viewer.log` (unfinished when compared; 123 results each): two differences,
+  both random or timing.
+  - `survival: precision mechanism`: here Create rolled scrap twice, and the walk ran out of
+    cogwheels on the third try ("no create:cogwheel to hold"). The baseline made one on its first try.
+  - `cart_drill: put back on a slope: the cart waits at the stone`: failed in the baseline,
+    passed here. The other variants of this timing check fail in both runs.
+- `bearing_upgrade`, `harvester`, `harvester_upgrade` and `glue` fail here because g0 refuses the
+  old hmod (`imports ClientHost::clipboard_text, which wasm mods may no longer use`). The game
+  then has no world open. This does not depend on this package.
+- `run.py run kinetics contraptions` against the Java oracle on g0: kinetics 40 MATCH + 1 INFO,
+  contraptions 11/11 MATCH.
+- Native unit tests (`nbt_file`, `fx`, `ui`, `kinds`): 7 passed.
 - Not checked in game: the new helpers themselves (`ui`, `fx`, `saved`, `nbt_file`) have no user yet;
-  later packages are their first users. Unit tests cover NBT bytes, gzip round trips, the sound
-  table and the selection tooltip.
+  later packages are their first users.
