@@ -337,6 +337,42 @@ def check_belt_scroll():
     return out
 
 
-CHECKS = {'ejector': check_ejector, 'chutes': check_chutes, 'crafter_inputs': check_crafter_inputs,
+def check_valve_pointer():
+    """The fluid valve's handle is drawn turned a quarter when open (`FluidValveRenderer`): a valve
+    facing up (pipe along z) and one facing north (pipe vertical), shot shut and then open."""
+    x, z = 2200, 0
+    arena(x, z)
+    valves = [(x + 4, z + 4, 'up'), (x + 4, z + 6, 'north')]
+    for vx, vz, facing in valves:
+        cmd(f'setblock {vx} {Y} {vz} create:fluid_valve[facing={facing},axis_along_first=true]')
+    def close_ups(when):
+        # The top face of the upward valve from above, the south face of the north one from south.
+        ctl('tp', x + 4.5, Y + 1.2, z + 3.3)
+        ctl('look-at', x + 4.5, Y + 1, z + 4.5)
+        time.sleep(1)
+        shot(f'valve_up_{when}')
+        ctl('tp', x + 4.5, Y, z + 8.2)
+        ctl('look-at', x + 4.5, Y + 0.5, z + 6.5)
+        time.sleep(1)
+        return shot(f'valve_north_{when}')
+
+    wait_ticks(10)
+    close_ups('shut')
+    for vx, vz, _ in valves:
+        cmd(f'setblock {vx - 1} {Y} {vz} create:creative_motor[facing=east]{{ScrollValue:64}}')
+    wait_ticks(40)
+    states = [block(vx, Y, vz) for vx, vz, _ in valves]
+    if not all('enabled=true' in s for s in states):
+        for vx, vz, _ in valves:
+            cmd(f'setblock {vx - 1} {Y} {vz} create:creative_motor[facing=east]{{ScrollValue:-64}}')
+        wait_ticks(40)
+        states = [block(vx, Y, vz) for vx, vz, _ in valves]
+    pointers = [nbt(vx, Y, vz, 'Pointer') for vx, vz, _ in valves]
+    opened = close_ups('open')
+    return [('both valves open', all('enabled=true' in s for s in states), f'{states} {pointers}'),
+            ('valve handle shots (look at them: shut vs open turn a quarter)', opened.exists(), str(opened))]
+
+
+CHECKS = {'valve_pointer': check_valve_pointer, 'ejector': check_ejector, 'chutes': check_chutes, 'crafter_inputs': check_crafter_inputs,
           'creative_crate': check_creative_crate, 'belt_scroll': check_belt_scroll}
 SMOKE = []

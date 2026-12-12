@@ -1770,6 +1770,7 @@ impl BlockEntityPart for KineticEntity {
             contraptions::clockwork::HOUR_ANGLE,
             contraptions::clockwork::HOUR_RATE,
             contraptions::clockwork::MINUTE_STRUCTURE,
+            "Pointer", // `FluidValveBlockEntity.pointer`, drawn by `render::draw_valve_pointer`
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
