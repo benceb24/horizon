@@ -118,8 +118,9 @@ mod tests {
         let l = Launcher::new(6, 0);
         let end = l.global_pos(l.total_flying_ticks(), Dir::North, [0, 0, 0]);
         assert!((end[0] - 0.5).abs() < 1e-4, "{end:?}");
-        // Height is only corrected half way (`correctionStrength * 0.5`).
-        assert!((end[1] - 0.5).abs() < 0.25, "{end:?}");
+        // Height is only corrected half way (`correctionStrength * 0.5`): a flat throw ends about
+        // half a block over the target's centre, on its top (Create's formula gives 1.009).
+        assert!((end[1] - 1.0).abs() < 0.1, "{end:?}");
         assert!((end[2] - 6.5).abs() < 1e-4, "{end:?}");
     }
 }
