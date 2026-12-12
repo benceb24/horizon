@@ -1,0 +1,212 @@
+{
+ "feature": "packages and packagers (L1)",
+ "scenarios": [
+  {
+   "name": "packager_packs_chest_with_sign",
+   "what": "A packager facing away from a chest packs its three stacks into one package on a rising redstone edge, addressed from the sign on it.",
+   "setup": [
+    "setblock @(0,0,0) minecraft:chest[facing=north]{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:20},{Slot:1b,id:\"minecraft:gold_ingot\",count:5},{Slot:2b,id:\"minecraft:diamond\",count:3}]}",
+    "setblock @(1,0,0) create:packager[facing=east]"
+   ],
+   "oracle": [
+    "setblock @(1,0,1) minecraft:oak_wall_sign[facing=south]{front_text:{messages:['{\"text\":\"Base\"}','\"\"','\"\"','\"\"']}}"
+   ],
+   "horizon": [
+    "setblock @(1,0,1) minecraft:oak_wall_sign[facing=south]{front_text:{messages:[\"Base\",\"\",\"\",\"\"]}}"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "setblock @(1,1,0) minecraft:redstone_block"
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "after 30 ticks: package contents",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox.components.create:package_contents"
+    },
+    {
+     "probe": "after 30 ticks: package address",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox.components.create:package_address"
+    },
+    {
+     "probe": "after 30 ticks: queued",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "QueuedExitingPackages"
+    },
+    {
+     "probe": "after 30 ticks: chest left",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "packager_nine_stacks",
+   "what": "Twelve stacks behind a powered packager: the package takes nine, three stay; nothing more while it holds the package.",
+   "setup": [
+    "setblock @(0,0,0) minecraft:chest[facing=north]{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:64},{Slot:1b,id:\"minecraft:cobblestone\",count:64},{Slot:2b,id:\"minecraft:cobblestone\",count:64},{Slot:3b,id:\"minecraft:cobblestone\",count:64},{Slot:4b,id:\"minecraft:cobblestone\",count:64},{Slot:5b,id:\"minecraft:cobblestone\",count:64},{Slot:6b,id:\"minecraft:cobblestone\",count:64},{Slot:7b,id:\"minecraft:cobblestone\",count:64},{Slot:8b,id:\"minecraft:cobblestone\",count:64},{Slot:9b,id:\"minecraft:cobblestone\",count:64},{Slot:10b,id:\"minecraft:cobblestone\",count:64},{Slot:11b,id:\"minecraft:cobblestone\",count:64}]}",
+    "setblock @(1,0,0) create:packager[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "setblock @(1,1,0) minecraft:redstone_block"
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "after 60 ticks: package contents",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox.components.create:package_contents"
+    },
+    {
+     "probe": "after 60 ticks: package address",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox.components.create:package_address"
+    },
+    {
+     "probe": "after 60 ticks: queued",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "QueuedExitingPackages"
+    },
+    {
+     "probe": "after 60 ticks: chest left",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "packager_bulky_alone",
+   "what": "A sword (not stackable) goes into a package alone; the iron after it stays for the next one.",
+   "setup": [
+    "setblock @(0,0,0) minecraft:chest[facing=north]{Items:[{Slot:0b,id:\"minecraft:iron_sword\",count:1},{Slot:1b,id:\"minecraft:iron_ingot\",count:10}]}",
+    "setblock @(1,0,0) create:packager[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "cmd": "setblock @(1,1,0) minecraft:redstone_block"
+    },
+    {
+     "tick": 30
+    },
+    {
+     "probe": "after 30 ticks: package contents",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox.components.create:package_contents"
+    },
+    {
+     "probe": "after 30 ticks: package address",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox.components.create:package_address"
+    },
+    {
+     "probe": "after 30 ticks: queued",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "QueuedExitingPackages"
+    },
+    {
+     "probe": "after 30 ticks: chest left",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "packager_unpacks_from_hopper",
+   "what": "A hopper drops a package into a packager, which unpacks it into the chest behind; the package is gone.",
+   "setup": [
+    "setblock @(0,0,0) minecraft:chest[facing=north]",
+    "setblock @(1,0,0) create:packager[facing=east]",
+    "setblock @(1,1,0) minecraft:hopper[facing=down]{Items:[{Slot:0b,id:\"create:cardboard_package_12x12\",count:1,components:{\"create:package_contents\":[{slot:0,item:{id:\"minecraft:apple\",count:7}},{slot:1,item:{id:\"minecraft:stick\",count:12}}]}}]}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "probe": "chest after 40 ticks",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "probe": "hopper after 40 ticks",
+     "contents": [
+      1,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "packager holds nothing",
+     "nbt": [
+      1,
+      0,
+      0
+     ],
+     "key": "HeldBox"
+    }
+   ]
+  }
+ ]
+}

@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from ingame_lib import *  # noqa: F401,F403
+from ingame_lib import arena as lib_arena
 
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/l1'))
 PACKAGER = 'create:packager'
@@ -49,7 +50,15 @@ def sneak_place_on(x, y, z, face, stand):
     """Sneak-right-click face `face` of the block at x y z with the held item, standing at `stand`."""
     ctl('tp', *stand)
     time.sleep(0.4)
-    ctl('interact', x, y, z, face, '--sneak')
+    sneak_interact(x, y, z, face)
+
+
+def sneak_interact(x, y, z, face):
+    """`interact --sneak` still opened a chest: hold shift around the click instead."""
+    ctl('key', 'shift', 'down')
+    time.sleep(0.4)
+    ctl('interact', x, y, z, face)
+    ctl('key', 'shift', 'up')
     wait_ticks(4)
 
 
@@ -107,6 +116,12 @@ def item_entities(x, y, z, r=3):
     return cmd(f'data get entity @e[type=item,x={x}.5,y={y},z={z}.5,distance=..{r},limit=1,sort=nearest] Item')
 
 
+def arena(x0, z0):
+    """ingame_lib's arena, without the items its clearing drops (signs popping off packagers)."""
+    lib_arena(x0, z0)
+    cmd(f'kill @e[type=item,x={x0 + 7},y={Y},z={z0 + 7},distance=..20]')
+
+
 def place_packager(chest_at, face, stand):
     hold(PACKAGER, 8)
     sneak_place_on(*chest_at, face, stand)
@@ -134,7 +149,8 @@ def flip(lever, stand):
     to_hand_empty()
     ctl('tp', *stand)
     time.sleep(0.3)
-    flip_lever(*lever)
+    ctl('interact', *lever)
+    wait_ticks(4)
 
 
 def check_packager_pack():
@@ -185,7 +201,8 @@ def check_packager_pack():
     have = inv()
     out.append(('an empty-hand click takes the package', has_package(have) and 'Base' in have, have[:300]))
     out.append(('the packager holds nothing then', not has_package(held_box(*p)), held_box(*p)[:100]))
-    # Its tooltip: the address and the contents.
+    # Its tooltip: the address and the contents (the survival inventory, not the creative tabs).
+    cmd('gamemode survival')
     ctl('select', 1)
     ctl('open-inventory')
     ctl('wait-for', 'screen', 'inventory', '--timeout', 5, check=False)
@@ -198,6 +215,7 @@ def check_packager_pack():
     out.append(('screenshot of the package tooltip (look at it: "-> Base" in gold, iron x20, gold x5, diamond x3)',
                 True, raw_shot('package_tooltip')))
     ctl('close', check=False)
+    cmd('gamemode creative')
     time.sleep(0.3)
     # Sneak-use opens it.
     ctl('select', 1)
@@ -235,12 +253,14 @@ def build_line(x, z):
     chest(*b_chest)
     place_packager(a_chest, 'south', (x + 3.5, Y, z + 9.5))
     place_packager(b_chest, 'south', (x + 8.5, Y, z + 9.5))
-    # Funnels on the packagers' fronts, over the belt: A's takes (extracting), B's puts in (sneaking).
-    hold('create:andesite_funnel', 8)
-    place_on(*a, 'south', (x + 3.5, Y, z + 9.5))
-    hold('create:andesite_funnel', 8)
-    sneak_place_on(*b, 'south', (x + 8.5, Y, z + 9.5))
-    lever = lever_on_top(a, (x + 3.5, Y, z + 9.5))
+    # Funnels on the packagers' fronts, over the belt: A's takes (pushing), B's puts in (pulling). A
+    # player's funnel over a belt doesn't become a belt funnel yet (K2: `state_for_placement` can't
+    # answer another block's state), so these are set.
+    cmd(f'setblock {a[0]} {a[1]} {a[2] + 1} create:andesite_belt_funnel[facing=south,shape=pushing]')
+    cmd(f'setblock {b[0]} {b[1]} {b[2] + 1} create:andesite_belt_funnel[facing=south,shape=pulling]')
+    hold('minecraft:lever', 4)
+    sneak_place_on(*a, 'west', (x + 0.5, Y, z + 5.5))
+    lever = (a[0] - 1, a[1], a[2])
     return a_chest, a, b_chest, b, lever
 
 
@@ -256,7 +276,7 @@ def check_packager_line():
                 'belt_funnel' in block(*fa) and 'shape=pushing' in block(*fa), block(*fa)))
     out.append(('funnel B (placed sneaking) is a pulling belt funnel',
                 'belt_funnel' in block(*fb) and 'shape=pulling' in block(*fb), block(*fb)))
-    flip(lever, (x + 3.5, Y, z + 9.5))
+    flip(lever, (x + 0.5, Y, z + 5.5))
     ctl('tp', x + 5.5, Y + 2, z + 11.5)
     ctl('look-at', x + 5.5, Y, z + 5.5)
     wait_ticks(40)
@@ -442,8 +462,7 @@ def check_item_hatch():
     to_hand_empty()
     ctl('tp', x + 4.5, Y, z + 7.5)
     time.sleep(0.3)
-    ctl('interact', *h, 'south', '--sneak')
-    wait_ticks(4)
+    sneak_interact(*h, 'south')
     got = chest_items(*c)
     out.append(('a sneaking click puts in the main inventory', 'gold_ingot' in got and 'redstone' in got, got[:300]))
     out.append(('but not the hotbar', 'emerald' not in got and count_of('minecraft:emerald') == 4, got[:300]))

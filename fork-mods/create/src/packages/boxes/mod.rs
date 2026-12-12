@@ -58,6 +58,12 @@ impl BlockPart for PackagerEntity {
             .push((event.dimension.key().id().to_owned(), [event.pos.x, event.pos.y, event.pos.z]));
     }
 
+    /// `PackagerBlock.shouldCheckWeakPower`: false, so a lever on it doesn't power the funnel
+    /// beside it through it.
+    fn should_check_weak_power(&self, _level: &dyn LevelHost, event: &mut mod_api::ShouldCheckWeakPowerEvent) {
+        event.check = false;
+    }
+
     fn has_analog_output(&self, _level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
         event.output = true;
     }
