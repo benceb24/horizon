@@ -4,8 +4,10 @@
 //! - [`ejector`]: the weighted ejector (a feature kinetic block) and its target chosen with
 //!   the item (`EjectorTargetHandler`).
 //! - [`launcher`]: `EntityLauncher`'s arc.
+//! - [`creative_crate`]: the creative crate's endless supply.
 
 pub mod crafter_input;
+pub mod creative_crate;
 pub mod ejector;
 pub mod launcher;
 
@@ -27,8 +29,15 @@ static KINETIC: [KineticBlock; 1] = [ejector::BLOCK];
 
 static PARTS: [Part; 1] = [("ejector_top", "create:block/weighted_ejector/top", Dir::Up)];
 
-static VALUE_BOXES: [ValueBoxes; 1] =
-    [ValueBoxes { block: ejector::ID, kinds: &ejector::KINDS, slot: ejector::slot, board: ejector::board }];
+static VALUE_BOXES: [ValueBoxes; 2] = [
+    ValueBoxes { block: ejector::ID, kinds: &ejector::KINDS, slot: ejector::slot, board: ejector::board },
+    ValueBoxes {
+        block: creative_crate::ID,
+        kinds: &creative_crate::KINDS,
+        slot: creative_crate::slot,
+        board: creative_crate::board,
+    },
+];
 
 /// Targets players chose with an ejector in hand, on the server: (player, position).
 static SELECTED: Mutex<Vec<(u128, [i32; 3])>> = Mutex::new(Vec::new());
@@ -51,6 +60,14 @@ impl Feature for More {
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         let ejector = registrar.block_key(ejector::ID);
         registrar.block_container(&ejector, crate::processing::depot::container());
+        let crates = registrar.block_entity_type("creative_crate").blocks(&["creative_crate"]).build();
+        let attached = registrar.block_entity_part(&crates, creative_crate::CrateEntity);
+        debug_assert!(attached.is_ok(), "the creative crate part attaches once: {attached:?}");
+        let crate_key = registrar.block_key(creative_crate::ID);
+        registrar.block_capability_before_game(&mod_api::ITEMS, &crate_key, |_, at, _, _| {
+            Some(Box::new(creative_crate::Bottomless { level: at.level, pos: at.pos })
+                as Box<dyn mod_api::ResourceHandler<mod_api::ItemResource>>)
+        });
     }
 
     fn kinetic(&self) -> &'static [KineticBlock] {
