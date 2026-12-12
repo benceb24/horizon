@@ -12,7 +12,9 @@ Minecraft's own files from the player's copy:
 3. The port's own block and item declarations (`data/create/horizon/`) are written from the rule
    tables below and `shapes.py`: templates by state properties and material, shapes from Create's
    `AllShapes`, render layers from Create's block registrations.
-4. `content/` (the port's own committed files) is laid over the result.
+4. `tools/decl/*.py` (one file per feature package) add to the tables: blocks, items, shapes, tags,
+   defaults (`load_decls`, below).
+5. `content/` (the port's own committed files) is laid over the result.
 
 Usage:
     python3 tools/prepare.py --jar create-1.21.1-6.0.10.jar [--resources <prepared 26.3 root>]
@@ -23,7 +25,9 @@ read for the vanilla templates' state properties.
 """
 
 import argparse
+import copy
 import hashlib
+import importlib.util
 import json
 import re
 import os
@@ -31,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -55,6 +60,9 @@ KEEP_ASSETS = [
     "assets/create/blockstates", "assets/create/models", "assets/create/textures", "assets/create/lang",
     "assets/create/sounds", "assets/create/sounds.json", "assets/create/particles", "assets/create/items",
     "assets/create/equipment", "assets/minecraft/atlases",
+    # Ponder's scene structures (`.nbt`), read by the port's ponder (P3). The port pack doesn't carry
+    # them: `copy_kept` takes what the carry lacks straight from the jar.
+    "assets/create/ponder",
 ]
 KEEP_DATA = [
     "data/create/recipe", "data/create/loot_table", "data/create/tags", "data/create/advancement",
@@ -64,6 +72,8 @@ KEEP_DATA = [
     # becomes the game's `horizon:layered_ore` (`write_worldgen`).
     "data/create/worldgen", "data/create/neoforge/biome_modifier",
 ]
+# Kept paths the port pack doesn't carry: copied from the jar unchanged.
+FROM_JAR = {"assets/create/ponder"}
 # Recipe folders of Create's own recipe types: kept as data, read by the port's code.
 CREATE_RECIPE_TYPES = [
     "pressing", "mixing", "milling", "crushing", "splashing", "haunting", "compacting", "cutting",
@@ -294,7 +304,10 @@ DEFAULT_OVERRIDES = {"basin": {"facing": "down"}, "chute": {"facing": "down", "s
                      # `ChainDriveBlock` registers `PART` NONE.
                      "encased_chain_drive": {"part": "none"}, "adjustable_chain_gearshift": {"part": "none"},
                      # `CartAssemblerBlock` registers `RAIL_TYPE` POWERED_RAIL.
-                     "cart_assembler": {"rail_type": "powered_rail"}}
+                     "cart_assembler": {"rail_type": "powered_rail"},
+                     # `TrackBlock` registers `SHAPE` ZO (straight along z), `turn` (`HAS_BE`) false; the
+                     # first listed value would be `ae`, an ascending piece.
+                     "track": {"shape": "zo"}}
 
 # The complete value lists of enum properties a blockstate may list only part of.
 KNOWN_ENUMS = {
@@ -557,6 +570,12 @@ NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "verti
 # on one, as `copper_backtank_placeable` does in Create): the block declares no item of its own and
 # names the wearable one (`block_item`), the item names the block.
 ITEM_OVER_BLOCK = {"copper_backtank", "netherite_backtank"}
+# `PackageStyles.STYLES`, registered by `AllItems` with no lang key of their own: every package item is
+# named by `PackageItem.getDescriptionId` ("item.create.package", "item.create.rare_package"), stacks to 1
+# (`BuilderTransformers.packageItem`) and is in `create:packages`.
+PACKAGE_ITEMS = ([f"cardboard_package_{w}x{h}" for w, h in ((12, 12), (10, 12), (10, 8), (12, 10))]
+                 + [f"rare_{n}_package" for n in ("creeper", "darcy", "evan", "jinx", "kryppers", "simi",
+                                                   "starlotte", "thunder", "up", "vector")])
 
 # Create's fluids (`AllFluids`). Chocolate and honey exist in the world: `levelDecreasePerBlock(2)`,
 # `tickRate(25)`, `slopeFindDistance(3)`, a bucket each. Tea and potions are `VirtualFluid`s, only tanks
@@ -732,8 +751,11 @@ def write_equipment(assets):
 
 def item_declaration(name, equipment=()):
     decl = {"template": ITEM_TEMPLATES.get(name, "minecraft:iron_ingot")}
-    if name in ONE_STACK:
+    if name in ONE_STACK or name in PACKAGE_ITEMS:
         decl["max_stack_size"] = 1
+    if name in PACKAGE_ITEMS:
+        key = "item.create.rare_package" if name.startswith("rare_") else "item.create.package"
+        decl["components"] = {"minecraft:item_name": {"translate": key}}
     decl.update(json.loads(json.dumps(ITEM_EXTRA.get(name, {}))))
     if name in ITEM_OVER_BLOCK:
         decl["block"] = f"create:{name}"
@@ -1143,6 +1165,113 @@ def write_wheel_models(assets):
         }, indent=1) + "\n")
 
 
+# ---------------------------------------------------------------------------------------------
+# Feature packages' declarations: `tools/decl/<package>.py`, one file per package, so packages add
+# blocks and items without editing this file. Each file may define any of:
+#
+#   BLOCKS          {name: {...}}       merged into the generated `data/create/horizon/block/<name>.json`
+#                                       (nested dicts merge, a None value deletes the key); a name with no
+#                                       Create blockstate is a new block and must give "template".
+#   ITEMS           {name: {...}}       the same for `item/<name>.json`; a name Create's lang doesn't list
+#                                       is declared too (template `minecraft:iron_ingot` unless given).
+#   SHAPES          {name: table}       outline shape tables, as `shapes.SHAPES` (replace the base entry).
+#   COLLISION       {name: table}       collision shape tables, as `shapes.COLLISION`.
+#   TAGS            {"block"|"item"|"fluid": {"ns:path": [values]}}   added to the tag files.
+#   DEFAULTS        {name: {property: value}}   default state values, as `DEFAULT_OVERRIDES`.
+#   BLOCK_ENTITIES  {name, ...}         blocks the package gives a block entity (checked to be declared).
+#   NO_ITEM         {name, ...}         blocks without an item of their own, as `NO_ITEM`.
+#   KEEP_ASSETS     [path, ...]         more carried paths to keep, as `KEEP_ASSETS` (`data/...` works too).
+#
+# Two packages naming the same block, item, shape or default is an error (each name has one owner);
+# tag values and the sets merge.
+
+DECL_DIR = HERE / "decl"
+DECL_DICTS = ("BLOCKS", "ITEMS", "SHAPES", "COLLISION", "DEFAULTS")
+DECL_SETS = ("BLOCK_ENTITIES", "NO_ITEM")
+
+
+def load_decls(folder=DECL_DIR):
+    """Every `tools/decl/*.py` merged: {key: value} with the keys above."""
+    out = {k: {} for k in DECL_DICTS} | {k: set() for k in DECL_SETS} | {"TAGS": {}, "KEEP_ASSETS": []}
+    owner = {}
+    for path in sorted(folder.glob("*.py")) if folder.exists() else ():
+        if path.name.startswith("_"):
+            continue
+        spec = importlib.util.spec_from_file_location(f"create_decl_{path.stem}", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for key in DECL_DICTS:
+            for name, value in getattr(mod, key, {}).items():
+                if (key, name) in owner:
+                    raise SystemExit(f"decl: {key}[{name!r}] is declared by both {owner[key, name]} and {path.name}")
+                owner[key, name] = path.name
+                out[key][name] = value
+        for key in DECL_SETS:
+            out[key] |= set(getattr(mod, key, ()))
+        for kind, tags in getattr(mod, "TAGS", {}).items():
+            if kind not in ("block", "item", "fluid", "entity_type"):
+                raise SystemExit(f"decl: {path.name}: TAGS kind {kind!r} (block, item, fluid or entity_type)")
+            for tag, values in tags.items():
+                have = out["TAGS"].setdefault(kind, {}).setdefault(tag, [])
+                have += [v for v in values if v not in have]
+        out["KEEP_ASSETS"] += [k for k in getattr(mod, "KEEP_ASSETS", ()) if k not in out["KEEP_ASSETS"]]
+    return out
+
+
+def merge_decl(base, extra):
+    """`extra` laid over `base` (nested dicts merge, None deletes): a new dict."""
+    out = copy.deepcopy(base)
+    for k, v in extra.items():
+        if v is None:
+            out.pop(k, None)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merge_decl(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def apply_decl_tables(decls):
+    """The packages' shapes, defaults and item-less blocks into the base tables, before declaring."""
+    shapes.SHAPES.update(decls["SHAPES"])
+    shapes.COLLISION.update(decls["COLLISION"])
+    for name, props in decls["DEFAULTS"].items():
+        DEFAULT_OVERRIDES[name] = {**DEFAULT_OVERRIDES.get(name, {}), **props}
+    NO_ITEM.update(decls["NO_ITEM"])
+
+
+def write_decl_tags(data, tags):
+    for kind, by_tag in tags.items():
+        for tag, values in by_tag.items():
+            ns, rel = tag.lstrip("#").split(":", 1)
+            path = data / ns / "tags" / kind / f"{rel}.json"
+            old = json.loads(path.read_text()).get("values", []) if path.exists() else []
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"replace": False, "values": old + [v for v in values if v not in old]},
+                                       indent=1) + "\n")
+
+
+def copy_kept(carry, jar, rels, dst):
+    """Copy the kept paths from the carried tree; a path the carry lacks comes from the jar as is."""
+    n = 0
+    names = None
+    for rel in rels:
+        got = copy_tree(carry, rel, dst)
+        if got == 0:
+            if names is None:
+                with zipfile.ZipFile(jar) as z:
+                    names = z.namelist()
+            with zipfile.ZipFile(jar) as z:
+                for name in names:
+                    if (name == rel or name.startswith(rel.rstrip("/") + "/")) and not name.endswith("/"):
+                        out = dst / name
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_bytes(z.read(name))
+                        got += 1
+        n += got
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--jar", required=True, type=Path, help=f"the original {CREATE_JAR}")
@@ -1159,6 +1288,8 @@ def main():
         raise SystemExit(f"{args.resources} has no facts.json: pass the prepared 26.3 resources with --resources")
     if not args.port_pack.exists():
         raise SystemExit(f"{args.port_pack} is missing: cargo build -p horizon-port-pack-cli")
+    decls = load_decls()
+    apply_decl_tables(decls)
 
     with tempfile.TemporaryDirectory(prefix="create-carry-") as tmp:
         tmp = Path(tmp)
@@ -1169,7 +1300,9 @@ def main():
             shutil.rmtree(MOD / top, ignore_errors=True)
         n = 0
         for rel in KEEP_ASSETS + KEEP_DATA:
-            n += copy_tree(carry, rel, MOD)
+            n += copy_tree(carry, rel, MOD) if rel not in FROM_JAR else 0
+        # What the carry doesn't hold (ponder's structures, packages' own paths): from the jar as is.
+        n += copy_kept(carry, args.jar, sorted(FROM_JAR) + decls["KEEP_ASSETS"], MOD)
         # The recipes of blocks the port pack found no template for (it leaves them `outside`):
         # the port declares those blocks itself. Carried to 26.3's shape all the same.
         n += copy_tree(tmp / "out" / "outside", "data/create/recipe", MOD)
@@ -1203,17 +1336,35 @@ def main():
             # `HORIZONTAL_AXIS`: x or z only (`KNOWN_ENUMS` would add y, which has no model).
             bs_props["axis"] = ["x", "z"]
         decl = block_declaration(name, bs_props, tprops, info)
+        if name in decls["BLOCKS"]:
+            decl = merge_decl(decl, decls["BLOCKS"][name])
         if blocks_motion(decl, motion_templates):
             motion.append(f"create:{name}")
         (out_blocks / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
         declared_blocks.append(name)
         if name in CUTOUT:
             set_render_type(assets, bs, "cutout_mipped" if name not in TRANSLUCENT else "translucent")
+    # Packages' blocks Create has no blockstate for (their models and blockstates come from content/).
+    for name in sorted(set(decls["BLOCKS"]) - set(declared_blocks) - SKIP_BLOCKS):
+        decl = merge_decl({"item": False} if name in NO_ITEM else {}, decls["BLOCKS"][name])
+        if "template" not in decl:
+            raise SystemExit(f"decl: block {name} has no Create blockstate: give it a \"template\"")
+        if blocks_motion(decl, motion_templates):
+            motion.append(f"create:{name}")
+        (out_blocks / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
+        declared_blocks.append(name)
+    missing = sorted(set(decls["BLOCK_ENTITIES"]) - set(declared_blocks))
+    if missing:
+        raise SystemExit(f"decl: BLOCK_ENTITIES names blocks nobody declares: {missing}")
     write_tag(data, "minecraft", "blocks_motion", motion)
 
     # Items: Create's own (lang `item.create.*`), less those the blocks declare.
     lang = json.loads((assets / "create" / "lang" / "en_us.json").read_text())
-    items = sorted(k[len("item.create."):] for k in lang if k.startswith("item.create.") and k.count(".") == 2)
+    items = sorted({k[len("item.create."):] for k in lang if k.startswith("item.create.") and k.count(".") == 2}
+                   | set(PACKAGE_ITEMS) | set(decls["ITEMS"]))
+    clash = sorted(n for n in decls["ITEMS"] if n in declared_blocks and n not in ITEM_OVER_BLOCK)
+    if clash:
+        raise SystemExit(f"decl: ITEMS names blocks' own items (give them in BLOCKS instead): {clash}")
     out_items = data / "create" / "horizon" / "item"
     out_items.mkdir(parents=True, exist_ok=True)
     declared_items = []
@@ -1221,10 +1372,14 @@ def main():
     for name in items:
         if (name in declared_blocks and name not in ITEM_OVER_BLOCK) or name in NOT_ITEMS:
             continue
-        if not (assets / "create" / "items" / f"{name}.json").exists():
+        if not ((assets / "create" / "items" / f"{name}.json").exists()
+                or (MOD / "content" / "assets" / "create" / "items" / f"{name}.json").exists()):
             print(f"  item {name}: no item definition, left out")
             continue
-        (out_items / f"{name}.json").write_text(json.dumps(item_declaration(name, equipment), indent=1) + "\n")
+        decl = item_declaration(name, equipment)
+        if name in decls["ITEMS"]:
+            decl = merge_decl(decl, decls["ITEMS"][name])
+        (out_items / f"{name}.json").write_text(json.dumps(decl, indent=1) + "\n")
         declared_items.append(name)
     for name in ITEM_OVER_BLOCK:
         path = out_blocks / f"{name}.json"
@@ -1251,6 +1406,7 @@ def main():
     runtime_recipes(data, vanilla_items + sorted(known))
     write_fluids(data, assets)
     write_placement_table(data)
+    write_decl_tags(data, decls["TAGS"])
     prune_tags(data, known_blocks={f"create:{n}" for n in declared_blocks}, known_items=known)
     write_special_recipes(data)
     filter_recipes(data, args.resources)
