@@ -200,6 +200,14 @@
      "tick": 10
     },
     {
+     "probe": "ejector at 70",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
      "probe": "flying",
      "nbt": [
       0,
@@ -226,6 +234,23 @@
       0,
       0
      ]
+    },
+    {
+     "probe": "hopper",
+     "contents": [
+      0,
+      1,
+      0
+     ]
+    },
+    {
+     "probe": "items around",
+     "items": [
+      0,
+      0,
+      3
+     ],
+     "r": 6
     }
    ]
   },
