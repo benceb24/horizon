@@ -114,6 +114,8 @@ pub fn catch_landed(
         };
         slots[HELD] = Some(stack);
         let _ = entity.discard(host);
+        // `DepotBehaviour.insert` from above: the plop.
+        crate::fx::play_at_block(host, level, crate::fx::sounds::DEPOT_PLOP, pos, 1.0, 1.0);
         return true;
     }
     false
@@ -148,6 +150,7 @@ pub fn on_use(
         if let Some(stack) = living.hand_item(&*host, click.hand).or_else(|| Some(held.clone())) {
             slots[HELD] = Some(stack);
             let _ = living.set_hand_item(host, click.hand, None);
+            crate::fx::play_at_block(host, level, crate::fx::sounds::DEPOT_SLIDE, pos, 1.0, 1.0);
         }
     }
     write_slots(host, level, pos, &slots);

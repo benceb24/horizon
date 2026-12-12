@@ -1,0 +1,269 @@
+{
+ "feature": "k2",
+ "scenarios": [
+  {
+   "name": "k2_chute_fan_up",
+   "what": "A fan blowing up under three chutes lifts a hopper's 8 iron into a chest on top.",
+   "setup": [
+    "setblock @(0,0,0) create:creative_motor[facing=up]{ScrollValue:64}",
+    "setblock @(0,1,0) create:encased_fan[facing=up]",
+    "fill @(0,2,0) @(0,4,0) create:chute",
+    "setblock @(0,5,0) minecraft:chest"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "fan speed",
+     "nbt": [
+      0,
+      1,
+      0
+     ],
+     "key": "Speed"
+    },
+    {
+     "probe": "bottom chute push",
+     "nbt": [
+      0,
+      2,
+      0
+     ],
+     "key": "Push"
+    },
+    {
+     "probe": "top chute push",
+     "nbt": [
+      0,
+      4,
+      0
+     ],
+     "key": "Push"
+    },
+    {
+     "cmd": "setblock @(-1,2,0) minecraft:hopper[facing=east]{Items:[{Slot:0b,id:\"minecraft:iron_ingot\",count:8}]}"
+    },
+    {
+     "tick": 60
+    },
+    {
+     "probe": "chest after 60",
+     "contents": [
+      0,
+      5,
+      0
+     ]
+    },
+    {
+     "tick": 140
+    },
+    {
+     "probe": "chest after 200",
+     "contents": [
+      0,
+      5,
+      0
+     ]
+    },
+    {
+     "probe": "hopper",
+     "contents": [
+      -1,
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "k2_chute_fan_pull",
+   "what": "A fan above a chute column blowing down drives items down faster (Pull).",
+   "setup": [
+    "setblock @(0,0,0) minecraft:chest",
+    "fill @(0,1,0) @(0,3,0) create:chute",
+    "setblock @(0,4,0) create:encased_fan[facing=down]",
+    "setblock @(0,5,0) create:creative_motor[facing=down]{ScrollValue:64}"
+   ],
+   "steps": [
+    {
+     "tick": 20
+    },
+    {
+     "probe": "fan speed",
+     "nbt": [
+      0,
+      4,
+      0
+     ],
+     "key": "Speed"
+    },
+    {
+     "probe": "top chute pull",
+     "nbt": [
+      0,
+      3,
+      0
+     ],
+     "key": "Pull"
+    },
+    {
+     "probe": "bottom chute pull",
+     "nbt": [
+      0,
+      1,
+      0
+     ],
+     "key": "Pull"
+    }
+   ]
+  },
+  {
+   "name": "k2_chute_diagonal",
+   "what": "A diagonal chute (facing east, one up and east of a straight one) passes a hopper's gold down into a chest.",
+   "setup": [
+    "setblock @(0,0,0) minecraft:chest",
+    "setblock @(0,1,0) create:chute",
+    "setblock @(1,2,0) create:chute[facing=east]"
+   ],
+   "steps": [
+    {
+     "tick": 5
+    },
+    {
+     "probe": "lower",
+     "block": [
+      0,
+      1,
+      0
+     ],
+     "is": [
+      "create:chute[shape=intersection]",
+      "create:chute[shape=normal]",
+      "create:chute[shape=window]",
+      "create:chute[shape=encased]"
+     ]
+    },
+    {
+     "probe": "upper",
+     "block": [
+      1,
+      2,
+      0
+     ],
+     "is": [
+      "create:chute[facing=east]",
+      "create:chute[facing=down]"
+     ]
+    },
+    {
+     "cmd": "setblock @(1,3,0) minecraft:hopper[facing=down]{Items:[{Slot:0b,id:\"minecraft:gold_ingot\",count:4}]}"
+    },
+    {
+     "tick": 100
+    },
+    {
+     "probe": "chest",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "k2_ejector_throw",
+   "what": "A driven ejector facing south, aimed 6 out, throws a hopper's 4 cobblestone into a depot.",
+   "setup": [
+    "setblock @(0,0,6) create:depot",
+    "setblock @(0,0,0) create:weighted_ejector[facing=south]{HorizontalDistance:6,VerticalDistance:0}",
+    "setblock @(1,0,0) create:creative_motor[facing=west]{ScrollValue:64}"
+   ],
+   "steps": [
+    {
+     "tick": 60
+    },
+    {
+     "probe": "state",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "State"
+    },
+    {
+     "cmd": "setblock @(0,1,0) minecraft:hopper[facing=down]{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:4}]}"
+    },
+    {
+     "tick": 10
+    },
+    {
+     "probe": "flying",
+     "nbt": [
+      0,
+      0,
+      0
+     ],
+     "key": "LaunchedItems"
+    },
+    {
+     "tick": 120
+    },
+    {
+     "probe": "depot",
+     "contents": [
+      0,
+      0,
+      6
+     ]
+    },
+    {
+     "probe": "ejector",
+     "contents": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "k2_creative_crate",
+   "what": "A creative crate supplying diamonds feeds a hopper under it without end, and voids a hopper's cobblestone above it.",
+   "setup": [
+    "setblock @(0,1,0) create:creative_crate{Filter:{id:\"minecraft:diamond\",count:1}}",
+    "setblock @(0,0,0) minecraft:hopper[facing=east]",
+    "setblock @(1,0,0) minecraft:chest"
+   ],
+   "steps": [
+    {
+     "tick": 100
+    },
+    {
+     "probe": "chest",
+     "contents": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "cmd": "setblock @(0,2,0) minecraft:hopper[facing=down]{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:8}]}"
+    },
+    {
+     "tick": 80
+    },
+    {
+     "probe": "top hopper",
+     "contents": [
+      0,
+      2,
+      0
+     ]
+    }
+   ]
+  }
+ ]
+}

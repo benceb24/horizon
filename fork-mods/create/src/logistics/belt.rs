@@ -998,6 +998,8 @@ fn insert_next(
             }
             slots[depot::HELD] = Some(stack);
             depot::write_slots(host, level, next, &slots);
+            // `DepotBehaviour.insert` from the side: the slide.
+            crate::fx::play_at_block(host, level, crate::fx::sounds::DEPOT_SLIDE, next, 1.0, 1.0);
             None
         }
         Some("create:item_drain") => {

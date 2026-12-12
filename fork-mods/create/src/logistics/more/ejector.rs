@@ -329,6 +329,7 @@ pub fn insert(
         return Some(stack);
     };
     let arrival = if side.axis() == Axis::Y { 0.5 } else { 0.0 };
+    let was_empty = slots.iter().all(Option::is_none);
     let rest = take_into(&*host, &mut data, &mut slots, stack.clone(), arrival, simulate);
     if !simulate && rest.as_ref().map(|r| r.count()) != Some(stack.count()) {
         let mut write = Compound::new();
@@ -338,6 +339,10 @@ pub fn insert(
         let _ = entity.merge_data(host, write);
         depot::write_slots(host, level, pos, &slots);
         crate::features::shared().kinetics.sync(level.dimension_id(), pos);
+        if was_empty {
+            let sound = if side.axis() == Axis::Y { crate::fx::sounds::DEPOT_PLOP } else { crate::fx::sounds::DEPOT_SLIDE };
+            crate::fx::play_at_block(host, level, sound, pos, 1.0, 1.0);
+        }
     }
     rest
 }
@@ -369,6 +374,7 @@ fn target_insert(
                 slots[depot::HELD] = Some(stack);
                 depot::write_slots(host, level, target, &slots);
                 crate::features::shared().kinetics.sync(level.dimension_id(), target);
+                crate::fx::play_at_block(host, level, crate::fx::sounds::DEPOT_PLOP, target, 1.0, 1.0);
             }
             Some(None)
         }
@@ -997,7 +1003,6 @@ pub fn on_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Opt
         && let Some(e) = host.block_entity(level, click.pos)
     {
         let _ = e.merge_data(host, write);
-        let _ = level.play_sound(host, "create:depot_slide", center(click.pos), SoundSource::Blocks, 0.125, 1.5);
     }
     crate::features::shared().kinetics.sync(level.dimension_id(), click.pos);
     result
