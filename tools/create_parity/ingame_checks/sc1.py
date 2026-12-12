@@ -271,6 +271,7 @@ def check_save_print():
     out.append(('the build stands', len(original) == 10, str(len(original))))
     # The quill: two corners by real right clicks, from the north-west.
     cmd('give @s create:schematic_and_quill 1')
+    time.sleep(0.5)
     to_hand('create:schematic_and_quill')
     ctl('tp', X0 + 0.5, Y, Z0 + 0.5)
     time.sleep(0.5)
