@@ -57,7 +57,7 @@ impl Game<'_> {
     /// bytes; past 200 lines a second for one mod the rest of that second is dropped and counted.
     pub(super) fn log(&self, level: mod_api::ModLogLevel, message: &str) {
         let owner = mod_api::content::crash::current_native_mod().unwrap_or_default();
-        mod_log(&owner, level, message, std::time::Instant::now());
+        mod_log(owner, level, message, std::time::Instant::now());
     }
     /// `DiagnosticsHost::biome_registry_size`: the biomes the world plays with.
     pub(super) fn biome_registry_size(&self) -> u32 {

@@ -1513,7 +1513,7 @@ impl Game<'_> {
                 for id in ids {
                     if let Some(mut body) = self.moving_structures.held.remove(&id) {
                         // Where the server left it (the pose sent with its removal).
-                        if let Some(last) = body.pending.drain(..).last() {
+                        if let Some(last) = body.pending.drain(..).next_back() {
                             body.pose = last;
                             body.shown = last;
                         }
