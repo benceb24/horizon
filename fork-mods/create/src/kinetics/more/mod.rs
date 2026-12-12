@@ -5,6 +5,7 @@ use mod_api::{ClientHost, Flow, HostSide, Registrar, RegistrationContext};
 
 use crate::features::{Feature, KineticBlock};
 
+pub mod flywheel;
 pub mod sequencer;
 pub mod sequencer_screen;
 
@@ -12,14 +13,17 @@ pub struct K1;
 
 pub static FEATURE: K1 = K1;
 
-static KINETIC: &[KineticBlock] = &[KineticBlock {
-    path: "sequenced_gearshift",
-    describe: sequencer::describe,
-    ticks: true,
-    tick: Some(sequencer::tick),
-    sync: &[sequencer::INSTRUCTIONS, sequencer::INDEX],
-    draw: None,
-}];
+static KINETIC: &[KineticBlock] = &[
+    KineticBlock {
+        path: "sequenced_gearshift",
+        describe: sequencer::describe,
+        ticks: true,
+        tick: Some(sequencer::tick),
+        sync: &[sequencer::INSTRUCTIONS, sequencer::INDEX],
+        draw: Some(sequencer::draw),
+    },
+    KineticBlock { draw: Some(flywheel::draw), ..KineticBlock::new("flywheel", flywheel::describe) },
+];
 
 impl Feature for K1 {
     fn name(&self) -> &'static str {

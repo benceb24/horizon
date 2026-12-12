@@ -13,3 +13,12 @@ ITEMS = {
         "components": {"minecraft:item_name": {"translate": "item.create.vertical_gearbox"}},
     },
 }
+
+import shapes as _s
+
+BLOCK_ENTITIES |= {"flywheel"}
+
+# `FlywheelBlock`: drawn by its block entity (`RenderShape.ENTITYBLOCK_ANIMATED`), outlined as
+# `AllShapes.LARGE_GEAR` on its axis.
+BLOCKS = {"flywheel": {"properties": {"render_shape": "ENTITYBLOCK_ANIMATED"}}}
+SHAPES = {"flywheel": _s.table("axis", _s.pole(_s.LARGE_GEAR))}

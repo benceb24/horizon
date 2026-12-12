@@ -490,7 +490,24 @@ pub fn configure(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], list
 /// shafts on both ends; the modifier is read from the block entity by the network.
 pub fn describe(prop: &dyn Fn(&str) -> Option<String>) -> Option<Desc> {
     let axis = if prop("vertical").as_deref() == Some("true") { Axis::Y } else { Axis::parse(&prop("axis")?)? };
-    Some(Desc { split: Split::Sequenced { modifier: 0 }, ..Desc::new(axis, both(axis)) })
+    // Drawn by [`draw`]: `render::draw` can't read the running instruction's modifier.
+    Some(Desc { split: Split::Sequenced { modifier: 0 }, look: crate::kinetics::kinds::Look::None, ..Desc::new(axis, both(axis)) })
+}
+
+/// `SplitShaftRenderer`: a shaft half on each end, the far one turning by the running
+/// instruction's modifier (from the synced `InstructionIndex` and `Instructions`).
+pub fn draw(host: &dyn mod_api::ClientHost, event: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+    let Some(mut desc) = kw::describe_state(host, event.state) else { return };
+    let nbt = &event.entity.nbt;
+    let speed = get_f32(nbt, kw::SPEED);
+    desc.split = Split::Sequenced { modifier: modifier(nbt) };
+    let entry = usize::try_from(get_i32(nbt, kw::SOURCE))
+        .ok()
+        .and_then(|i| Dir::ALL.get(i).copied())
+        .filter(|_| speed != 0.0);
+    super::flywheel::shaft_halves(event, &desc, |d| {
+        speed * crate::kinetics::network::axis_modifier(&desc, entry, d)
+    });
 }
 
 /// `SequencedGearshiftBlock.hasShaftTowards`.
