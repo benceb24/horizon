@@ -83,9 +83,23 @@ def chest_items(x, y, z):
     return nbt(x, y, z, 'Items')
 
 
+def ordered(text, item):
+    """The count of `item` in an order (`{count: N, item_stack: {count: 1, id: ...}}` entries)."""
+    return sum(int(m.group(1)) for m in re.finditer(
+        r'\{count: (\d+), item_stack: \{count: \d+, id: "minecraft:' + item + '"', text))
+
+
+def clear_packager(x, y, z):
+    """Takes the held and queued packages out of a packager (a merge of {} would keep the old box)."""
+    cmd(f'data remove block {x} {y} {z} HeldBox')
+    cmd(f'data modify block {x} {y} {z} QueuedExitingPackages set value []')
+
+
 def count_in(text, item):
-    """The count of `item` in `data get` text listing stacks."""
+    """The count of `item` in `data get` text listing stacks (an order context's entries, which repeat the
+    ordered item, are left out)."""
     total = 0
+    text = re.sub(r'order_context: \{ordered_stacks: \{entries: \[.*?\]\}, ordered_crafts: \[[^\]]*\]\}', '', text)
     for m in re.finditer(r'\{[^{}]*\}', text):
         part = m.group(0)
         if f'"minecraft:{item}"' in part:
@@ -119,6 +133,14 @@ def place_on(x, y, z, face, stand, sneak=False):
     ctl('interact', x, y, z, face)
     if sneak:
         ctl('key', 'shift', 'up')
+    wait_ticks(4)
+
+
+def click_block(at, stand):
+    """A plain click on the block at `at` (whichever face is in view: a stock link is a thin plate)."""
+    ctl('tp', *stand)
+    time.sleep(0.4)
+    ctl('interact', *at)
     wait_ticks(4)
 
 
@@ -167,7 +189,7 @@ def setup_network(x):
     out.append(('the link has a network (Freq)', fa is not None, freq(*link_a)))
     # Tune a second link from the first.
     survival_hold(LINK)
-    place_on(*link_a, 'up', (link_a[0] + 0.5, Y, link_a[2] + 2.5))
+    click_block(link_a, (link_a[0] + 0.5, Y, link_a[2] + 2.5))
     held = mainhand()
     out.append(('clicking the link with another stock link tunes it (its block entity data takes the Freq)',
                 fa is not None and 'Freq' in held and all(v in held for v in fa), held[:300]))
@@ -192,7 +214,7 @@ def check_stock_link_network():
     out.append(('screenshot of two packagers with stock links on top (look at it)', True, shot('links')))
     # The tooltip of a tuned item, then clearing it with a use in the air.
     survival_hold(LINK)
-    place_on(*link_a, 'up', (link_a[0] + 0.5, Y, link_a[2] + 2.5))
+    click_block(link_a, (link_a[0] + 0.5, Y, link_a[2] + 2.5))
     ctl('open-inventory')
     ctl('wait-for', 'screen', 'inventory', '--timeout', 5, check=False)
     time.sleep(0.4)
@@ -240,7 +262,7 @@ def check_redstone_requester():
     out, pa, link_a, pb, link_b, fa = setup_network(x)
     # Tune a requester from a link and place it on the floor.
     survival_hold(REQUESTER)
-    place_on(*link_b, 'up', (link_b[0] + 0.5, Y, link_b[2] + 2.5))
+    click_block(link_b, (link_b[0] + 0.5, Y, link_b[2] + 2.5))
     held = mainhand()
     out.append(('clicking a link with a requester tunes it', fa is not None and all(v in held for v in fa), held[:200]))
     r = (x + 6, Y, Z + 9)
@@ -270,7 +292,7 @@ def check_redstone_requester():
     time.sleep(1.0)
     req = nbt(*r, 'EncodedRequest')
     out.append(('closing the screen saves the order (7 iron, 2 gold)',
-                count_in(req, 'iron_ingot') == 7 and count_in(req, 'gold_ingot') == 2, req[:300]))
+                ordered(req, 'iron_ingot') == 7 and ordered(req, 'gold_ingot') == 2, req[:300]))
     out.append(('and the address', 'Out' in nbt(*r, 'EncodedAddress'), nbt(*r, 'EncodedAddress')))
     # A lever on top, flipped.
     survival_hold('minecraft:lever')
@@ -295,7 +317,7 @@ def check_redstone_requester():
     time.sleep(0.3)
     out.append(('screenshot of the packager sending (look at it)', True, shot('requester_sent')))
     # Take the package away, flip the lever off.
-    cmd(f'data merge block {pa[0]} {pa[1]} {pa[2]} {{HeldBox:{{}},QueuedExitingPackages:[]}}')
+    clear_packager(*pa)
     ctl('interact', *lever)
     wait_ticks(4)
     # Too much: 30 iron without partial requests.
@@ -308,7 +330,7 @@ def check_redstone_requester():
     ctl('click-at', *CONFIRM)
     time.sleep(1.0)
     req = nbt(*r, 'EncodedRequest')
-    out.append(('the order is now 30 iron', count_in(req, 'iron_ingot') == 30 and count_in(req, 'gold_ingot') == 0, req[:200]))
+    out.append(('the order is now 30 iron', ordered(req, 'iron_ingot') == 30 and ordered(req, 'gold_ingot') == 0, req[:200]))
     ctl('interact', *lever)
     wait_ticks(6)
     out.append(('a pulse with too little stock sends nothing', 'package' not in packages(*pa), packages(*pa)[:200]))
@@ -330,7 +352,7 @@ def check_redstone_requester():
     reload_world()
     wait_ticks(30)
     req = nbt(*r, 'EncodedRequest')
-    out.append(('after a reload the requester keeps its order and address', count_in(req, 'iron_ingot') == 30
+    out.append(('after a reload the requester keeps its order and address', ordered(req, 'iron_ingot') == 30
                 and 'Out' in nbt(*r, 'EncodedAddress'), req[:200]))
     to_hand_empty()
     ctl('tp', r[0] + 0.5, Y, r[2] + 2.5)
@@ -339,7 +361,7 @@ def check_redstone_requester():
     sent = packages(*pa)
     out.append(('with partial requests allowed, a pulse after the reload sends the 13 iron there are',
                 count_in(sent, 'iron_ingot') == 13, sent[:300]))
-    cmd(f'data merge block {pa[0]} {pa[1]} {pa[2]} {{HeldBox:{{}},QueuedExitingPackages:[]}}')
+    clear_packager(*pa)
     ctl('interact', *lever)
     wait_ticks(4)
     # Break link B in survival: packager B leaves the network.
@@ -398,7 +420,7 @@ def check_logistics_large():
     cmd(f'setblock {x + 6} {Y} {Z + 13} minecraft:redstone_block')
     wait_ticks(10)
     sent = sum(count_in(packages(x + (i % 12), Y, Z + 3 + 4 * (i // 12)), 'emerald') for i in range(24))
-    out = [('an order of 24 emeralds goes out from the 24 packagers', sent == 24, f'{sent} emeralds in packages')]
+    out = [('an order of 24 emeralds (2 in each chest) goes out as 24 emeralds in packages', sent == 24, f'{sent} emeralds in packages')]
     out.append(('the requester reads success', '1b' in nbt(x + 6, Y, Z + 12, 'Success'), nbt(x + 6, Y, Z + 12, 'Success')))
     log = (WORK / 'game').rglob('latest.log')
     stopped = any('stopped its group' in p.read_text(errors='ignore') for p in log)
