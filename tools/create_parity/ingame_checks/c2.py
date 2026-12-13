@@ -32,15 +32,28 @@ def cart_x(x0, z0, dx=18, dz=1):
         return None
 
 
-def cart_still(x0, z0, limit=600):
-    last = cart_x(x0, z0)
+def cart_still(x0, z0, limit=600, dx=18):
+    last = cart_x(x0, z0, dx)
     for _ in range(limit // 10):
         wait_ticks(10)
-        now = cart_x(x0, z0)
+        now = cart_x(x0, z0, dx)
         if now is None or last is not None and abs(now - last) < 0.01:
             return now
         last = now
     return last
+
+
+def goto(x, y, z):
+    """Moves the player there (the server's `/tp` too: right after a gamemode change the
+    client's own move doesn't hold)."""
+    cmd(f'tp @s {x} {y} {z}')
+    time.sleep(0.2)
+    ctl('tp', x, y, z)
+
+
+def walk(x, z, yaw, seconds=1.0):
+    goto(x, Y, z)
+    walk_into(x, z, yaw, seconds)
 
 
 def click_at(point, eye, item=None, count=1):
@@ -49,7 +62,7 @@ def click_at(point, eye, item=None, count=1):
         hold(item, count)
     else:
         to_hand_empty()
-    ctl('tp', *eye)
+    goto(*eye)
     time.sleep(0.4)
     ctl('look-at', *point)
     time.sleep(0.4)
@@ -63,7 +76,7 @@ def cart_row(x, r, length=14):
     cmd(f'fill {x + 2} {Y} {r} {x + length + 1} {Y} {r} minecraft:rail[shape=east_west]')
     cmd(f'setblock {x + 1} {Y} {r} minecraft:stone')
     cmd(f'setblock {x + length + 2} {Y} {r} minecraft:stone')
-    ctl('tp', x + 2.5, Y, r + 0.5)
+    goto(x + 2.5, Y, r + 0.5)
     time.sleep(1)
     hold('create:cart_assembler', 1)
     ctl('look-at', x + 4.5, Y + 0.06, r + 0.5)
@@ -76,12 +89,27 @@ def cart_row(x, r, length=14):
 def cart_on(x, r, chest=False):
     """A cart (a chest minecart with `chest`) on the assembler at x + 4."""
     hold('minecraft:chest_minecart' if chest else 'minecraft:minecart', 1)
-    ctl('tp', x + 2.5, Y, r + 0.5)
+    goto(x + 2.5, Y, r + 0.5)
     time.sleep(0.5)
     ctl('look-at', x + 4.0, Y + 0.3, r + 0.5)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(10)
+
+
+def glue(a, b, face, stand):
+    """Super glue from block a to block b (a click on `face` of each), standing at `stand`, so the cart
+    assembler takes them with its anchor (Create 0.5: only glued blocks go along)."""
+    hold('create:super_glue', 1)
+    goto(*stand)
+    time.sleep(0.5)
+    for at in (a, b):
+        ctl('look-at-block', *at, face)
+        wait_ticks(4)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(4)
+    said = action_bar()
+    return said if ('Applying' in said or 'success' in said) else ''  # noqa: E501
 
 
 def power(x, r):
@@ -124,13 +152,15 @@ def check_roller():
     cmd(f'setblock {x + 9} {Y + 1} {side} minecraft:oak_planks')
     cmd(f'setblock {x + 11} {Y - 1} {side} minecraft:air')
     cmd('gamemode creative')
+    glued = glue((x + 4, Y + 2, r), (x + 4, Y + 1, side), 'south', (x + 4.5, Y, side + 2.5))
+    out.append(('super glue joins the chest, the casing and the roller', bool(glued), glued or action_bar()))
     cart_on(x, r)
     power(x, r)
     cmd('gamemode survival')
     taken = block(x + 4, Y + 1, side)
     out.append(('the cart took the roller with the assembler powered', 'air' in taken, taken))
-    walk_into(x + 2.6, r + 0.5, -90, 1.2)
-    ctl('tp', x + 8.5, Y + 1, side + 4.5)
+    walk(x + 2.6, r + 0.5, -90, 1.2)
+    goto(x + 8.5, Y + 1, side + 4.5)
     ctl('look-at', x + 8.5, Y, side + 0.5)
     seen = None
     for _ in range(30):
@@ -151,7 +181,7 @@ def check_roller():
     left = nbt(x + 4, Y + 2, r)  # assembled: the chest rides the cart, so this is air
     rail_ok = all('rail' in block(x + i, Y, r) for i in range(5, 12))
     out.append(('the rails it ran along are still there', rail_ok, left[:80]))
-    ctl('tp', end - 1.5 if end else x + 12, Y + 1, side + 3.5)
+    goto(end - 1.5 if end else x + 12, Y + 1, side + 3.5)
     ctl('look-at', end or x + 13, Y + 0.5, side + 0.5)
     out.append(('a screenshot of the cart and its roller', True, shot('roller_after')))
 
@@ -166,7 +196,7 @@ def check_roller():
     wait_ticks(6)
     other = nbt(x + 3, Y + 1, g + 1, 'Filter')
     out.append(('a roller put beside it takes its paving block', 'andesite' in other, f'{block(x + 3, Y + 1, g + 1)} {other}'))
-    ctl('tp', x + 5.5, Y + 2, g + 3.5)
+    goto(x + 5.5, Y + 2, g + 3.5)
     ctl('look-at', x + 3.5, Y + 1.5, g + 1)
     out.append(('a screenshot of the rollers on the ground', True, shot('roller_ground')))
     cmd('gamemode creative')
@@ -209,7 +239,7 @@ def check_removed_running():
     out.append(('broken while running, the piston puts the planks down in front',
                 broke and len(planks) == 1, f'{row}'))
     out.append(('its head goes back right behind the planks', bool(planks) and head == [planks[0] - 1], f'{row}'))
-    ctl('tp', x + 6.5, Y + 1, r + 4.5)
+    goto(x + 6.5, Y + 1, r + 4.5)
     ctl('look-at', x + 6.5, Y, r + 0.5)
     out.append(('a screenshot of the broken piston row', True, shot('removed_piston')))
 
@@ -222,12 +252,11 @@ def check_removed_running():
     lowered = 'air' in block(x + 4, Y + 4, p)
     out.append(('the pulley lowers the planks', lowered, block(x + 4, Y + 4, p)))
     cmd(f'setblock {x + 4} {Y + 4} {p - 1} minecraft:stone')
-    cmd(f'setblock {x + 4} {Y + 5} {p - 1} minecraft:stone')
     cmd('gamemode survival')
     hold('minecraft:diamond_axe', 1)
-    cmd(f'tp @s {x + 4.5} {Y + 6} {p - 1.5} 0 0')
+    goto(x + 4.5, Y + 5, p - 1.5)
     time.sleep(0.5)
-    ctl('look-at', x + 4.5, Y + 5.3, p)
+    ctl('look-at', x + 4.5, Y + 5.5, p)
     ctl('mouse', 'left', 'down')
     end = time.time() + 4
     while time.time() < end and 'air' not in block(x + 4, Y + 5, p):
@@ -237,7 +266,8 @@ def check_removed_running():
     wait_ticks(20)
     column = [block(x + 4, Y + i, p) for i in range(0, 5)]
     out.append(('broken while lowering, the pulley puts the planks down in the column',
-                'air' in block(x + 4, Y + 5, p) and sum('oak_planks' in b for b in column) == 1, f'{column}'))
+                'air' in block(x + 4, Y + 5, p) and sum('oak_planks' in b for b in column) == 1,
+                f'{column} pulley: {block(x + 4, Y + 5, p)}'))
 
     # The clockwork bearing: its hand up and turning; the bearing broken.
     c = z + 13
@@ -267,7 +297,7 @@ def check_cart_chest():
     cart_on(x, r, chest=True)
     power(x, r)
     out.append(('the chest cart took the drill', 'air' in block(x + 4, Y + 1, r), block(x + 4, Y + 1, r)))
-    walk_into(x + 2.6, r + 0.5, -90, 1.2)
+    walk(x + 2.6, r + 0.5, -90, 1.2)
     for _ in range(25):
         wait_ticks(10)
         if 'air' in block(x + 9, Y + 1, r) and (cart_x(x, r) or 0) > x + 10:
@@ -304,10 +334,12 @@ def check_fluid_interface():
     cmd('gamemode creative')
     held = nbt(x + 4, Y + 2, r, 'Fluids')
     out.append(('two water buckets fill the cart\'s tank', '2000' in held, held))
+    glued = glue((x + 4, Y + 1, r - 1), (x + 4, Y + 2, r), 'north', (x + 4.5, Y, r - 3.5))
+    out.append(('super glue joins the interface, the casing and the tank', bool(glued), glued or action_bar()))
     cart_on(x, r)
     power(x, r)
     out.append(('the cart took the tank and the interface', 'air' in block(x + 4, Y + 2, r), block(x + 4, Y + 2, r)))
-    walk_into(x + 2.6, r + 0.5, -90, 1.2)
+    walk(x + 2.6, r + 0.5, -90, 1.2)
     waited = None
     lit = ''
     for _ in range(40):
@@ -317,7 +349,7 @@ def check_fluid_interface():
         if at is not None and abs(at - (x + 9.5)) < 0.8 and waited is None:
             waited = at
             lit = t
-            ctl('tp', x + 11.5, Y + 2, r + 2.5)
+            goto(x + 11.5, Y + 2, r + 2.5)
             ctl('look-at', x + 9.5, Y + 1.5, r - 1.5)
             shot('fluid_interface_connected')
         got = nbt(x + 9, Y + 1, r - 5, 'Fluids')
@@ -329,46 +361,55 @@ def check_fluid_interface():
     return out
 
 
+def click_cart(cx, r):
+    """A right click on the cart at cx on row r from two blocks south, the crosshair moved up the cart
+    until it is on it; the aim is returned."""
+    goto(cx, Y, r + 2.4)
+    time.sleep(0.4)
+    aim = None
+    for dy in (0.4, 0.55, 0.25):
+        ctl('look-at', cx, Y + dy, r + 0.5)
+        time.sleep(0.3)
+        aim = ctl('looking-at')
+        if (aim or {}).get('kind') == 'entity':
+            break
+    ctl('mouse', 'right', 'click')
+    wait_ticks(6)
+    return aim
+
+
 def check_coupling():
-    """A survival player couples a cart contraption to a cart three blocks ahead (a click on each with a
-    coupling, which it uses up); pushed, the pair keeps its distance; a wrench takes the coupling off and
-    gives it back."""
+    """A survival player couples a cart contraption, rolled off its assembler, to a plain cart behind it
+    (a click on each with a coupling, which it uses up); pushed, the pair keeps its distance (Create's
+    whole-block length at the click); a wrench takes the coupling off and gives it back. (On the
+    assembler the cart can't be clicked: the assembler's outline covers it, in Create too.)"""
     out = []
     x, z = 3600, 160
+    arena(x + 17, z)
     arena(x, z)
     r = z + 4
-    out.append(('the assembler is on the rail', 'cart_assembler' in cart_row(x, r), block(x + 4, Y, r)))
+    out.append(('the assembler is on the rail', 'cart_assembler' in cart_row(x, r, 30), block(x + 4, Y, r)))
     cmd(f'setblock {x + 4} {Y + 1} {r} create:andesite_casing')
     cart_on(x, r)
     power(x, r)
-    # A plain cart three blocks ahead.
+    walk(x + 2.6, r + 0.5, -90, 1.0)
+    cart_still(x, r, dx=34)
+    wait_ticks(60)
+    front = cart_still(x, r, dx=34)
+    # A plain cart a few blocks behind it.
+    behind = int(front or x + 15) - 4
     hold('minecraft:minecart', 1)
-    ctl('tp', x + 5.5, Y, r + 0.5)
+    goto(behind + 0.5, Y, r + 2.4)
     time.sleep(0.5)
-    ctl('look-at', x + 7.5, Y + 0.06, r + 0.5)
+    ctl('look-at', behind + 0.5, Y + 0.06, r + 0.5)
+    time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(10)
-    cmd('gamemode survival')
-    cmd('clear @s create:minecart_coupling')
-    hold('create:minecart_coupling', 2)
-    for cx in (x + 4.5, x + 7.5):
-        ctl('tp', cx, Y, r - 1.6)
-        time.sleep(0.4)
-        ctl('look-at', cx, Y + 0.4, r + 0.5)
-        time.sleep(0.4)
-        ctl('mouse', 'right', 'click')
-        wait_ticks(6)
-    left = count_of('create:minecart_coupling')
-    cmd('gamemode creative')
-
-    def carts():
-        out_ = cmd(f'data get entity @e[type=minecart,x={x},y={Y - 2},z={r},dx=18,dy=6,dz=1,limit=2,sort=nearest] Pos')
-        return out_
 
     def xs():
         found = []
         for sel in ('sort=nearest', 'sort=furthest'):
-            said = cmd(f'data get entity @e[type=minecart,x={x},y={Y - 2},z={r},dx=18,dy=6,dz=1,limit=1,{sel}] Pos')
+            said = cmd(f'data get entity @e[type=minecart,x={x},y={Y - 2},z={r},dx=34,dy=6,dz=1,limit=1,{sel}] Pos')
             if '[' in said:
                 try:
                     found.append(float(said.split('[')[1].split(',')[0].rstrip('d')))
@@ -377,30 +418,46 @@ def check_coupling():
         return sorted(found)
 
     before = xs()
-    out.append(('two carts on the row', len(before) == 2, f'{before} {carts()[:80]}'))
+    out.append(('two carts on the row, the contraption rolled off', len(before) == 2 and front is not None
+                and front > x + 8, f'{before} front {front}'))
+    cmd('gamemode survival')
+    cmd('clear @s create:minecart_coupling')
+    hold('create:minecart_coupling', 2)
+    for cx in reversed(before):
+        aim = click_cart(cx, r)
+        out.append((f'the crosshair is on the cart at {cx:.1f}', (aim or {}).get('kind') == 'entity',
+                    json.dumps((aim or {}).get('entity'))[:160]))
+    at = xs()
+    want = max(2, int(at[1] - at[0])) if len(at) == 2 else 3
+    left = count_of('create:minecart_coupling')
+    cmd('gamemode creative')
     out.append(('the coupling was used up', left == 1, f'{left} left'))
-    walk_into(x + 2.6, r + 0.5, -90, 1.5)
+    # Pushed west by a player walking into the contraption from its far side.
+    walk(before[1] + 1.2 if before else x + 16, r + 0.5, 90, 1.0)
     wait_ticks(40)
+    cart_still(x, r, dx=34)
     after = xs()
     gap = after[1] - after[0] if len(after) == 2 else None
-    moved = len(after) == 2 and len(before) == 2 and after[0] > before[0] + 1.0 and after[1] > before[1] + 1.0
+    moved = len(after) == 2 and len(before) == 2 and after[0] < before[0] - 1.0 and after[1] < before[1] - 1.0
     out.append(('pushed, both carts move', moved, f'{before} -> {after}'))
-    out.append(('and keep their distance (3 blocks)', gap is not None and abs(gap - 3.0) < 0.5, f'gap {gap}'))
-    ctl('tp', (after[0] if after else x + 6) + 1.5, Y + 1.5, r + 3.5)
-    ctl('look-at', (after[0] if after else x + 6) + 1.5, Y + 0.5, r + 0.5)
+    out.append((f'and keep their distance ({want} blocks)', gap is not None and abs(gap - want) < 0.5, f'gap {gap}'))
+    goto((after[0] if after else x + 10) + 1.5, Y + 1.5, r + 3.5)
+    ctl('look-at', (after[0] if after else x + 10) + 1.5, Y + 0.5, r + 0.5)
     out.append(('a screenshot of the coupled carts', True, shot('coupled')))
     cmd('gamemode survival')
     cmd('clear @s create:minecart_coupling')
     if len(after) == 2:
-        click_at((after[1], Y + 0.4, r + 0.5), (after[1], Y, r - 1.6), 'create:wrench')
+        hold('create:wrench', 1)
+        click_cart(after[0], r)
     back = count_of('create:minecart_coupling')
     cmd('gamemode creative')
     out.append(('a wrench takes the coupling off and gives it back', back == 1, f'{back}'))
-    walk_into((after[0] if after else x + 6) - 1.4, r + 0.5, -90, 1.0)
+    walk((after[1] if after else x + 16) + 1.2, r + 0.5, 90, 0.5)
     wait_ticks(30)
     loose = xs()
-    out.append(('then pushed, the front cart no longer follows at the same distance',
-                len(loose) == 2 and len(after) == 2 and abs((loose[1] - loose[0]) - 3.0) > 0.3, f'{loose}'))
+    out.append(('then pushed, the contraption no longer keeps the plain cart at the length',
+                len(loose) == 2 and len(after) == 2 and loose[1] < after[1] - 0.5 and abs((loose[1] - loose[0]) - want) > 0.3,
+                f'{after} -> {loose}'))
     return out
 
 
