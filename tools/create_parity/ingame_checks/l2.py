@@ -186,13 +186,16 @@ def check_chain_connect():
     to_hand('minecraft:netherite_pickaxe')
     ctl('tp', x + 12.5, Y, z + 10.5)
     time.sleep(0.4)
+    conveyors_before = count_of(CONVEYOR)
     ctl('break', *b, '--timeout', 15, check=False)
     wait_ticks(5)
     # Chains fall along the chain (`forPointsAlongChains`), the conveyor where it stood.
     drops = item_drops(x + 7, Y + 1, z + 8, r=9)
     out.append(('B is broken', 'air' in block(*b), block(*b)))
     out.append(('it drops the four chains', chains_in(drops) == 4, drops))
-    out.append(('and itself', any('chain_conveyor' in d for d in drops), drops))
+    # The player stands next to it, so it may already be picked up.
+    out.append(('and itself (on the ground or picked up)',
+                any('chain_conveyor' in d for d in drops) or count_of(CONVEYOR) > conveyors_before, drops))
     wait_ticks(50)
     out.append(('A lets go of the chain', '10, 0, 0' not in connections(*a), connections(*a)))
     cmd('gamemode creative @s')
