@@ -344,28 +344,12 @@ game accepts, test hooks included. The widget IDs above are independent of the
 client language; use `ui` to discover IDs for other widgets
 ([agent-control.md](agent-control.md#the-widget-tree)).
 
-- **Observe:** `state` (position, rotation, velocity, health, food, saturation,
-  XP, effects, game mode, dimension, time, weather, the screen and what the
-  crosshair points at), `looking-at`, `entities [RADIUS] [TYPE]` (mobs with
-  ids and health, dropped items, orbs), `block X Y Z`, `blocks X1 Y1 Z1 X2 Y2 Z2`, `light X1 Y1 Z1 X2 Y2 Z2`,
-  `find-block BLOCK [RADIUS]`, `inventory` (stacks with their components as
-  SNBT), `screen` (the open screen or title menu, its buttons and slots) and
-  `messages` (chat, title, subtitle and action bar).
-- **Move and act:** `move DIR SECONDS`, `jump`, `goto X Y Z` (A* over standable
-  blocks: steps up one block, drops up to three, avoids lava), `look`,
-  `look-at` a point, block face or entity, `attack [ID]`, `break X Y Z`,
-  `place X Y Z [--item ITEM]`, `interact X Y Z` (doors, chests, crafting
-  tables), `use-item [--hold S]` (eat, drink, throw), `select SLOT|ITEM`, `drop`.
-- **Widgets:** `ui` lists every widget of the open screen (title menus, pause,
-  options pages, inventories and menus): an id, its kind
-  (`button`, `slider` with its 0..1 `value`, `field`, `row`, `tab` with
-  `selected`, `slot` with its stack), the label and its bounds. Ids come from
-  labels (`FOV: 70` is `fov`, `Video Settings...` is `video-settings`, a
-  world row is the world's name; a repeat gets `-2`), else `row-0`, `field-0`,
-  and slots are `slot-ID`. `click ID [right] [shift]` clicks one as the mouse
-  would and `set ID VALUE` moves a slider to 0..1; after a click, the next
-  `ui`, `click` or `set` waits for the screen to be redrawn. Design and plans:
-  [agent-control.md](agent-control.md).
+See [the command reference](horizon-ctl-commands.md) for actions and replies.
+Use `goto --near` to get within reach. The pathfinder avoids lava, climbs one block
+and drops up to three in loaded terrain.
+For menus, prefer widget IDs over label text or pixel coordinates. Use `set` with
+a value from 0 to 1 for sliders. After a click the next widget command waits for redraw.
+
 - **Options:** `options-get [KEY...]` gives every `options.txt` option by its
   vanilla key with its value and what it accepts (`{"type": "int", "min": 30,
   "max": 110, "value": 70}`; enums with `choices`, key bindings as
@@ -379,21 +363,16 @@ client language; use `ui` to discover IDs for other widgets
   `screen` (from, to), `chat` (text), `death`, `respawn`, `item` (item, delta),
   `dimension`, `world` (opened, closed). Take `last` from `events` before an
   action whose event you then `wait-for --since` it, so a fast one isn't missed.
-- **Screens:** `open-inventory`, `click-slot SLOT [right] [shift]` (0-8 hotbar,
-  9-35 inventory, 100+ crafting grid, 200 result, 300+ containers, 500-503
-  armor, 504 offhand, 600+ stations), `close`, `click-button LABEL` (any
-  button of any screen or title menu, by its label),
-  `click-at X Y`, `type TEXT` (on the create-world screen `--field name|seed
-  --replace`), `chat`, `command`, `respawn`, `pause`, `resume`.
-- **World:** `tp`, `give`, `time`, `setblock`, `summon`, `wait TICKS`, and the
-  benchmarking commands `bench`, `stats` and `fly` (below).
+- **Slots:** Read IDs from `screen`. Hotbar slots start at 0 (`select` starts at 1),
+  inventory at 9, crafting at 100, result at 200, containers at 300, armor at 500,
+  offhand at 504 and stations at 600. Use `click-slot` with `right` or `shift` as needed.
 
 Actions block until they finish or time out and reply with the outcome: `goto`
 says whether it arrived, `break` what dropped and what was picked up, `place`
 the block placed. `stop` cancels the running action. Every reply is one JSON
 line; errors are `{"error": "..."}` objects, and the exit status is 0 on
 success, 1 when the game replied with an error, 2 for a usage error and 3 when
-the game cannot be reached or started. `horizon-ctl script FILE` (or stdin)
+the game cannot be reached or started. [No AI and protocol mismatches](agent-control.md#one-vocabulary) use 4 and 5. `horizon-ctl script FILE` (or stdin)
 runs one command per line with shell-like quoting and stops at the first error
 (`--keep-going` doesn't); `sleep S` waits. `horizon-ctl -` is the older form
 that reads stdin and keeps going.
@@ -501,6 +480,6 @@ private.
 
 ## How it fits together
 
-Where each subsystem lives (game loop, rendering, streaming, light, meshing, saves) is in
-[AGENTS.md](../AGENTS.md#horizon-client-where-things-live) and [architecture.md](architecture.md). Every vanilla
+Find each subsystem and its checks in the [architecture guide](architecture.md#horizon-client-where-things-live).
+Every vanilla
 comparison is a harness in `tools/` ([parity-workflow.md](parity-workflow.md)).

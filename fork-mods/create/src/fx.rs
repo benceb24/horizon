@@ -15,7 +15,17 @@ use std::sync::OnceLock;
 
 use mod_api::{ClientHost, LevelRef, ParticleKey, ParticleOptions, Registrar, ServerHost, SoundPlay, SoundSource};
 
+pub mod air_flow;
+pub mod animate;
+pub mod basin;
+pub mod client;
+pub mod indicators;
+pub mod machines;
+pub mod probe;
+pub mod rand;
 pub mod sounds;
+pub mod steam;
+pub mod wind;
 
 /// A Create sound (`AllSoundEvents.SoundEntry`).
 #[derive(Clone, Copy, Debug)]
@@ -56,8 +66,11 @@ pub fn play_local(host: &dyn ClientHost, sound: Sound, at: [f64; 3], volume: f32
 /// `SimpleSoundInstance.forUI(sound.getMainEvent(), pitch)`: the main event, not placed.
 pub fn play_ui(host: &dyn ClientHost, sound: Sound, pitch: f32) {
     let Some((id, _, _)) = sound.events.first() else { return };
-    let play = SoundPlay::ui(id).with_pitch(pitch);
-    let _ = host.play_local_sound(&play, 0);
+    // `SimpleSoundInstance.forUI(sound, pitch)` plays at a quarter volume.
+    let play = SoundPlay::ui(id).with_pitch(pitch).with_volume(0.25);
+    if host.play_local_sound(&play, 0).is_some() {
+        probe::client_sound(id);
+    }
 }
 
 /// The vanilla particle types the port asks for at start.
@@ -91,6 +104,13 @@ pub const PARTICLES: &[&str] = &[
     "minecraft:sweep_attack",
     "minecraft:item",
     "minecraft:block",
+    "minecraft:dripping_lava",
+    "minecraft:soul",
+    // Create's own (`AllParticleTypes`), drawn from `assets/create/particles`.
+    "create:air_flow",
+    "create:rotation_indicator",
+    "create:steam_jet",
+    "create:basin_fluid",
 ];
 
 static KEYS: OnceLock<Vec<(&'static str, ParticleKey)>> = OnceLock::new();
@@ -132,6 +152,49 @@ pub fn add(host: &mut dyn ClientHost, options: &ParticleOptions, at: [f64; 3], v
     host.add_particle(options, at, velocity)
 }
 
+/// The effects' hooks (`features::FEATURES`).
+pub struct Fx;
+
+pub static FEATURE: Fx = Fx;
+
+impl crate::features::Feature for Fx {
+    fn name(&self) -> &'static str {
+        "fx"
+    }
+
+    fn register_particle_providers(
+        &self,
+        _context: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterParticleProvidersEvent<'_>,
+    ) {
+        event.providers.register("create:air_flow".into(), std::sync::Arc::new(air_flow::AirFlow));
+        event.providers.register("create:rotation_indicator".into(), std::sync::Arc::new(indicators::Indicator));
+        event.providers.register("create:steam_jet".into(), std::sync::Arc::new(steam::SteamJet));
+        event.providers.register("create:basin_fluid".into(), std::sync::Arc::new(basin::BasinFluid));
+    }
+
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+        indicators::placed(host, event);
+        mod_api::Flow::Continue
+    }
+
+    fn level_tick(&self, host: &mut dyn ServerHost, level: mod_api::LevelRef) {
+        indicators::level_tick(host, level);
+    }
+
+    fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
+        probe::register_commands(event);
+    }
+
+    fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut mod_api::RunModCommandEvent<'_>) -> mod_api::Flow {
+        probe::run_command(host, event)
+    }
+
+    fn client_tick(&self, host: &mut dyn ClientHost) {
+        client::tick(host);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::sounds;
@@ -145,5 +208,21 @@ mod tests {
         );
         assert_eq!(sounds::SPOUTING.events, &[("create:spout", 1.0, 1.0)]);
         assert_eq!(sounds::SPOUTING.variants, 3);
+    }
+
+    /// Every event the port plays is one Create's `sounds.json` defines (the prepared assets;
+    /// skipped where they aren't prepared), so no sound the machines play is silent.
+    #[test]
+    fn every_played_event_is_in_creates_sounds_json() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/create/sounds.json");
+        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let json: mod_api::serde_json::Value = mod_api::serde_json::from_str(&text).unwrap();
+        let missing: Vec<&str> = sounds::ALL
+            .iter()
+            .flat_map(|(_, s)| s.events.iter().map(|e| e.0))
+            .filter_map(|id| id.strip_prefix("create:"))
+            .filter(|name| json.get(*name).is_none())
+            .collect();
+        assert!(missing.is_empty(), "not in sounds.json: {missing:?}");
     }
 }

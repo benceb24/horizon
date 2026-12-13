@@ -110,5 +110,6 @@ from a test, since they use `RealmsClient::production`.
 
 ## Files
 
-- `crates/horizon-client/src/realms/availability.rs`: `Availability`, `Pending`, `AvailabilityService`, `check`, `AvailabilityCache`, `get`, `current`.
-- `crates/horizon-client/src/realms/client.rs`: `RealmsClient` (the two requests), `CompatibleVersion`, `RealmsError` (`code()`, `message()`, `text()`).
+[Availability checks and caching](../crates/horizon-client/src/realms/availability.rs)
+use [the Realms client](../crates/horizon-client/src/realms/client.rs) for
+`client_compatible` and `has_parental_consent`.

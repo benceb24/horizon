@@ -14,7 +14,7 @@
 //! ticks onto the part under it, from the side it faces (`activateExtractingBeltFunnel`);
 //! otherwise items crossing the middle of the part under it go into the inventory, the whole
 //! stack, what doesn't fit staying on the belt (`BeltFunnelInteractionHandler`); one facing
-//! against the belt's movement holds items it can't take. Not ported: filters, the flap's animation.
+//! against the belt's movement holds items it can't take. The flap: `funnel_flap.rs`.
 
 use mod_api::{Compound, Direction, LevelRef, ServerHost, Tag};
 
@@ -156,7 +156,13 @@ pub fn belt_funnels(
         let behind = add(funnel, facing.opposite().normal());
         let side = Some(api_dir(facing));
         let before = t.stack.count();
-        match inventory::insert(host, level, behind, side, t.stack.clone()) {
+        let rest = inventory::insert(host, level, behind, side, t.stack.clone());
+        if rest.as_ref().is_none_or(|r| r.count() < before) {
+            // `funnelBE.flap(true)`.
+            crate::fx::machines::funnel_flap(host, level, funnel);
+            super::funnel_flap::flap_at(host, level, funnel, true);
+        }
+        match rest {
             None => return OnBelt::Gone,
             Some(rest) if rest.count() < before => t.stack = rest,
             Some(_) => {}
@@ -252,6 +258,8 @@ fn belt_funnel_tick(
     let Some(stack) = extract_filtered(host, level, nbt, behind, side, amount, exact) else {
         return false;
     };
+    crate::fx::machines::funnel_flap(host, level, pos);
+    super::funnel_flap::flap_in_tick(host, level, pos, nbt, false);
     let rest = match below_id.as_str() {
         "create:belt" => {
             crate::logistics::belt::insert_from_side(host, level, below, facing, stack, 0.0, false)
@@ -293,7 +301,12 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
     }
     if prop(&*host, "extracting").as_deref() != Some("true") {
         let filter = crate::logistics::filter::of_nbt(nbt);
-        return collect(host, level, pos, facing, behind, side, filter.as_ref());
+        let moved = collect(host, level, pos, facing, behind, side, filter.as_ref());
+        // `entityInside`: a funnel with a flap swings it inward.
+        if moved && !matches!(facing, Dir::Up | Dir::Down) {
+            super::funnel_flap::flap_in_tick(host, level, pos, nbt, true);
+        }
+        return moved;
     }
     let cooldown = get_i32(nbt, COOLDOWN);
     if cooldown > 0 {
@@ -325,6 +338,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
     let Some(stack) = extract_filtered(host, level, nbt, behind, side, amount, exact) else {
         return false;
     };
+    crate::fx::machines::funnel_flap(host, level, pos);
+    super::funnel_flap::flap_in_tick(host, level, pos, nbt, false);
     let (at, motion) = output_at(pos, facing);
     let _ = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, motion, 10);
     nbt.insert(COOLDOWN.into(), Tag::Int(EXTRACTION_TIMER));
@@ -418,6 +433,7 @@ fn collect(
             Some(_) => {}
         }
     }
+    crate::fx::machines::funnel_collected(host, level, pos, facing, any);
     any
 }
 

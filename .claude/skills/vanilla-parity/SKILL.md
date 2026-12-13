@@ -1,6 +1,7 @@
 ---
 name: vanilla-parity
-description: Fix a Horizon bug or gap so it behaves 1:1 like vanilla 26.3, starting from the port ledger (tools/port_ledger.py) instead of grepping. Use for any issue, Discord report or PR that makes Horizon match vanilla: "X doesn't work like in Java", a missing sound, particle, animation, mob behaviour, block rule, screen or packet.
+description: >-
+  Fix a Horizon bug or gap so it behaves 1:1 like vanilla 26.3, starting from the port ledger (tools/port_ledger.py) instead of grepping. Use for any issue, Discord report or PR that makes Horizon match vanilla: "X doesn't work like in Java", a missing sound, particle, animation, mob behaviour, block rule, screen or packet.
 ---
 
 # Vanilla parity with the port ledger
@@ -45,9 +46,9 @@ line are in the output) and the Rust fn before changing anything.
   draws in the same order (`horizon_core::random`), Java `Math` through `horizon_core::jmath`.
 - Open the fn's doc with the vanilla method it ports: `` /// `MushroomCow.readAdditionalSaveData`: ... ``.
   That one line is what makes the next agent find it.
-- Fix the path players run: single player is a client of the integrated server, so server logic lives in
-  `game/lan*.rs` and `src/lan/`, and what only the client's copy shows (particles, local sounds, hand
-  animation) must be reached from `game/remote*.rs`.
+- Single player connects to an integrated server. Trace guest actions through
+  `crates/horizon-client/src/game/network/lan_actions/` and client effects (particles, local sounds,
+  hand animation) through `game/network/remote/`. See [the server thread](../../../docs/architecture.md#single-player-runs-on-a-server-thread).
 - Look at the neighbours the ledger lists for the same class: a `client` or `seam` gap next to your fix is
   usually the same bug on the other path.
 

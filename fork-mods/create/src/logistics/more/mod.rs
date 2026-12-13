@@ -6,6 +6,7 @@
 //! - [`launcher`]: `EntityLauncher`'s arc.
 //! - [`creative_crate`]: the creative crate's endless supply.
 
+pub mod crafter_ct;
 pub mod crafter_input;
 pub mod creative_crate;
 pub mod ejector;
@@ -27,10 +28,18 @@ pub static FEATURE: More = More;
 
 static KINETIC: [KineticBlock; 1] = [ejector::BLOCK];
 
-static PARTS: [Part; 2] = [
+static PARTS: [Part; 9] = [
     ("ejector_top", "create:block/weighted_ejector/top", Dir::Up),
     // Never drawn: baking it stitches the belts' scroll sprites (`tools/decl/k2.py`).
     ("scroll_sprites", "create:block/horizon/scroll_sprites", Dir::Up),
+    crafter_ct::PARTS[0],
+    crafter_ct::PARTS[1],
+    crafter_ct::PARTS[2],
+    crafter_ct::PARTS[3],
+    crafter_ct::PARTS[4],
+    crafter_ct::PARTS[5],
+    // Never drawn: baking it stitches the crafter's connected sheets (`tools/decl/f4.py`).
+    ("crafter_ct_sprites", "create:block/horizon/crafter_ct_sprites", Dir::Up),
 ];
 
 static VALUE_BOXES: [ValueBoxes; 2] = [

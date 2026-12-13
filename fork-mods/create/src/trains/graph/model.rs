@@ -87,8 +87,22 @@ impl EdgePoint {
             edge: [none.clone(), none],
             position: 0.0,
             block: None,
-            extra: Compound::new(),
+            extra: Self::fresh_extra(kind),
         }
+    }
+
+    /// The fields a new point of `kind` starts with: a `SignalBoundary` updates both sides on its
+    /// first tick, as an entry signal, in the invalid state.
+    fn fresh_extra(kind: PointType) -> Compound {
+        let mut c = Compound::new();
+        if kind == PointType::Signal {
+            for i in 1..=2 {
+                c.insert(format!("Update{i}").as_str().into(), Tag::Byte(1));
+                c.insert(format!("Type{i}").as_str().into(), Tag::String("ENTRY_SIGNAL".into()));
+                c.insert(format!("State{i}").as_str().into(), Tag::String("INVALID".into()));
+            }
+        }
+        c
     }
 
     /// `isPrimary(node1)`: the edge's second node is `node1`.
@@ -102,7 +116,9 @@ impl EdgePoint {
     }
 
     /// `blockEntityAdded`.
-    pub fn block_added(&mut self, dim: &Arc<str>, pos: [i32; 3], front: bool) {
+    /// `blockEntityAdded`. For a signal: the block's `type` state (the side's type when it's the
+    /// side's first block) and its reported power.
+    pub fn block_added(&mut self, dim: &Arc<str>, pos: [i32; 3], front: bool, signal_type: Option<&str>, power: bool) {
         if self.kind.single_block() {
             self.block = Some((Arc::clone(dim), pos));
             return;
@@ -113,10 +129,14 @@ impl EdgePoint {
             Some(Tag::List(l)) => l.clone(),
             _ => Vec::new(),
         };
-        let have = list.iter().any(|t| t.get("Pos").and_then(read_block_pos) == Some(pos));
-        if !have {
-            list.push(Tag::compound([("Pos", block_pos_tag(pos)), ("Power", Tag::Byte(0))]));
+        if list.is_empty()
+            && let Some(t) = signal_type
+        {
+            let ty = if t == "cross_signal" { "CROSS_SIGNAL" } else { "ENTRY_SIGNAL" };
+            self.extra.insert((if front { "Type1" } else { "Type2" }).into(), Tag::String(ty.into()));
         }
+        list.retain(|t| t.get("Pos").and_then(read_block_pos) != Some(pos));
+        list.push(Tag::compound([("Pos", block_pos_tag(pos)), ("Power", Tag::Byte(i8::from(power)))]));
         self.extra.insert(key.into(), Tag::List(list));
     }
 
@@ -210,6 +230,11 @@ impl EdgePoint {
     /// `read(nbt, migration = true)`: a point re-created from what an earlier one wrote keeps
     /// its own kind's fields only.
     pub fn migrate_from(&mut self, c: &Compound) {
+        // `SignalBoundary.read` reads nothing of its own when migrating: a fresh boundary.
+        if self.kind == PointType::Signal {
+            self.extra = Self::fresh_extra(self.kind);
+            return;
+        }
         let mut extra = c.clone();
         for k in POINT_KEYS.iter().copied().chain(["DimensionPalette"]) {
             extra.remove(&k.into());

@@ -654,6 +654,8 @@ fn apply_below(
             .map(|(s, _, _)| s)
             .unwrap_or(below),
     );
+    let sanding = crate::processing::sandpaper::is_sand_paper(&items::item_id(&*host, &hand));
+    let mut emptied = false;
     if !recipe.keep_held {
         let mut h = hand;
         let next = if crate::processing::application::damageable(&*host, &h) {
@@ -665,8 +667,10 @@ fn apply_below(
         } else {
             None
         };
+        emptied = next.is_none();
         set_held(&*host, nbt, next.as_ref());
     }
+    crate::fx::machines::belt_deployed(host, level, [below[0], below[1] + 1, below[2]], emptied, sanding);
     out.changed = true;
 }
 

@@ -279,9 +279,10 @@ impl Shape {
 /// `new TrackNodeLocation(v).getLocation()`: `v` snapped to the half-block grid the graph uses
 /// (x, z rounded to halves, y floored to whole blocks).
 pub fn node_location(v: V3) -> V3 {
-    let x = ((v[0] * 2.0).round() as i64) as f64;
+    // Java's `Math.round`: halves go up (-0.5 → 0), not away from zero as Rust's `round`.
+    let x = (v[0] * 2.0 + 0.5).floor();
     let y = (v[1].floor() as i64 * 2) as f64;
-    let z = ((v[2] * 2.0).round() as i64) as f64;
+    let z = (v[2] * 2.0 + 0.5).floor();
     [x / 2.0, y / 2.0, z / 2.0]
 }
 

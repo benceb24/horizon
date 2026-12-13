@@ -238,4 +238,20 @@ pub trait ClientViewClientHost {
     /// not change server reach checks or attack cooldowns. None clears an entity override.
     #[access(WorldOnly)]
     fn set_targeting(&self, targeting: ClientTargeting) -> bool;
+    /// Side: client.
+    /// While `miss` is true the window's block pick is a miss (`mc.hitResult =
+    /// BlockHitResult.miss(...)`, Create's `TrackBlockOutline.pickCurves`): no block outline is
+    /// drawn, and attack, use and pick-block see no block (an attack is a miss swing, a use goes
+    /// to the item). Entity picks are unchanged. [`Self::crosshair_target`] still reports the
+    /// block the ray meets, so a mod can compare it with its own pick each tick. Stays until set
+    /// back to false or the world closes. False, changing nothing, outside a client world.
+    #[access(WorldOnly)]
+    fn set_block_pick_miss(&self, miss: bool) -> bool;
+    /// Side: client.
+    /// Whether the window plays a world of its own (`Minecraft.hasSingleplayerServer`): single
+    /// player, also once opened to LAN. False on another's server (a dedicated server, a LAN
+    /// world someone else hosts). Create lifts its schematic upload limit
+    /// then (`ClientSchematicLoader.validateSizeLimitation`).
+    #[access(ClientSetup)]
+    fn has_singleplayer_server(&self) -> bool;
 }

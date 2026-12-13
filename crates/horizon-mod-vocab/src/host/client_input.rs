@@ -84,6 +84,16 @@ pub trait ClientInputClientHost {
     #[access(WorldOnly)]
     fn click_mapping(&mut self, key: &str) -> Result<(), MappingError>;
     /// Side: client.
+    /// Opens folder `path` of the calling mod's own data folder (`horizon-mod-data/<mod id>/`
+    /// in the game folder, where `data_files()` writes; `""` for the folder itself) in the
+    /// system's file browser (`Util.getPlatform().openFile`, Create's schematic folder button).
+    /// The folder is made when missing. Only while the mod handles the player's key or mouse
+    /// event (a button click), as the clipboard calls; `path` is `/`-separated and may not
+    /// leave the mod's folder (`..`, absolute paths and links are refused). False, opening
+    /// nothing, at any other moment, on a server, or when the folder can't be made or opened.
+    #[access(WorldOnly)]
+    fn open_data_folder(&self, path: &str) -> bool;
+    /// Side: client.
     /// Milliseconds on the game's own clock (`Util.getMillis`), counting from the game's start:
     /// what a text field's cursor blinks by and what tells a double click from two clicks.
     /// Only differences between two readings mean anything.

@@ -185,9 +185,9 @@ pub fn tick(
     facing: Dir,
     speed: f32,
     process: bool,
-) {
+) -> Option<(bool, Vec<Option<Kind>>)> {
     if speed == 0.0 {
-        return;
+        return None;
     }
     let flow = if crate::kinetics::world::to_direction(speed, facing) > 0.0 {
         facing
@@ -198,7 +198,7 @@ pub fn tick(
     let n = facing.normal();
     let kinds = current(&*host, level, pos, facing, pushing, reach(speed));
     if kinds.is_empty() {
-        return;
+        return Some((pushing, kinds));
     }
     let far = kinds.len() as i32;
     let ends = [
@@ -212,7 +212,7 @@ pub fn tick(
     let lo: [f64; 3] = std::array::from_fn(|i| ends[0][i].min(ends[1][i]) as f64);
     let hi: [f64; 3] = std::array::from_fn(|i| ends[0][i].max(ends[1][i]) as f64 + 1.0);
     let Some(entities) = level.entities_in(&*host, lo, hi) else {
-        return;
+        return Some((pushing, kinds));
     };
     let centre = [
         pos[0] as f64 + 0.5,
@@ -238,9 +238,15 @@ pub fn tick(
         let delta = push(flow_n, speed, sneaking, distance, far as f64, motion);
         let _ = entity.push(host, delta);
         let _ = entity.set_fall_distance(host, 0.0);
+        if host.item_entity(entity).is_some() {
+            let along = (0..3).map(|i| (at[i].floor() as i32 - pos[i]) * n[i]).sum::<i32>();
+            if let Some(Some(kind)) = kinds.get((along - 1).max(0) as usize).filter(|_| along >= 1) {
+                crate::fx::machines::fan_processing(host, level, *kind, at);
+            }
+        }
     }
     if !process || kinds.iter().all(Option::is_none) {
-        return;
+        return Some((pushing, kinds));
     }
     let tags_seed = level.game_time(&*host).unwrap_or(0) as u64;
     let mut rng = Rng::new(tags_seed ^ ((pos[0] as u64) << 24) ^ pos[2] as u64);
@@ -308,6 +314,7 @@ pub fn tick(
             let _ = level.spawn_item(host, at[0], at[1], at[2], r, 10);
         }
     }
+    Some((pushing, kinds))
 }
 
 /// Fan processing of the items on the belt part at `segment`; true when any changed.

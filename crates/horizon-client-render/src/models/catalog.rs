@@ -685,6 +685,19 @@ impl StateModels {
     pub fn standalone_slots(&self) -> impl Iterator<Item = u32> + '_ {
         self.standalone.values().copied()
     }
+    /// How many models the baked store holds: every slot below it is a model, block states'
+    /// and standalone ones alike.
+    pub fn baked_slot_count(&self) -> u32 {
+        u32::try_from(self.baked.len()).unwrap_or(u32::MAX)
+    }
+    /// The baked slots block state `state` draws at `position` (one for a plain variant,
+    /// one per matching part for a multipart, the position's pick among weighted ones):
+    /// what the mesher draws there. None for a state with no model.
+    pub fn state_model_slots(&self, state: BlockStateId, position: BlockPos) -> Option<Vec<u32>> {
+        let mut out = smallvec::SmallVec::<[u32; 8]>::new();
+        self.model_slots_at_small(state, position, &mut out).ok()?;
+        Some(out.into_vec())
+    }
     /// Geometry in this catalog's existing baked store.
     pub fn model_by_slot(&self, slot: u32) -> Option<&BakedModel> {
         self.baked.get(slot as usize).map(|(_, model)| model)

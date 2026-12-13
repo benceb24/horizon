@@ -174,7 +174,9 @@ pub fn tick(
         {
             if ticks == -1 {
                 ticks = FILLING_TIME;
+                crate::fx::machines::spout_start(host, level, pos);
             } else {
+                crate::fx::machines::spout_splash(host, level, pos, &fluid);
                 let rest = held.count() - 1;
                 let left_stack = (rest > 0).then(|| {
                     let mut l = held.clone();
@@ -211,7 +213,9 @@ pub fn tick(
         {
             if ticks == -1 {
                 ticks = FILLING_TIME;
+                crate::fx::machines::spout_start(host, level, pos);
             } else {
+                crate::fx::machines::spout_splash(host, level, pos, &fluid);
                 // `handleProcessingOnItem` with `convertToAndLeaveHeld`: the rest of the stack
                 // stays held, the filled item goes to the outputs (or is held, from the last).
                 let rest = held.count() - 1;
@@ -236,6 +240,11 @@ pub fn tick(
                 changed = true;
             }
         }
+    }
+    if ticks >= 8
+        && let Some(fluid) = tank(&*host, nbt)
+    {
+        crate::fx::machines::spout_pouring(host, level, pos, &fluid);
     }
     if ticks != before {
         nbt.insert(PROCESSING.into(), Tag::Int(ticks));

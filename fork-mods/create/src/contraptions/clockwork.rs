@@ -180,11 +180,13 @@ fn disassemble(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, f
     if let Some(id) = structure(nbt, STRUCTURE)
         && let Ok(report) = host.disassemble_structure(id)
     {
+        crate::fx::machines::contraption_disassembled(host, level, &report);
         crate::GLUE.restore(&*host, &dim, nbt, &report);
     }
     if let Some(id) = structure(nbt, MINUTE_STRUCTURE)
         && let Ok(report) = host.disassemble_structure(id)
     {
+        crate::fx::machines::contraption_disassembled(host, level, &report);
         crate::GLUE.restore_as(&*host, &dim, nbt, &report, MINUTE_GLUE);
     }
     nbt.remove(&STRUCTURE.into());
