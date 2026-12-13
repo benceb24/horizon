@@ -26,10 +26,19 @@ from ingame_lib import *  # noqa: F401,F403
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/x1'))
 
 
+def clear_chat():
+    """F3+D: vanilla clears the chat, so a HUD screenshot shows the world."""
+    ctl('key', 'f3', 'down')
+    ctl('key', 'd', 'tap')
+    ctl('key', 'f3', 'up')
+    time.sleep(0.2)
+
+
 def shot(name, hud=False):
     SHOTS.mkdir(parents=True, exist_ok=True)
     path = SHOTS / f'{name}.png'
     if hud:
+        clear_chat()
         ctl('screenshot', str(path))
     else:
         clean_shot(path)
@@ -313,10 +322,12 @@ def check_extendo():
 
 
 def push(x, z, grip):
-    """How far a punch (empty main hand, grip in the off hand or not) moves a pig in 3 ticks."""
+    """How far a punch (empty main hand, grip in the off hand or not) moves a pig in 5 ticks."""
     cmd('kill @e[type=pig]')
     cmd(f'item replace entity @s weapon.offhand with {"create:extendo_grip" if grip else "minecraft:air"}')
-    cmd(f'summon minecraft:pig {x + 4.5} {Y} {z + 12.5} {{NoAI:1b,PersistenceRequired:1b,Tags:["kb"]}}')
+    # NoAI mobs don't move at all; a slowed pig only moves by the push.
+    cmd(f'summon minecraft:pig {x + 4.5} {Y} {z + 12.5} {{PersistenceRequired:1b,Tags:["kb"]}}')
+    cmd('effect give @e[tag=kb] minecraft:slowness 60 255 true')
     cmd(f'tp @s {x + 4.5} {Y} {z + 10.5} 0 0')
     to_hand_empty()
     time.sleep(1.2)  # a full attack cooldown, and the pig on the client
@@ -324,7 +335,7 @@ def push(x, z, grip):
     time.sleep(0.3)
     before = cmd('data get entity @e[tag=kb,limit=1] Pos')
     ctl('mouse', 'left', 'click')
-    wait_ticks(3)
+    wait_ticks(5)
     after = cmd('data get entity @e[tag=kb,limit=1] Pos')
     p0 = [float(v) for v in re.findall(r'(-?\d+(?:\.\d+)?)d', before)]
     p1 = [float(v) for v in re.findall(r'(-?\d+(?:\.\d+)?)d', after)]

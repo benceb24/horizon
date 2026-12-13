@@ -24,10 +24,19 @@ def shot(name):
     return str(path)
 
 
+def clear_chat():
+    """F3+D: vanilla clears the chat, so a HUD screenshot shows the world."""
+    ctl('key', 'f3', 'down')
+    ctl('key', 'd', 'tap')
+    ctl('key', 'f3', 'up')
+    time.sleep(0.2)
+
+
 def hud_shot(name):
     """A screenshot with the HUD: F1 also hides the block outline."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     path = SHOTS / f'{name}.png'
+    clear_chat()
     ctl('screenshot', str(path))
     return str(path)
 
