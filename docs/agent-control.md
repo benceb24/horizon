@@ -2,9 +2,8 @@
 
 A player's own AI agent (Claude Code, Codex, Cursor, any MCP client) or a script can do
 everything a player does with the mouse and keyboard, in the launcher and in the game. This page
-covers developers: the surfaces, the full inventory, and the rules every new command follows.
-Players read [Control Horizon with your AI agent](https://playhorizon.dev/docs/agents)
-(playhorizon.dev/docs/agents).
+covers developers: the control surfaces, command references and the rules every new command follows.
+Players read [Control Horizon with your AI agent](https://playhorizon.dev/docs/agents).
 
 The command lists are generated, so they can't drift:
 
@@ -19,11 +18,11 @@ The command lists are generated, so they can't drift:
 
 | Surface | Where | Transport |
 | --- | --- | --- |
-| Game control socket | `horizon-client --control` / `--control-socket PATH`, or Agent Control on in Horizon Settings > AI Agent (`crates/horizon-client/src/control.rs`; commands in `src/game/runtime/control.rs`, `agent.rs`, `ui_control.rs`, `saves_control.rs` and friends) | text line in, one JSON line out; Unix socket, or localhost TCP and a token where there is none |
+| Game control socket | `horizon-client --control` / `--control-socket PATH`, or Agent Control on in Horizon Settings > AI Agent (`crates/horizon-client/src/control.rs`; commands in `src/game/runtime/control.rs`, `runtime/agent/` and `runtime/ui_control.rs`) | text line in, one JSON line out; Unix socket, or localhost TCP and a token where there is none |
 | `horizon-ctl` | `crates/horizon-client/src/bin/horizon-ctl/` | CLI over the socket; one table of commands (`commands.rs`) gives the help, the argument checks, the MCP tools and the reference |
 | `horizon-ctl mcp` | same | MCP over stdio, one tool per command of the table |
 | Launcher CLI | `launcher/src/cli.rs` | `horizon-launcher <command> [--json]` |
-| Launcher MCP | `launcher/src/mcp.rs`, `cli_tools.rs`, `game_tools.rs` | `horizon-launcher mcp` (stdio): every CLI command as a tool, the session tools, and the game's tools as `game_*` |
+| Launcher MCP | `launcher/src/mcp.rs`, `cli_tools.rs`, `game_tools.rs` | `horizon-launcher mcp` (stdio): eligible CLI commands, the session tools, and the game's tools as `game_*` |
 | Connecting | `launcher/src/agents.rs`, `agents_page.rs`; `src/game/runtime/agent_settings.rs` | `horizon-launcher agent-config`; Settings > AI in the launcher; Horizon Settings > AI Agent in the game |
 | No AI | `crates/horizon-core/src/no_ai.rs` | `noAi:true` in `<game home>/horizon-extras.txt`, read by every surface |
 
@@ -31,11 +30,10 @@ The command lists are generated, so they can't drift:
 
 An agent adds one server, `horizon-launcher mcp`. It holds:
 
-- **The launcher's CLI, generated.** `cli_tools.rs` walks the clap definition. Each command is a
+- **The launcher's CLI, generated.** `cli_tools.rs` walks the clap definition. Each eligible command becomes a
   tool named after its words (`mods search` is `mods_search`). Its arguments are the command's,
   in snake_case, with clap's help, choices and defaults. A call runs that command with `--json`
-  as a child process and returns what it printed. A new CLI command is a new tool with no extra
-  code.
+  as a child process and returns what it printed. Check [tool exclusions and consent rules](../launcher/src/cli_tools.rs) before adding a command.
 - **Session tools**, which keep something running between calls:
   - `play` (the game, under control: `world`, `creative`, `join`, `offscreen`, `arg`);
   - `server`, `server_command`, `server_log`, `server_stop`;
@@ -86,76 +84,27 @@ A client that speaks both probes with `server/discover` first on stdio, then fal
 
 ## Inventory
 
-What an agent can reach, by page and screen. CLI is `horizon-launcher` for the launcher and `horizon-ctl` for the game. MCP is
-`horizon-launcher mcp` (the game's tools as `game_*`) and `horizon-ctl mcp`. **part** means only
-through a generic command (`ui` and `click` by widget, or a raw socket line that horizon-ctl
-passes on without checking it).
+Use the generated references for arguments, tool names and confirmation requirements.
+For an installed version, query MCP `tools/list` or use the matching binary's help.
 
 ### Launcher
 
-| Capability | Window | CLI before | MCP before | CLI after | MCP after | Notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| Releases and installed versions | Play, version picker | yes | yes | yes | yes | `versions [--installed]` |
-| Install, remove a version | Play | yes | yes | yes | yes | `remove` needs `confirm` in MCP |
-| Pick the version that plays | Play | no | no | yes | yes | `settings selected-version TAG` |
-| Prepare resources | Play | yes | yes | yes | yes | |
-| Start the game | Play | yes | yes | yes | yes | `play --world --creative --join --arg --account`; MCP `play` adds `offscreen` |
-| Join a friend by invite code | Play | yes | no | yes | yes | `play --join CODE` |
-| Dedicated server here: start, console, log, stop | Servers | yes | yes | yes | yes | `server`; MCP `server`, `server_command`, `server_log`, `server_stop` |
-| Hosted servers: list, create, set up, run a command, forget | Servers | yes | no | yes | yes | `servers ...`; `servers_forget` needs `confirm` |
-| Accounts: list, sign in, sign out, select, offline | Settings | yes | part | yes | yes | names and UUIDs only; sign-in is a device code; `account_offline` was missing |
-| Game folder, server folder, install new versions | Settings | no | no | yes | yes | `settings [KEY VALUE]` |
-| Extra game arguments | Settings | yes | no | yes | yes | `game-args` |
-| Applications menu entry (Linux) | Settings | yes | no | yes | yes | `desktop-entry` |
-| Updates: check and install | Settings | yes | part | yes | yes | MCP could only check |
-| Patch notes, links | Patch notes, footer | yes | yes | yes | yes | |
-| Game log, crash reports | Settings | yes | yes | yes | yes | `logs [--crash]` |
-| Local bug report | (none) | yes | yes | yes | yes | `bug-report` writes a file; nothing is sent |
-| Mod browser: search, check, install, update, remove, list (mods, resource packs, modpacks) | Mods | yes | no | yes | yes | `mods ...`; `mods_remove` needs `confirm` |
-| Modpacks: import, port, play, remove, list | Modpacks | yes | no | yes | yes | `modpack ...`; `modpack_remove` needs `confirm` |
-| Launcher benchmark | (none) | yes | no | yes | yes | |
-| The game it started | (the game) | (horizon-ctl) | yes | (horizon-ctl) | yes | `game_*` |
-| Connect an AI agent | Settings > AI | no | (none) | yes | (none) | `agent-config [--client] [--test]`; the agent is already connected, so there is no tool |
-| No AI | Settings > AI | no | (none) | yes | (none) | `no-ai [on\|off]`; the player's switch, never an agent's |
+[Launcher commands](launcher-commands.md) map the window's tasks to the CLI and MCP.
+The [CLI definition](../launcher/src/cli.rs) supplies the arguments.
+[Session tools](../launcher/src/mcp.rs) keep processes and sign-in alive between calls.
+Leave No AI, client setup and trust in unsigned programs under player control.
+Account sign-in gives the player a link and code. Never expose a session to a tool.
+A local `bug-report` writes a file without sending it.
 
 ### Game
 
-| Capability | Screen | CLI | MCP | Notes |
-| --- | --- | --- | --- | --- |
-| Start, wait until ready, save, quit, log | (all) | yes | yes | `launch`, `wait-ready`, `save`, `quit`, `logs` |
-| Every widget of every screen, by id; click, set, type | (all) | yes | yes | `ui`, `click ID`, `set ID VALUE`, `type`; `click-at`, `drag-at`, `scroll-at` by pixel |
-| Title menu, pause menu | Title, Pause | yes | yes | `ui`/`click`, `pause`, `resume` |
-| Worlds: list | Select World | yes | yes | `worlds` |
-| Worlds: create, open | Create New World | yes | yes | `open WORLD [SEED] [creative]` |
-| Worlds: rename, back up | Edit World | yes | yes | `world-rename`, `world-backup` |
-| Worlds: delete | Select World | yes | yes | `world-delete FOLDER --confirm` |
-| Servers list | Multiplayer | yes | yes | `servers` (names and addresses; reads servers.dat) |
-| Join a server or an invite code, leave | Multiplayer | yes | yes | `connect`, `disconnect` |
-| Open to LAN | Pause > Open to LAN | yes | yes | `lan open\|close\|status` |
-| Play with Friends: host, stop, status | Pause | yes | yes | `friends host\|stop\|status` |
-| Vanilla options, every page | Options | yes | yes | `options-get`, `options-set` (all of options.txt, typed) |
-| Horizon Settings: Extras, PvP & HUD, AI Agent; the graphics screen (Video Settings); Controller (Controls) | Horizon Settings, Video Settings, Controls | yes | yes | `options horizon\|graphics\|extras\|agent...`, then `ui`/`click`/`set` |
-| Agent control on or off, status, connection details | Horizon Settings > AI Agent | yes | yes | `options horizon`, the page's widgets (`ai-agent`) |
-| Key binds | Controls > Key Binds | yes | yes | `options-set key_key.jump key.keyboard.j` |
-| Resource packs | Options > Resource Packs | yes | yes | `options packs`, then `ui` rows and `click`; `options-set resourcePacks` |
-| Chat and commands | Chat | yes | yes | `chat`, `command`, `messages`, `chat-log` |
-| Inventory, containers, stations | Inventory, Chest... | yes | yes | `inventory`, `screen`, `click-slot`, `container X Y Z` |
-| Crafting, recipe book | Crafting | yes | yes | the grid by `click-slot`; the recipe book by `ui`/`click` |
-| Trading, riding, shearing (right-click an entity) | Merchant, Horse | yes | yes | `interact-entity ID` |
-| Horse, llama inventory | Horse | yes | yes | `mount-menu` |
-| Books, lecterns, signs | Book, Sign | yes | yes | `book [next\|back\|take\|done]`, `signedit X Y Z` |
-| Move, look, find a path | (playing) | yes | yes | `move`, `goto`, `look`, `look-at`, `turn`, `jump`; view-only rendering camera: `camera` |
-| Mine, place, use, attack, hotbar, drop | (playing) | yes | yes | `break`, `place`, `interact`, `use-item`, `attack`, `select`, `drop` |
-| Raw keys and mouse buttons | (all) | yes | yes | `key`, `mouse`, `release` |
-| Controllers | (all) | yes | yes | `pad` |
-| Respawn | Death | yes | yes | `respawn` |
-| Screenshots | (all) | yes | yes | PNG of the next frame, `--offscreen` too |
-| 360-degree capture, no GUI | (playing) | no | yes | `panorama PATH [--size N] [--format cube\|equirect]` |
-| F3 data | F3 | yes | yes | `key f3`; `status` (renderer, chunks, memory) |
-| Waits and events | (all) | yes | yes | `wait`, `wait-for`, `events` |
-| Effects, experience, enchantments, potions, fill | (cheats) | yes | yes | `effect`, `effects`, `xp`, `enchant`, `potion`, `fill` |
-| Benchmarks and frame stats | (all) | yes | yes | `bench`, `stats`, `fly` |
-| Performance captures | `/profiler` | yes | yes | `profile [client\|server] start\|stop\|status\|mark`, `trace`; the file is read with `horizon-perf` or `horizon-perf mcp` ([perf-platform.md](perf-platform.md)), and its slow ring (the last 256 slow frames or ticks) rides in it; none of them is logged |
+[Game commands](horizon-ctl-commands.md) come from [the command table](../crates/horizon-client/src/bin/horizon-ctl/commands.rs).
+For screens without a dedicated command, inspect `ui` and use widget IDs.
+For example, use `click-slot` for the crafting grid and `ui` then `click` for the recipe book.
+Use `options-set` for vanilla keys and the settings widgets for Horizon pages.
+See [a sample play session](native-client.md#agent-control-horizon-ctl-and-mcp)
+and [performance captures](perf-platform.md) for profiling. The capture includes the last
+256 slow frames or ticks in its slow ring. They stay out of the log.
 
 ## View-only camera
 

@@ -121,7 +121,22 @@ impl BlockEntityPart for BogeyEntity {
         if !is_bogey(&id) {
             return;
         }
-        draw(event.draw, &id, axis == "x", 0.0);
+        // On a moving carriage (T4): turned under it on curves, wheels rolling.
+        let partial = event.draw.partial();
+        let turn = if carried { crate::trains::motion::carried_bogey(host, &event.entity.nbt, event.pos, &id, partial) } else { None };
+        match turn {
+            Some((yaw, pitch, wheel)) => {
+                event.draw.push();
+                event.draw.rotate_about(Y, yaw, [0.5, 0.0, 0.5]);
+                // Pitch about the carriage's sideways axis: x for a track along z, z along x.
+                let side = if axis == "x" { Z } else { X };
+                let sign = if axis == "x" { 1.0 } else { -1.0 };
+                event.draw.rotate_about(side, sign * pitch, [0.5, 0.0, 0.5]);
+                draw(event.draw, &id, axis == "x", wheel);
+                event.draw.pop();
+            }
+            None => draw(event.draw, &id, axis == "x", 0.0),
+        }
         if !carried {
             event.draw.keep();
         }

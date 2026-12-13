@@ -391,3 +391,5 @@ def settle():
         ctl('close', check=False)
         time.sleep(0.5)
     cmd('gamemode creative')
+    # A check may turn command replies off (p3 does); later checks read them.
+    cmd('gamerule send_command_feedback true')

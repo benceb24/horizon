@@ -2,6 +2,7 @@
 pub mod belt;
 pub mod chute;
 pub mod funnel;
+pub mod funnel_flap;
 pub mod inventory;
 pub mod tunnel;
 pub mod vault;

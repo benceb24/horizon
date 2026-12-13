@@ -7,18 +7,14 @@ and mining overlays without changing the server's gameplay events.
 
 ## Where an action starts
 
-- `Game::remote_mouse` updates key state and queues presses. Keyboard bindings and
-  controller actions should reach the same queue and held state. Raw input events can
-  consume a physical input before it becomes a mapping. Action hooks run later, after
-  the game has decided that a mapping may act.
-- `Game::remote_handle_input` sends any changed held slot, stops a dig when gameplay
-  is unavailable and delegates to `InteractionInput::tick`. This is the boundary
-  between physical inputs and gameplay. The input crate owns the sequence and should
-  keep no dependency on mods.
-- `InteractionInput::tick` snapshots the crosshair once, drains attack, use and pick
-  presses in order, then tries the held use and attack continuations. While an item is
-  being used, it drains the press queues and releases the item when the use key goes up.
-  Preserve this order and the same target for every attempt in a tick.
+Mouse, keyboard and controller mappings should share queues and held state.
+Raw events may consume input before mapping. Action hooks run only after
+the [client](../../../crates/horizon-client/src/game/network/remote/input.rs)
+allows gameplay. Send slot changes first and stop mining when play is blocked.
+
+Keep [interaction ordering](../../../crates/horizon-client-input/src/interaction_input.rs)
+independent of mods. Use one target per tick for attack, use and pick presses,
+then held use and attack. Drain presses during item use, including the release tick.
 
 ## Input and prediction contracts
 

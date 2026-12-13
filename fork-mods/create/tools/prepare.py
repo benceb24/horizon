@@ -480,6 +480,10 @@ def block_declaration(name, bs_props, tprops, info):
     if own is None:
         raise SystemExit(f"{name}: template {template} is not in the prepared data")
     decl = {"template": template}
+    if template == "minecraft:scaffolding":
+        # The engine's scaffolding collision rule is keyed to the vanilla block; without this
+        # flag a metal scaffolding has no collision shape and every placement is "obstructed".
+        decl["scaffolding_collision"] = True
     props = {}
     if info:
         if "hardness" in info:
@@ -1197,7 +1201,7 @@ DECL_SETS = ("BLOCK_ENTITIES", "NO_ITEM")
 
 def load_decls(folder=DECL_DIR):
     """Every `tools/decl/*.py` merged: {key: value} with the keys above."""
-    out = {k: {} for k in DECL_DICTS} | {k: set() for k in DECL_SETS} | {"TAGS": {}, "KEEP_ASSETS": []}
+    out = {k: {} for k in DECL_DICTS} | {k: set() for k in DECL_SETS} | {"TAGS": {}, "KEEP_ASSETS": [], "POST": []}
     owner = {}
     for path in sorted(folder.glob("*.py")) if folder.exists() else ():
         if path.name.startswith("_"):
@@ -1220,6 +1224,8 @@ def load_decls(folder=DECL_DIR):
                 have = out["TAGS"].setdefault(kind, {}).setdefault(tag, [])
                 have += [v for v in values if v not in have]
         out["KEEP_ASSETS"] += [k for k in getattr(mod, "KEEP_ASSETS", ()) if k not in out["KEEP_ASSETS"]]
+        if hasattr(mod, "post_prepare"):
+            out["POST"].append(mod.post_prepare)  # post_prepare(mod_dir): after everything but content/
     return out
 
 
@@ -1424,6 +1430,9 @@ def main():
     prune_tags(data, known_blocks={f"create:{n}" for n in declared_blocks}, known_items=known)
     write_special_recipes(data)
     filter_recipes(data, args.resources)
+
+    for post in decls["POST"]:
+        post(MOD)
 
     # The port's own files over everything.
     content = MOD / "content"

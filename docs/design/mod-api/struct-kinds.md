@@ -20,20 +20,14 @@ The two can't overlap: `#[non_exhaustive]` forbids struct literals outside the c
 
 ## The check
 
-`tools/mod_api_struct_kinds.py` reads the sources and lists the structs that are neither: a mod can build them
-with a literal (named fields, all `pub`, not `#[non_exhaustive]`), but they have no `Default` and no constructor.
-`python tools/mod_api_struct_kinds.py --summary` prints the counts.
+Run `python tools/mod_api_struct_kinds.py --summary` for counts. Omit
+`--summary` to list unclassified structs. The [regression ceiling](../../../tests/test_mod_api_struct_kinds.py)
+accepts decreases without a shared edit. It cannot prove each new struct has a kind.
 
-`tests/test_mod_api_struct_kinds.py` checks a downward-only ceiling, not equality. Parallel
-classification batches need not edit the ceiling; a decrease is accepted without a shared-line change.
-The ceiling is a regression budget, not proof that every newly added struct has a kind.
-
-This source scanner cannot expand `macro_rules!` or build scripts, can count fixed-name declarations
-inside unused macro templates, and does not follow `pub use` reachability. Mirrors are excluded only
-at the crate's private built-mirror paths. Engine socket records are also excluded only when they carry both
-`#[doc(hidden)]` and the explicit `// hidden: platform-owned instrumentation plumbing, not a mod authoring surface.`
-marker, inside the closed engine socket file set in the tool. Neither a hidden attribute alone,
-that marker alone, nor both annotations outside those socket files exclude a mod-facing struct.
+The [scanner](../../../tools/mod_api_struct_kinds.py) cannot expand macros or
+build scripts or follow re-exports. It may count unused macro templates.
+Only private built-mirror paths and explicitly marked, doc-hidden records
+in the listed engine socket files qualify for those exclusions.
 
 The batches go by module. Kind 2 is applied mechanically; which fields of a kind 1 type are required is decided by
 hand. Each batch updates the samples and this book in the same PR, with no aliases or shims.

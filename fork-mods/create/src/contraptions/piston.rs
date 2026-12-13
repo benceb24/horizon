@@ -480,6 +480,7 @@ fn assemble(
             .with_kind("create:piston");
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+            crate::fx::machines::contraption_assembled(host, level, pos);
             super::actors::start(host, id, nbt);
             crate::GLUE.take(&*host, level.dimension_id(), &blocks, *first, nbt);
             let a = sub(*first, head);
@@ -509,6 +510,7 @@ fn disassemble(
     if let Some(id) = super::structure_id(nbt)
         && let Ok(report) = host.disassemble_structure(id)
     {
+        crate::fx::machines::controlled_disassembled(host, level, &report);
         crate::GLUE.restore(&*host, level.dimension_id(), nbt, &report);
     }
     let sticky = id_at(&*host, level, pos) == "create:sticky_mechanical_piston";

@@ -61,6 +61,14 @@ impl Game<'_> {
         self.client_targeting.set(targeting);
         true
     }
+    /// `ClientHost::set_block_pick_miss`.
+    pub(super) fn set_block_pick_miss(&self, miss: bool) -> bool {
+        if !self.native_window() || self.title.is_some() || self.player.is_none() {
+            return false;
+        }
+        self.block_pick_miss.set(miss);
+        true
+    }
     pub(super) fn clip_targeting_ray(
         &self,
         origin: [f64; 3],

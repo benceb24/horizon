@@ -130,10 +130,16 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        Some(copy_keys(&event.entity.nbt, &[logistics::filter::FILTER]))
+        Some(copy_keys(&event.entity.nbt, &[logistics::filter::FILTER, decoration::bracket::BRACKET]))
+    }
+
+    /// `FluidPipeBlock.onRemove`: a bracket pops out.
+    fn pre_remove_side_effects(&self, _level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::PreRemoveSideEffectsEvent<'_>) {
+        decoration::bracket::removed([event.pos.x, event.pos.y, event.pos.z], &event.entity.nbt);
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        decoration::bracket::draw(host, event);
         render_logistics::draw_filters(host, event);
         event.draw.keep();
     }
@@ -237,6 +243,7 @@ impl BlockEntityPart for SteamEngineEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        fx::steam::seen_engine(host, event.pos, event.draw.animation_time());
         render::draw_steam_engine(host, &self.models, event.pos, &mut *event.draw);
     }
 }
@@ -308,6 +315,10 @@ struct HarvesterEntity {
     models: Arc<render::Models>,
 }
 
+/// A ponder scene's harvester blade speed (`HarvesterBlockEntity.setAnimatedSpeed`; Create
+/// keeps it in memory only, a scene's block entity copy keeps it in its data).
+pub const HARVESTER_ANIMATED_SPEED: &str = "HorizonAnimatedSpeed";
+
 #[mod_api::horizon_part]
 impl BlockPart for HarvesterEntity {}
 
@@ -332,8 +343,16 @@ impl BlockEntityPart for HarvesterEntity {
                 &mut *event.draw,
             ),
             None => {
-                render::draw_harvester_blade(&self.models, &mut *event.draw, facing, 0.0);
-                event.draw.keep();
+                // `manuallyAnimatedSpeed`, which only a ponder scene sets (`setAnimatedSpeed`):
+                // the blade turns on the draw's clock (`HarvesterRenderer.transform`).
+                let speed = kinetics::world::get_f32(&event.entity.nbt, HARVESTER_ANIMATED_SPEED);
+                if speed == 0.0 {
+                    render::draw_harvester_blade(&self.models, &mut *event.draw, facing, 0.0);
+                    event.draw.keep();
+                } else {
+                    let angle = (event.draw.animation_time() as f32 / 20.0 * speed) % 360.0;
+                    render::draw_harvester_blade(&self.models, &mut *event.draw, facing, angle);
+                }
             }
         }
     }
@@ -643,7 +662,9 @@ impl BlockEntityPart for ChuteEntity {
 }
 
 /// The funnel's block entity: extracting from or collecting into the inventory behind it.
-struct FunnelEntity;
+struct FunnelEntity {
+    models: Arc<render::Models>,
+}
 
 #[mod_api::horizon_part]
 impl BlockPart for FunnelEntity {}
@@ -669,13 +690,23 @@ impl BlockEntityPart for FunnelEntity {
     ) -> Option<Compound> {
         Some(copy_keys(
             &event.entity.nbt,
-            &[logistics::filter::FILTER, logistics::filter::AMOUNT, logistics::filter::UP_TO],
+            &[
+                logistics::filter::FILTER,
+                logistics::filter::AMOUNT,
+                logistics::filter::UP_TO,
+                logistics::funnel_flap::FLAP,
+                logistics::funnel_flap::INWARD,
+            ],
         ))
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         render_logistics::draw_filters(host, event);
-        event.draw.keep();
+        let flap =
+            logistics::funnel_flap::draw(host, &self.models, event.state, &event.entity.nbt, &mut *event.draw);
+        if !flap {
+            event.draw.keep();
+        }
     }
 }
 
@@ -1520,9 +1551,18 @@ impl BlockEntityPart for KineticEntity {
                     .block_property(&*host, pos, "facing")
                     .and_then(|f| kinetics::geometry::Dir::parse(&f))
                     .unwrap_or(kinetics::geometry::Dir::Up);
-                processing::fan::tick(
+                let air = processing::fan::tick(
                     host, &self.book, &self.fans, level, pos, facing, speed, process,
                 );
+                // The current, for the client's air stream (`fx::air_flow`).
+                let changed = match air {
+                    Some((pushing, kinds)) => fx::air_flow::store(&mut event.entity.nbt, pushing, &kinds),
+                    None => fx::air_flow::clear(&mut event.entity.nbt),
+                };
+                if changed {
+                    *event.reply = mod_api::BlockEntityTickReply::default();
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
                 return;
             }
             kinetics::kinds::Look::Mixer => {
@@ -1540,8 +1580,14 @@ impl BlockEntityPart for KineticEntity {
                 let entity = &mut *event.entity;
                 let mut slots = entity.items.clone();
                 let mut nbt = entity.nbt.clone();
-                let changed =
+                let mut changed =
                     processing::millstone::tick(host, &self.book, level, pos, &mut nbt, &mut slots);
+                let busy = kw::get_f32(&nbt, kw::SPEED) != 0.0
+                    && slots.get(processing::millstone::INPUT).is_some_and(Option::is_some);
+                if fx::client::set_busy(&mut nbt, busy) {
+                    changed = true;
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
                 if changed {
                     event.entity.items = slots;
                     event.entity.nbt = nbt;
@@ -1599,7 +1645,7 @@ impl BlockEntityPart for KineticEntity {
             return;
         }
         if path_of(&*host, state) == Some("crushing_wheel") {
-            let changed = processing::crusher::tick(
+            let mut changed = processing::crusher::tick(
                 host,
                 &self.book,
                 level,
@@ -1607,6 +1653,11 @@ impl BlockEntityPart for KineticEntity {
                 desc.axis,
                 &mut event.entity.nbt,
             );
+            let busy = processing::crusher::busy(&*host, &event.entity.nbt);
+            if fx::client::set_busy(&mut event.entity.nbt, busy) {
+                changed = true;
+                self.kinetics.sync(level.dimension_id(), pos);
+            }
             if !changed {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
@@ -1646,6 +1697,9 @@ impl BlockEntityPart for KineticEntity {
                     .entity
                     .nbt
                     .insert(kw::IN_USE.into(), mod_api::Tag::Int(in_use - 1));
+                if path_of(&*host, state) == Some("hand_crank") {
+                    fx::machines::cranking(host, level, pos, in_use);
+                }
                 if in_use == 1 {
                     self.kinetics.changed(level.dimension_id(), pos);
                 }
@@ -1687,6 +1741,7 @@ impl BlockEntityPart for KineticEntity {
         event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
     ) {
         let _ = level;
+        decoration::bracket::removed([event.pos.x, event.pos.y, event.pos.z], &event.entity.nbt);
         // `destroy`: what the arm or deployer holds (and the deployer's overflow), the saw's
         // items, what the crushing wheels hold.
         spill_removed(
@@ -1767,10 +1822,15 @@ impl BlockEntityPart for KineticEntity {
             processing::crafter::GROUPED,
             processing::crafter::PHASE,
             processing::crafter::COVER,
+            logistics::more::crafter_ct::KEY,
             contraptions::clockwork::HOUR_ANGLE,
             contraptions::clockwork::HOUR_RATE,
             contraptions::clockwork::MINUTE_STRUCTURE,
             "Pointer", // `FluidValveBlockEntity.pointer`, drawn by `render::draw_valve_pointer`
+            decoration::bracket::BRACKET,
+            fx::client::BUSY,
+            fx::air_flow::AIR,
+            fx::indicators::INDICATE,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1819,6 +1879,7 @@ impl BlockEntityPart for KineticEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        fx::client::seen_kinetic(host, event);
         // On a moving structure (`ClientContraption.setupRenderLevelAndRenderedBlockEntities`):
         // actors are drawn by their movement renderers (`disableBlockEntityRendering`), the
         // rest stand still in the structure (`postprocessReadBlockEntity` sets speed 0) and no
@@ -1863,11 +1924,13 @@ impl BlockEntityPart for KineticEntity {
         } else {
             &event.entity.nbt
         };
+        decoration::bracket::draw(host, event);
         render::draw(host, &self.models, event.pos, event.state, nbt, &mut *event.draw);
         render_logistics::draw_filters(host, event);
         render_logistics::draw_saw_items(host, event);
         render_logistics::draw_crafter_items(host, event);
         render_logistics::draw_crafter_parts(host, &self.models, event);
+        logistics::more::crafter_ct::draw(host, &self.models, event.pos, event.state, &event.entity.nbt, &mut *event.draw);
         if let Some(draw) = kw::create_path(event.block)
             .and_then(features::kinetic_block)
             .and_then(|k| k.draw)
@@ -2000,6 +2063,7 @@ impl BlockEntityPart for BasinEntity {
         if let Some(v) = event.entity.nbt.get(&processing::items::DISPLAY.into()) {
             tag.insert(processing::items::DISPLAY.into(), v.clone());
         }
+        fx::basin::update_tag(&event.entity.nbt, &mut tag);
         Some(tag)
     }
 
@@ -2008,8 +2072,10 @@ impl BlockEntityPart for BasinEntity {
         let burner = mod_api::BlockMetadata::name(&states, event.state.block())
             .is_ok_and(|n| n == "create:blaze_burner");
         if burner {
+            fx::client::seen_burner(event);
             render::draw_burner(host, &self.models, event.pos, event.state, &mut *event.draw);
         } else {
+            fx::basin::seen(event.pos);
             render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
         }
     }
@@ -2582,7 +2648,12 @@ impl Hooks for Mod {
                 "brass_belt_funnel",
             ])
             .build();
-        let attached = registrar.block_entity_part(&funnels, FunnelEntity);
+        let attached = registrar.block_entity_part(
+            &funnels,
+            FunnelEntity {
+                models: Arc::clone(&self.models),
+            },
+        );
         debug_assert!(
             attached.is_ok(),
             "the funnel part attaches once: {attached:?}"
@@ -2872,6 +2943,40 @@ impl Hooks for Mod {
         features::first_cancel(|f| f.block_drops(level, event))
     }
 
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> mod_api::Flow {
+        features::first_cancel(|f| f.break_block(host, event))
+    }
+
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
+        features::first_cancel(|f| f.left_click_block(host, event))
+    }
+
+    fn container_click(&self, host: &mut dyn ServerHost, event: &mut mod_api::ContainerClickEvent<'_>) -> mod_api::Flow {
+        features::first_cancel(|f| f.container_click(host, event))
+    }
+
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut mod_api::PlayerLoggedInEvent<'_>) {
+        for f in FEATURES {
+            f.player_logged_in(host, event);
+        }
+    }
+
+    fn living_knockback(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingKnockbackEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.living_knockback(level, event))
+    }
+
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingIncomingDamageEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.living_incoming_damage(level, event))
+    }
+
     /// `SandPaperItem.finishUsingItem`: the polish lands and the paper wears.
     fn living_entity_use_item_finish(
         &self,
@@ -2888,6 +2993,28 @@ impl Hooks for Mod {
         if let Some(paper) = processing::sandpaper::finish(host, &self.book, player.uuid(), event.stack) {
             *event.result = paper;
         }
+    }
+
+    /// Eggs thrown at blaze burners are eaten (`fx::machines::egg_impact`).
+    fn hears_projectile_impacts(&self, _host: &dyn Host, event: &mut mod_api::HearsProjectileImpactsEvent) {
+        event.hears = true;
+    }
+
+    fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut mod_api::ProjectileImpactEvent<'_>) -> mod_api::Flow {
+        if fx::machines::egg_impact(host, event) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
+    }
+
+    /// The sounds reaching this client, counted for the effects check (`fx::probe`).
+    fn play_level_sound_at_position(&self, host: HostSide, event: &mut mod_api::PlayLevelSoundAtPositionEvent<'_>) -> mod_api::Flow {
+        if let HostSide::Client(_) = host {
+            fx::probe::client_sound(&event.sound.to_string());
+        }
+        mod_api::Flow::Continue
+    }
+
+    /// The client command `fxcount` (`fx::probe`).
+    fn command(&self, host: &mut dyn ClientHost, event: &mut mod_api::CommandEvent<'_>) -> mod_api::Flow {
+        fx::probe::client_command(host, event)
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {

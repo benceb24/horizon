@@ -116,6 +116,9 @@ pub fn tick(
     remaining -= (speed.abs() / 24.0).clamp(1.0, 128.0);
     nbt.insert(REMAINING.into(), f32_tag(remaining));
     if remaining < 5.0 && !applied {
+        if let Some(first) = stacks.first() {
+            crate::fx::machines::saw_cut(host, level, pos, first);
+        }
         let seed =
             level.game_time(&*host).unwrap_or(0) as u64 ^ ((pos[0] as u64) << 20) ^ pos[2] as u64;
         apply(&*host, book, nbt, &mut stacks, &mut Rng::new(seed));
@@ -126,6 +129,11 @@ pub fn tick(
         return true;
     }
     if remaining > 0.0 {
+        if let Some(first) = stacks.first() {
+            let duration = get_f32(nbt, DURATION);
+            let m = movement(&*host, level, pos, speed);
+            crate::fx::machines::sawing(host, level, pos, first, m, remaining, duration, applied);
+        }
         return true;
     }
     nbt.insert(REMAINING.into(), f32_tag(0.0));

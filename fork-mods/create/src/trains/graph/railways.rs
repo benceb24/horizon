@@ -451,6 +451,11 @@ impl Railways {
 
     /// `TrackGraph.removePoint`.
     pub fn remove_point(&mut self, graph: u128, id: u128) -> Option<EdgePoint> {
+        // `EdgePointManager.onEdgePointRemoved`: `point.onRemoved(graph)` first, while the point
+        // is still on its edges (`SignalPropagator.onSignalRemoved`).
+        if self.graph(graph)?.points.get(&id)?.kind == PointType::Signal {
+            crate::trains::signal::propagate::on_signal_removed(self, graph, id);
+        }
         let g = self.graph_mut(graph)?;
         let [a, b] = g.points.get(&id)?.edge.clone();
         g.remove_point_from_edge(&a, &b, id);

@@ -24,7 +24,8 @@ The rejected undo-journal alternative cannot provide this contract. Restoring an
 
 ## Regression map
 
-Real adapter tests run tick_mod_block_entity through api_block_entity_tick, finish_block_entity_writeback and put_back_mod_block_entity, with prepared resources. Start with dropped counts 5 and 3, an empty block-entity slot, and proposals leaving 2, removing the second item, and inserting 6 into the block entity.
+Use prepared resources for the [tick adapter tests](../../crates/horizon-client/src/game/modding/block_entity_tick_items_tests.rs).
+Start with dropped counts 5 and 3, an empty block-entity slot, and proposals leaving 2, removing the second item, and inserting 6 into the block entity.
 
 | Case | Independent expected outcome |
 | --- | --- |
@@ -40,8 +41,16 @@ Real adapter tests run tick_mod_block_entity through api_block_entity_tick, fini
 | Disabled or stopped tick | No scope writes; unrelated block-entity dispatch stays unchanged. |
 | No active scope | Vanilla immediate behavior: overlay remains None and ordinary reads and writes stage nothing. The adapter regression checks both overlay and key are None after its outside-scope setter. |
 
-The real adapter regression `native_tick_publishes_or_rejects_item_proposals_with_writeback` covers native and real shared-memory wasm host writes, valid and malformed guest replies, actual invalid final stack conversion, typed setter refusal, registration order, nested abort, later removal, block removal, removal notification reentrancy, scheduler-disabled and sleeping ticks, unrelated dispatch, and immediate writes outside a scope. The wasm guest invokes the production setter and discard rows before its response is decoded; its failure is not a Rust fake. Guest identity fields are read-only on application, so a forged identity is ignored rather than treated as a changed authoritative identity.
+The adapter exercises real native and shared-memory wasm writes before guest
+reply decoding. Forged guest identities are ignored because those fields are
+read-only. The older `api_values` fixture tests identity. A count of 65 plain
+stone items tests an actual conversion failure.
 
-The publication-layer regression `finalization_never_retargets_stale_items_or_replaced_placeholders` uses real Game storage and injects interference between proposal submission and finalization. It covers independent second-stack mutation to 4, a fresh join under the same numeric ID, an actual transfer to another level, replacement of the block entity including an empty-ID replacement, wrong snapshot identity, and abandoned explicit transactions. These tests exercise publication and putback directly; they do not claim to dispatch a Part for the interference step.
+[Publication tests](../../crates/horizon-client/src/game/modding/block_entity_tick_item_preconditions_tests.rs)
+inject interference directly before finalization, without dispatching a Part
+for that step. They also cover empty-ID replacements, wrong snapshot identity
+and abandoned transactions.
 
-Each layer's tests kill its own mutants. `tools/test_block_entity_tick_items_mutants.py` compiles temporary immediate-publication, omitted-original-stack-check, and missing-decode-poison mutations, requires the corresponding behavioral assertion to fail, and restores the source after each. The previous api_values rejection fixture tests identity, not an invalid stack; the adapter regression supplies an actual count-65 plain stone stack whose engine conversion refuses it.
+The [mutation checks](../../tools/test_block_entity_tick_items_mutants.py)
+require each layer's own assertions to catch its faults. Run them only in a
+private checkout with private resources and no concurrent Cargo build.

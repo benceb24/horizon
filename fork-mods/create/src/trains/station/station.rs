@@ -149,7 +149,10 @@ fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut Com
     let name = station_name(&*host, id);
     changed |= set_if(nbt, "HorizonStationName", name.map(|n| Tag::String(n.as_str().into())));
     let present = train::with(&*host, |t| t.at_station(id).cloned());
-    changed |= set_if(nbt, "HorizonTrain", present.as_ref().map(|t| train_tag(&*host, t)));
+    // An empty compound, not a removed key, when no train is here: clients merge synced tags, so
+    // a removed key would stay on them (Create reads an absent `ImminentTrain` as null instead).
+    let shown = present.as_ref().map_or_else(|| Tag::Compound(Compound::new()), |t| train_tag(&*host, t));
+    changed |= set_if(nbt, "HorizonTrain", Some(shown));
     if assembling(&*host, level, pos) {
         let now = level.game_time(&*host).unwrap_or(0);
         let fresh = AREAS.lock().unwrap().iter().any(|a| a.0 == dimension && a.1 == pos && now - a.3 < 10 && now >= a.3);
@@ -218,7 +221,8 @@ fn try_disassemble(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nb
     let mut write = Compound::new();
     write.insert("PrevTrainName".into(), Tag::String(t.name.json().as_str().into()));
     write.insert("PrevTrainColor".into(), Tag::Int(t.map_color));
-    merge(host, level, pos, write, &["HorizonTrain"]);
+    write.insert("HorizonTrain".into(), Tag::Compound(Compound::new()));
+    merge(host, level, pos, write, &[]);
     crate::fx::play_at_block(host, level, crate::fx::sounds::CONTRAPTION_DISASSEMBLE, pos, 1.0, 1.0);
     true
 }
@@ -731,7 +735,7 @@ fn render(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     let Some((track_pos, front)) = assembly::target(nbt, pos) else { return };
     let Some(track) = tracks::read_track(host, level, track_pos) else { return };
     let is_assembling = assembling(host, level, pos);
-    let present = nbt.contains_key(&"HorizonTrain".into());
+    let present = has_train(nbt);
     let time = event.draw.animation_time();
     let target = if present || is_assembling { 1.0 } else { 0.0 };
     let value = flag_value(pos, target, time);
@@ -794,6 +798,11 @@ fn render(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
 }
 
 /// The station's synced data on this client.
+/// A train is at the station, as its synced data shows it (an empty `HorizonTrain` is none).
+pub fn has_train(data: &Compound) -> bool {
+    matches!(data.get(&"HorizonTrain".into()), Some(Tag::Compound(c)) if !c.is_empty())
+}
+
 pub fn client_data(host: &dyn ClientHost, pos: [i32; 3]) -> Option<Compound> {
     let level = host.level(&host.dimension())?;
     host.block_entity(level, pos).and_then(|e| e.data(host))

@@ -98,7 +98,11 @@ impl Game<'_> {
                 point,
             });
         }
-        let hit = self.pick()?;
+        let hit = if self.block_pick_miss.get() {
+            self.pick_ray()?
+        } else {
+            self.pick()?
+        };
         Some(CrosshairTarget::Block {
             pos: BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
             state: self

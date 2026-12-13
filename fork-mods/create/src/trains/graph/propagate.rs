@@ -158,6 +158,8 @@ pub fn on_rail_added(rw: &mut Railways, world: &dyn TrackWorld, dim: &Arc<str>, 
         start: true,
     }]);
     let mut steps = EMERGENCY_EXIT;
+    // `addedNodes`: told to the signals afterwards (`notifySignalsOfNewNode`).
+    let mut added: Vec<super::location::NodeLoc> = Vec::new();
     while steps > 0 {
         let Some(entry) = frontier.pop_front() else { break };
         steps -= 1;
@@ -172,6 +174,9 @@ pub fn on_rail_added(rw: &mut Railways, world: &dyn TrackWorld, dim: &Arc<str>, 
             if let Some(p) = &parent {
                 rw.connect_nodes(graph, p, &entry.current, entry.current.turn.as_ref());
             }
+            if !added.contains(&entry.current.loc) {
+                added.push(entry.current.loc.clone());
+            }
             parent = Some(entry.current.clone());
             if !is_new {
                 continue;
@@ -180,6 +185,9 @@ pub fn on_rail_added(rw: &mut Railways, world: &dyn TrackWorld, dim: &Arc<str>, 
         for loc in ends {
             frontier.push_back(Entry { prev: Some(entry.current.clone()), current: loc, parent: parent.clone(), start: false });
         }
+    }
+    for loc in &added {
+        crate::trains::signal::propagate::notify_signals_of_new_node(rw, graph, loc);
     }
     Some(graph)
 }

@@ -276,6 +276,13 @@ impl Game<'_> {
                     .iter()
                     .eq(scene.entities.iter().map(|e| &e.entity))
         });
+        // `SceneLayers::keep_particles`: the kept scene of this clock whose inputs changed
+        // hands its particles to the new one.
+        let carried = at.filter(|&i| {
+            matching.is_none()
+                && frame.keep_particles
+                && scene.clock.is_some_and(|clock| clock.tick >= scenes.live[i].tick)
+        });
         if !ordinary {
             let ticking = can_tick
                 && matching.map_or_else(
@@ -292,7 +299,7 @@ impl Game<'_> {
                             .any(|entry| entry.ticking.is_some())
                     },
                 );
-            let has_particles = matching.is_some_and(|i| {
+            let has_particles = matching.or(carried).is_some_and(|i| {
                 let live = &scenes.live[i];
                 !live.queued_particles.is_empty() || live.engine.group_count() != 0
             });
@@ -349,7 +356,13 @@ impl Game<'_> {
             made.queued_particles = std::mem::take(&mut added);
             match at {
                 Some(i) => {
-                    scenes.live[i] = made;
+                    let old = std::mem::replace(&mut scenes.live[i], made);
+                    if carried.is_some() {
+                        let l = &mut scenes.live[i];
+                        l.engine = old.engine;
+                        l.tick = old.tick;
+                        l.queued_particles.extend(old.queued_particles);
+                    }
                     i
                 }
                 None => {

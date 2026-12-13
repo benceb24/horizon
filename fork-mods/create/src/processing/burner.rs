@@ -270,6 +270,7 @@ pub fn on_use(
     out.insert(FUEL_LEVEL.into(), Tag::Int(fuel as i32));
     out.insert(BURN_TIME.into(), Tag::Int(burn));
     let _ = entity.merge_data(host, out);
+    crate::fx::machines::burner_fed(host, level, click.pos, fuel == Fuel::Special, heat_level(fuel, burn) != heat);
     Some(InteractionResult::Success)
 }
 

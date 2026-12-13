@@ -1,0 +1,3 @@
+ids = ["method:WorldDrawContext::draw_model_ghosts"]
+why = "Placement previews and schematic holograms draw block models see-through. draw_model_instances is solid only and refuses translucent models."
+migrate = "Additive. Call draw_model_ghosts with the same ModelRef and ModelInstance list; the tint's alpha fades the copies."

@@ -70,6 +70,7 @@ pub static FEATURES: &[&dyn Feature] = &[
     &crate::schematics::cannon::FEATURE,
     &crate::decoration::FEATURE,
     &crate::ponder::FEATURE,
+    &crate::fx::FEATURE,
 ];
 
 /// The state the port's own code keeps for the session, for features to use.
@@ -269,6 +270,41 @@ pub trait Feature: Sync {
         Flow::Continue
     }
     fn item_attribute_modifier(&self, event: &mut mod_api::ItemAttributeModifierEvent<'_>) {}
+    /// A player breaks a block (`BreakEvent`); the breaker is `host.players().acting_player()`.
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
+        Flow::Continue
+    }
+
+    /// A player starts breaking a block (`LeftClickBlock`, server); the player is
+    /// `host.players().acting_player()`.
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> Flow {
+        Flow::Continue
+    }
+    /// A container click before the game runs it; [`Flow::Cancel`] vetoes it.
+    fn container_click(&self, host: &mut dyn ServerHost, event: &mut mod_api::ContainerClickEvent<'_>) -> Flow {
+        Flow::Continue
+    }
+    /// `PlayerLoggedInEvent`.
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut mod_api::PlayerLoggedInEvent<'_>) {}
+
+    // Combat.
+
+    /// `LivingKnockBackEvent`.
+    fn living_knockback(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingKnockbackEvent<'_>,
+    ) -> Flow {
+        Flow::Continue
+    }
+    /// `LivingIncomingDamageEvent`.
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        Flow::Continue
+    }
 
     // Menus and screens. A menu's own screen (`menu_screen`) is a `MenuPart` the feature
     // registers in `register`.
