@@ -2876,6 +2876,20 @@ impl Hooks for Mod {
         features::first_cancel(|f| f.break_block(host, event))
     }
 
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
+        features::first_cancel(|f| f.left_click_block(host, event))
+    }
+
+    fn container_click(&self, host: &mut dyn ServerHost, event: &mut mod_api::ContainerClickEvent<'_>) -> mod_api::Flow {
+        features::first_cancel(|f| f.container_click(host, event))
+    }
+
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut mod_api::PlayerLoggedInEvent<'_>) {
+        for f in FEATURES {
+            f.player_logged_in(host, event);
+        }
+    }
+
     fn living_knockback(
         &self,
         level: &mut dyn mod_api::LevelRandomHost,

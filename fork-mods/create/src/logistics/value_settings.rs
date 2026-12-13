@@ -332,7 +332,7 @@ fn with_side(nbt: &Compound, side: Dir, entry: Compound) -> Vec<Tag> {
     list
 }
 
-fn mark(level: LevelRef, pos: [i32; 3], kinetic: bool) {
+pub(crate) fn mark(level: LevelRef, pos: [i32; 3], kinetic: bool) {
     CHANGED
         .lock()
         .unwrap()
@@ -340,7 +340,7 @@ fn mark(level: LevelRef, pos: [i32; 3], kinetic: bool) {
 }
 
 /// `setValueSettings` of the behaviour found.
-fn set_value(
+pub(crate) fn set_value(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
