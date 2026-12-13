@@ -1,0 +1,14 @@
+# P2 connected walls: a 2 by 2 wall of each block (the block, east, up, east-up), for gallery.py --states.
+create:andesite_casing | 1 0 0 create:andesite_casing | 0 1 0 create:andesite_casing | 1 1 0 create:andesite_casing
+create:brass_casing | 1 0 0 create:brass_casing | 0 1 0 create:brass_casing | 1 1 0 create:brass_casing
+create:copper_casing | 1 0 0 create:copper_casing | 0 1 0 create:copper_casing | 1 1 0 create:copper_casing
+create:railway_casing | 1 0 0 create:railway_casing | 0 1 0 create:railway_casing | 1 1 0 create:railway_casing
+create:framed_glass | 1 0 0 create:framed_glass | 0 1 0 create:framed_glass | 1 1 0 create:framed_glass
+create:horizontal_framed_glass | 1 0 0 create:horizontal_framed_glass | 0 1 0 create:horizontal_framed_glass | 1 1 0 create:horizontal_framed_glass
+create:vertical_framed_glass | 1 0 0 create:vertical_framed_glass | 0 1 0 create:vertical_framed_glass | 1 1 0 create:vertical_framed_glass
+create:oak_window | 1 0 0 create:oak_window | 0 1 0 create:oak_window | 1 1 0 create:oak_window
+create:ornate_iron_window | 1 0 0 create:ornate_iron_window | 0 1 0 create:ornate_iron_window | 1 1 0 create:ornate_iron_window
+create:industrial_iron_window | 1 0 0 create:industrial_iron_window | 0 1 0 create:industrial_iron_window | 1 1 0 create:industrial_iron_window
+create:linear_chassis | 1 0 0 create:linear_chassis | 0 1 0 create:linear_chassis | 1 1 0 create:linear_chassis
+create:secondary_linear_chassis | 1 0 0 create:secondary_linear_chassis | 0 1 0 create:secondary_linear_chassis | 1 1 0 create:secondary_linear_chassis
+create:metal_girder | 1 0 0 create:metal_girder | 0 1 0 create:metal_girder | 1 1 0 create:metal_girder
