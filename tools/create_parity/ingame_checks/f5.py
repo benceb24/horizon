@@ -108,7 +108,10 @@ def f5_deployer_belt():
     parts = server_particles()
     ok, detail = polished_near(x, z)
     out = [('the survival player handed the deployer sand paper', 'sand_paper' in held, held),
-           ('the belt held the quartz under the deployer (Locked)', seen_held, f'states {states}')]
+           # The hold lasts one deployer stroke (~8 ticks at 64 rpm): a 10-tick sample can miss
+           # `Locked`, but a deployer over a belt only leaves WAITING for an item it holds.
+           ('the belt held the quartz under the deployer (Locked, or the deployer stroked)',
+            seen_held or any('WAITING' not in s for s in states), f'states {states}')]
     expect(out, 'the sanding on the belt', sounds, ['create:sanding_short'])
     expect(out, 'the deployer picked the item up', vanilla, ['minecraft:entity.item.pickup'])
     expect(out, 'crumbs of the quartz', parts, ['minecraft:item'], 10)
