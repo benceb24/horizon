@@ -24,8 +24,10 @@ use crate::kinetics::world::{self as kw, SPEED};
 
 /// The show playing (`Animation`): 0 none, 1 pig, 2 creeper, 3 surprise.
 pub const ANIMATION: &str = "HorizonAnimation";
-/// The game time the show started.
+/// The game time the show started (for the client's drawing).
 pub const START: &str = "HorizonAnimationStart";
+/// The show's step on the server (`animationProgress`), counted each tick.
+pub const PROGRESS: &str = "HorizonAnimationProgress";
 
 const NONE: i32 = 0;
 const PIG: i32 = 1;
@@ -105,11 +107,14 @@ fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         let start = if start == CREEPER && id == "create:mysterious_cuckoo_clock" { SURPRISE } else { start };
         nbt.insert(ANIMATION.into(), Tag::Int(start));
         nbt.insert(START.into(), Tag::Long(now));
+        nbt.insert(PROGRESS.into(), Tag::Int(0));
         *event.reply = mod_api::BlockEntityTickReply::Changed;
         crate::features::shared().kinetics.sync(&dim, pos);
         return;
     }
-    let value = now - get_i64(nbt, START);
+    let value = i64::from(kw::get_i32(nbt, PROGRESS)) + 1;
+    nbt.insert(PROGRESS.into(), Tag::Int(value as i32));
+    *event.reply = mod_api::BlockEntityTickReply::Changed;
     if value > 100 {
         // 100 ticks outlast the 5 minutes (83 ticks) a show can start in, so it doesn't restart.
         nbt.insert(ANIMATION.into(), Tag::Int(NONE));

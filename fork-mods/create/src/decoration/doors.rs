@@ -153,6 +153,17 @@ fn is_powered(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3], state: Bloc
 fn update_power(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], state: BlockState) {
     let powered = is_powered(&*host, level, pos, state);
     if powered == flag(&*host, state, "powered") {
+        // The template's vanilla door rule may have opened this door alone on power (Create's
+        // `neighborChanged` opens the partner too): the closed partner follows.
+        if powered && flag(&*host, state, "open") {
+            let other_pos = partner_pos(&*host, state, pos);
+            if let Some(other) = level.block_state(&*host, other_pos) {
+                if !flag(&*host, other, "open") && is_double(&*host, state, other) {
+                    let o = set_props(&*host, other, &[("powered", true), ("open", true), ("visible", false)]).unwrap_or(other);
+                    write(host, level, other_pos, o, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
+                }
+            }
+        }
         return;
     }
     let mut changed = set_props(&*host, state, &[("powered", powered), ("open", powered)]).unwrap_or(state);

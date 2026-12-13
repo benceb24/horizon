@@ -177,6 +177,8 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         "basin" => return None,
         // `FaceAttachedHorizontalDirectionalBlock`: `redstone::logic` places it (face and facing).
         "analog_lever" => return None,
+        // `decoration` places these (placard: face and facing; girder: beams from neighbours).
+        "placard" | "metal_girder" => return None,
         _ => Rule::Generic(declared?),
     })
 }

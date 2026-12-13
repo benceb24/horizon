@@ -1058,6 +1058,10 @@ pub fn draw(
     {
         return;
     }
+    // A cuckoo clock's hands follow the time of day (`decoration::clock` draws them each frame).
+    if state_is(host, state, "create:cuckoo_clock") || state_is(host, state, "create:mysterious_cuckoo_clock") {
+        return;
+    }
     draw.keep();
 }
 
