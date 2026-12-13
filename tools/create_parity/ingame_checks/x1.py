@@ -88,7 +88,13 @@ def server_look_reached(target, timeout=3.0):
 def fire_at(target, wait=1.5, settle=True):
     ctl('look-at', *target)
     time.sleep(0.4)
-    if settle:
+    if settle and not server_look_reached(target):
+        # The look never reached the server (dropped while a teleport was unconfirmed): turn the
+        # player there server-side, then aim the client again.
+        cmd(f'tp @s ~ ~ ~ facing {target[0]} {target[1]} {target[2]}')
+        time.sleep(0.4)
+        ctl('look-at', *target)
+        time.sleep(0.4)
         server_look_reached(target)
     ctl('mouse', 'right', 'click')
     time.sleep(wait)
