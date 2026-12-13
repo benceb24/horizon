@@ -40,6 +40,26 @@ pub struct Node {
     /// A sequenced gearshift's own sequence context (`SequenceContext`, set by its running
     /// instruction); None for other blocks.
     pub sequence: Option<Seq>,
+    /// A chain conveyor's chains (`Desc::links`): offsets to the conveyors they reach. A link
+    /// turns the other conveyor 1:1 when it links back.
+    pub links: [Option<Pos>; 4],
+}
+
+impl Node {
+    /// Whether this node's chains reach `off` (and so turn the conveyor there).
+    pub fn links_to(&self, off: Pos) -> bool {
+        self.desc.links && self.links.contains(&Some(off))
+    }
+}
+
+/// The offsets a node reaches: its neighbourhood, then its chains.
+fn reach(node: &Node) -> impl Iterator<Item = Pos> + '_ {
+    NEIGHBOURHOOD.into_iter().chain(node.links.iter().flatten().copied())
+}
+
+/// The modifier of a chain between two chain conveyors (1, both linking each other), if `off` is one.
+fn chain_link(from: &Node, to: &Node, off: Pos) -> Option<f32> {
+    (from.links_to(off) && to.links_to([-off[0], -off[1], -off[2]])).then_some(1.0)
 }
 
 /// `SequencedGearshiftBlockEntity.SequenceContext`: the running instruction's mode and its value
@@ -327,11 +347,12 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
         while let Some(cur) = queue.pop_front() {
             let (speed, entry, _, seq) = assigned[&cur];
             let here = &nodes[&cur].desc;
-            for off in NEIGHBOURHOOD {
+            for off in reach(&nodes[&cur]) {
                 let next = add(cur, off);
                 let Some(there) = nodes.get(&next) else {
                     continue;
                 };
+                let link = chain_link(&nodes[&cur], there, off);
                 let next_entry_if_new = Dir::from_offset(off).map(Dir::opposite);
                 let conveyed = controller_conveyed(&nodes[&cur], speed, there, off);
                 if let Some(&(their_speed, their_entry, their_net, _)) = assigned.get(&next) {
@@ -339,7 +360,7 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                     if their_net != net || conveyed.is_some() {
                         continue;
                     }
-                    let m = modifier(here, entry, &there.desc, their_entry, off);
+                    let m = link.unwrap_or_else(|| modifier(here, entry, &there.desc, their_entry, off));
                     if m == 0.0 {
                         continue;
                     }
@@ -355,9 +376,10 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                 } else {
                     None
                 };
-                let new_speed = match conveyed {
-                    Some(v) => v,
-                    None => speed * modifier(here, entry, &there.desc, next_entry, off),
+                let new_speed = match (conveyed, link) {
+                    (Some(v), _) => v,
+                    (None, Some(m)) => speed * m,
+                    (None, None) => speed * modifier(here, entry, &there.desc, next_entry, off),
                 };
                 if new_speed == 0.0 {
                     continue;
@@ -440,14 +462,16 @@ pub fn gather(
         if found.len() >= limit {
             break;
         }
-        let here = found[&cur].desc;
-        for off in NEIGHBOURHOOD {
+        let here_node = found[&cur];
+        let here = here_node.desc;
+        let offsets: Vec<Pos> = reach(&here_node).collect();
+        for off in offsets {
             let next = add(cur, off);
             if found.contains_key(&next) || missing.contains(&next) {
                 continue;
             }
             match describe(next) {
-                Some(n) if connected(&here, &n.desc, sub(next, cur)) => {
+                Some(n) if chain_link(&here_node, &n, off).is_some() || connected(&here, &n.desc, sub(next, cur)) => {
                     found.insert(next, n);
                     queue.push_back(next);
                 }
@@ -478,6 +502,7 @@ mod tests {
             driven: false,
             target: 0.0,
             sequence: None,
+            links: [None; 4],
         }
     }
 

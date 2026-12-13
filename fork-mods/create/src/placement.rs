@@ -546,12 +546,9 @@ pub fn place(
         Rule::Funnel => {
             let facing = looking.opposite();
             // `FunnelItem.getPlacementState`: facing sideways over a belt that carries items
-            // or a depot, it becomes the belt funnel.
-            if facing.axis() != crate::kinetics::geometry::Axis::Y
-                && let Some(state) = belt_funnel(level, event.state, pos, facing, !sneaking)
-            {
-                return Some(Some(state));
-            }
+            // or a depot, it becomes the belt funnel. The game takes no other block's state
+            // here, so the plain funnel is placed and swapped right after
+            // (`packages::conveyor::funnel_place`).
             set.push(("facing", facing.name()));
             set.push(("extracting", if sneaking { "false" } else { "true" }));
         }
@@ -788,44 +785,6 @@ pub fn with_water(
     }
     let value = if water { "true" } else { "false" };
     with_properties(level, state, &[("waterlogged", value)]).map(Some).or(placed)
-}
-
-/// The belt funnel a funnel placed at `pos` facing `facing` becomes, if the block below holds it.
-fn belt_funnel(
-    level: &dyn LevelHost,
-    state: BlockState,
-    pos: [i32; 3],
-    facing: Dir,
-    extracting: bool,
-) -> Option<BlockState> {
-    let full = level.state_string(state)?;
-    let name = full.split('[').next()?;
-    let belt_name = match name {
-        "create:andesite_funnel" => "create:andesite_belt_funnel",
-        "create:brass_funnel" => "create:brass_belt_funnel",
-        _ => return None,
-    };
-    let below = [pos[0], pos[1] - 1, pos[2]];
-    let below_state = level.block_state(below)?;
-    let below_name = level.state_block(below_state)?;
-    let below_facing = match below_name {
-        "create:belt" => {
-            let slope = level
-                .state_property(below_state, "slope")
-                .unwrap_or("horizontal");
-            if !crate::logistics::belt::Slope::parse(slope).carries() {
-                return None;
-            }
-            Some(Dir::parse(level.state_property(below_state, "facing")?)?)
-        }
-        "create:depot" => None,
-        _ => return None,
-    };
-    let shape = crate::logistics::funnel::belt_funnel_shape(below_facing, facing, extracting);
-    level.block_state_id(&format!(
-        "{belt_name}[facing={},powered=false,shape={shape},waterlogged=false]",
-        facing.name()
-    ))
 }
 
 /// `BlockState.canBeReplaced` for the blocks a large wheel's 3x3 may take.
