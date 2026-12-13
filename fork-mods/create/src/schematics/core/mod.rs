@@ -351,6 +351,10 @@ impl crate::features::Feature for Schematics {
         Flow::Continue
     }
 
+    fn models_baked(&self, _host: &mut dyn ClientHost) {
+        handler::models_baked();
+    }
+
     fn world_draw(&self, host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
         quill::draw(host, &mut *event.draw);
         handler::draw(host, &mut *event.draw);

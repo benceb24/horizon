@@ -143,6 +143,19 @@ pub fn start_upload(host: &mut dyn ClientHost, name: &str, table: [i32; 3]) {
     let Some(p) = path(name) else { return };
     let Ok(bytes) = host.data_files().read(&p) else { return };
     // `isGZIPEncoded`.
+    // `validateSizeLimitation`: only a server that isn't this game's own limits the size.
+    let size = bytes.len() as u64;
+    if !host.has_singleplayer_server() && size > super::MAX_TOTAL_SIZE_KB * 1000 {
+        let _ = host.chat_line(
+            Text::translate("create.schematics.uploadTooLarge".to_owned(), Vec::new())
+                .append(Text::literal(format!(" ({} KB).", size / 1000))),
+        );
+        let _ = host.chat_line(
+            Text::translate("create.schematics.maxAllowedSize".to_owned(), Vec::new())
+                .append(Text::literal(format!(" {} KB", super::MAX_TOTAL_SIZE_KB))),
+        );
+        return;
+    }
     if bytes.len() < 2 || bytes[0] != 0x1F || bytes[1] != 0x8B {
         let _ = host.chat_line(Text::translate("create.schematics.wrongFormat".to_owned(), Vec::new()));
         return;
