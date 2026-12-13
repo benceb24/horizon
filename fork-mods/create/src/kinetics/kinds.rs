@@ -130,6 +130,10 @@ pub struct Desc {
     /// A rotation speed controller (`SpeedControllerBlock`): it drives a large cogwheel above it
     /// at its set speed instead of by a ratio (`RotationPropagator.isLargeCogToSpeedController`).
     pub controller: bool,
+    /// A chain conveyor: its chains reach other chain conveyors far off (`Node::links`, read from
+    /// its block entity's `Connections`), which turn with it 1:1
+    /// (`ChainConveyorBlockEntity.addPropagationLocations` / `propagateRotationTo`).
+    pub links: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +180,7 @@ impl Desc {
             chain: None,
             gantry: None,
             controller: false,
+            links: false,
         }
     }
 

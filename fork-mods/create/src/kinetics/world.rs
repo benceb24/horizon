@@ -425,12 +425,18 @@ impl Kinetics {
         } else {
             0.0
         };
+        let links = if desc.links {
+            crate::packages::conveyor::chain::links(&block_data(host, level, pos).unwrap_or_default())
+        } else {
+            [None; 4]
+        };
         Some(Node {
             desc,
             generated,
             driven,
             target,
             sequence,
+            links,
         })
     }
 

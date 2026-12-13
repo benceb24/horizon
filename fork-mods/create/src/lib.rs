@@ -180,6 +180,7 @@ impl BlockEntityPart for TankEntity {
         event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
     ) {
         let _ = level;
+        packages::conveyor::removal_drops(level.state_block(event.state), event);
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         // No host here to read fluids by name: the parts only need where the structure is.
         let nbt = &event.entity.nbt;
@@ -1853,6 +1854,7 @@ impl BlockEntityPart for KineticEntity {
         host: &dyn ClientHost,
         event: &mut mod_api::BlockEntityRenderBoundingBoxEvent<'_>,
     ) {
+        packages::conveyor::render_bounds(event);
         let Some(id) = contraptions::structure_id(&event.entity.nbt) else {
             return;
         };
