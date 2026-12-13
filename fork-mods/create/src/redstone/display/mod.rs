@@ -32,7 +32,7 @@ use mod_api::{
 use crate::features::{Feature, KineticBlock};
 use crate::kinetics::geometry::Dir;
 
-pub use train::{Prediction, departures, observed_train, train_status};
+pub use train::{observed_train, train_status};
 
 /// `DisplayLinkBlock.notifyGatherers`: the links reading the block at `pos` refresh.
 pub fn notify_gatherers(dim: &str, pos: [i32; 3]) {

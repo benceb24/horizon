@@ -13,11 +13,11 @@
 //!   schedule). The station's position is its block's.
 //! - [`observed_train`]`(dimension, observer_pos, name)`: the name of the train over a track
 //!   observer (`TrackObserver.getCurrentTrain`), or None.
-//! - [`departures`]`(predictions)`: every running train's predictions
-//!   (`GlobalTrainDisplayData.refresh`, each `TrainDeparturePrediction`), replacing the last
-//!   list. Create refreshes it every 40 ticks.
 //!
 //! The values are live data and kept in memory only: T7 sends them again after a reload.
+//!
+//! The station summary reads T7's predictions directly (`trains::navigation::display::prepare`,
+//! `GlobalTrainDisplayData`).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -27,24 +27,20 @@ use mod_api::Text;
 use super::board::{Layout, Section, MONOSPACE};
 use super::sources::{lit, tr, Ctx, Stats};
 
-/// `TrainDeparturePrediction`.
+/// One arrival a station summary shows (from T7's `TrainDeparturePrediction`).
 #[derive(Clone, Debug)]
-pub struct Prediction {
-    /// The train's name (`train.name`).
-    pub train_name: Text,
+struct Prediction {
+    train_name: Text,
     /// Ticks until it arrives, -1 when it can't be predicted.
-    pub ticks: i32,
-    /// `scheduleTitle`: the schedule entry's title (where it goes after).
-    pub schedule_title: Text,
-    /// The station name it is heading to (`destination`).
-    pub destination: String,
+    ticks: i32,
+    schedule_title: Text,
+    destination: String,
 }
 
 type At = (String, [i32; 3]);
 
 static STATUS: Mutex<Option<HashMap<At, Text>>> = Mutex::new(None);
 static OBSERVED: Mutex<Option<HashMap<At, Text>>> = Mutex::new(None);
-static DEPARTURES: Mutex<Vec<Prediction>> = Mutex::new(Vec::new());
 
 fn put(map: &Mutex<Option<HashMap<At, Text>>>, dim: &str, pos: [i32; 3], value: Option<Text>) -> bool {
     let mut g = map.lock().unwrap();
@@ -76,11 +72,6 @@ pub fn observed_train(dim: &str, observer: [i32; 3], name: Option<Text>) {
     }
 }
 
-/// Every train's departure predictions (see the module docs).
-pub fn departures(predictions: Vec<Prediction>) {
-    *DEPARTURES.lock().unwrap() = predictions;
-}
-
 pub(super) fn status(dim: &str, pos: [i32; 3]) -> Option<Text> {
     STATUS.lock().unwrap().as_ref()?.get(&(dim.to_owned(), pos)).cloned()
 }
@@ -110,13 +101,17 @@ pub fn glob(filter: &str, name: &str) -> bool {
     true
 }
 
-/// `GlobalTrainDisplayData.prepare(filter, maxLines)`.
+/// `GlobalTrainDisplayData.prepare(filter, maxLines)` (T7's data: soonest first, then by name).
 fn prepare(filter: &str, max: usize) -> Vec<Prediction> {
-    let mut list: Vec<Prediction> = DEPARTURES.lock().unwrap().iter().filter(|p| glob(filter, &p.destination)).cloned().collect();
-    let key = |p: &Prediction| if p.ticks == -1 { i32::MAX } else if p.ticks < 200 { 0 } else { p.ticks };
-    list.sort_by(|a, b| key(a).cmp(&key(b)).then_with(|| a.train_name.plain().cmp(&b.train_name.plain())));
-    list.truncate(max);
-    list
+    crate::trains::navigation::display::prepare(filter, max)
+        .into_iter()
+        .map(|p| Prediction {
+            train_name: lit(p.train_name),
+            ticks: p.ticks,
+            schedule_title: lit(p.title),
+            destination: p.destination,
+        })
+        .collect()
 }
 
 /// `StationSummaryDisplaySource.provideFlapDisplayText`.

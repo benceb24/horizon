@@ -1107,6 +1107,10 @@ pub fn populate(src: Source, config: &mut Compound, station_name: Option<String>
         if config.get(&"NameColumn".into()).is_none() {
             config.insert("NameColumn".into(), Tag::Int(50));
         }
+        // An empty filter (the screen's first open shows no name yet) counts as unset.
+        if matches!(config.get(&"Filter".into()), Some(Tag::String(f)) if f.to_string_lossy().is_empty()) {
+            config.remove(&"Filter".into());
+        }
         if config.get(&"Filter".into()).is_none()
             && let Some(n) = station_name
         {

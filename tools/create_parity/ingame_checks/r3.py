@@ -433,8 +433,58 @@ def check_coloured_nixie():
     return out
 
 
+def check_station_board():
+    """A departure board at a station (T7's line): two stations on one line, a conducted train with
+    the schedule "T7HomeA, T7HomeB" (T7's check helpers). A link clicked on a 5x2 board and placed on
+    station A (station summary source; the filter starts as the station's name) lists the next
+    arrival there: the time and the train, heading on to T7HomeB."""
+    import math
+    from ingame_checks import t7
+    from ingame_checks.t4 import floor, lay_row, place_station
+    x, z = -6000, 7000
+    zl = z + 4
+    floor(x - 32, z, x + 132, z + 14)
+    lay_row(x - 30, x + 130, zl)
+    wait_ticks(10)
+    sa, stand_a, err = t7.place_station_facing(x, z, 'T7HomeA', 1)
+    sb = stand_b = None
+    if not err:
+        sb, stand_b, err = place_station(x + 96, z, 'T7HomeB')
+    if err:
+        return [('two stations are placed and named', False, err)]
+    built = t7.assemble_conducted(x + 96, z, sb, stand_b)
+    if built[0] is None:
+        return [('a conducted train is assembled at T7HomeB', False, str(built)[:300])]
+    train, front, off, _ = built
+    taken, details = t7.hand_over(train, math.floor(front[0] + off), zl, 'T7HomeA', 'T7HomeB')
+    out = [('the train takes the schedule (T7HomeA, T7HomeB)', taken, details)]
+    if not taken:
+        return out
+    b = board_row(x + 8, Y + 1, z + 10, 5, 2)
+    survival(('create:display_link', 4))
+    link = link_to(b, 'south', sa, 'south')
+    opened, s1 = configure(link, 'south', 'link_screen_station')
+    data = nbt(*link)
+    out.append(('a link on station A picks the station summary, filter T7HomeA',
+                opened and 'station_summary' in data and 'T7HomeA' in data, data[:300]))
+    # T7 rebuilds its predictions every 100 ticks.
+    board = ''
+    for _ in range(12):
+        wait_ticks(40)
+        board = text_of(b)
+        if 'T7HomeB' in board:
+            break
+    out.append(('the board lists the arriving train, heading on to T7HomeB', 'T7HomeB' in board, board[:700]))
+    look_at_board(b, 5, 2)
+    s2 = shot('board_station_summary')
+    cmd('gamemode creative')
+    out.append(('screenshots (look at them: the screen with the filter; the arrival on the board)',
+                s1 is not None and s1.exists() and s2.exists(), f'{s1} {s2}'))
+    return out
+
+
 CHECKS = {'r3_boards': check_boards, 'r3_stress': check_stress, 'r3_chest_list': check_chest_list,
           'r3_time': check_time, 'r3_boiler': check_boiler, 'r3_redstone': check_redstone,
           'r3_throughput': check_throughput, 'r3_sign_nixie': check_sign_nixie,
-          'r3_coloured_nixie': check_coloured_nixie}
+          'r3_coloured_nixie': check_coloured_nixie, 'r3_station_board': check_station_board}
 SMOKE = ['r3_stress']

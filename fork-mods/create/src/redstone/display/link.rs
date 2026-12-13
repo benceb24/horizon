@@ -350,7 +350,15 @@ pub fn configure(host: &mut dyn ServerHost, player: PlayerRef, dim: &str, pos: [
         } else {
             config
         };
-        sources::populate(src, &mut merged, None);
+        // `StationSummaryDisplaySource.populateData`: the filter starts as the station's name.
+        let station = host
+            .block_entity(level, source_pos(&*host, level, pos))
+            .and_then(|e| e.data(&*host))
+            .and_then(|d| match d.get(&"HorizonStationName".into()) {
+                Some(Tag::String(s)) => Some(s.to_string_lossy()),
+                _ => None,
+            });
+        sources::populate(src, &mut merged, station);
         data.insert(SOURCE.into(), Tag::Compound(merged));
     }
     let _ = entity.replace_data(host, data);
