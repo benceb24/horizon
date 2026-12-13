@@ -12,7 +12,7 @@ use crate::logistics::{arm, deployer};
 use crate::render::Models;
 
 /// The arm's and deployer's parts, all drawn as their files lie (`Dir::Up` forms).
-pub const PARTS: [(&str, &str); 23] = [
+pub const PARTS: [(&str, &str); 25] = [
     ("belt_casing_brass_start", "create:block/belt_casing/horizontal_start"),
     ("belt_casing_brass_middle", "create:block/belt_casing/horizontal_middle"),
     ("belt_casing_brass_end", "create:block/belt_casing/horizontal_end"),
@@ -36,6 +36,8 @@ pub const PARTS: [(&str, &str); 23] = [
     ("crafter_arrow", "create:block/mechanical_crafter/arrow"),
     ("crafter_belt_frame", "create:block/mechanical_crafter/belt"),
     ("crafter_belt", "create:block/mechanical_crafter/belt_animated"),
+    ("funnel_flap", "create:block/funnel/flap"),
+    ("belt_funnel_flap", "create:block/belt_funnel/flap"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
