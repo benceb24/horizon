@@ -162,7 +162,8 @@ impl PromiseQueue {
         self.by_item.is_empty()
     }
 
-    fn tick(&mut self) {
+    /// `tick`: every promise ages a tick.
+    pub fn tick(&mut self) {
         for (_, l) in &mut self.by_item {
             for p in l {
                 p.ticks_existed += 1;
@@ -171,7 +172,7 @@ impl PromiseQueue {
     }
 
     /// `write`: `{List: [{ticks_existed, promised_stack}]}`.
-    fn save(&self, host: &dyn Host) -> Compound {
+    pub fn save(&self, host: &dyn Host) -> Compound {
         let list = self
             .flatten(false)
             .iter()
@@ -187,7 +188,8 @@ impl PromiseQueue {
         c
     }
 
-    fn load(host: &dyn Host, c: &Compound) -> PromiseQueue {
+    /// `read`.
+    pub fn load(host: &dyn Host, c: &Compound) -> PromiseQueue {
         let mut q = PromiseQueue::default();
         if let Some(Tag::List(l)) = c.get(&"List".into()) {
             for t in l {
@@ -544,14 +546,14 @@ pub struct NetworkSummary {
 static CACHE: Mutex<Vec<(u128, bool, i64, NetworkSummary)>> = Mutex::new(Vec::new());
 
 /// The packager a link reaches (`getPackager`), and the inventory behind it.
-fn link_packager(host: &dyn Host, link: &Link) -> Option<(LevelRef, [i32; 3])> {
+pub fn link_packager(host: &dyn Host, link: &Link) -> Option<(LevelRef, [i32; 3])> {
     let level = host.level(&link.dim)?;
     let packager = super::link::packager_of(host, level, link.pos, link.power)?;
     Some((level, packager))
 }
 
 /// `getInventoryIdentifierFromLink`: the inventory behind the link's packager, if it has one.
-fn inventory_id(host: &dyn Host, link: &Link) -> Option<(String, [i32; 3])> {
+pub fn inventory_id(host: &dyn Host, link: &Link) -> Option<(String, [i32; 3])> {
     let (level, p) = link_packager(host, link)?;
     let at = packager::At::of(host, level, p)?;
     host.block_entity(level, at.target())?;
@@ -600,8 +602,17 @@ fn create_summary(host: &mut dyn ServerHost, id: u128, now: i64) -> NetworkSumma
 /// `getStockOf(freq, stack)`: how many of `stack` the network's links reach (no deduplication
 /// of shared inventories, as Create).
 pub fn stock_of(host: &mut dyn ServerHost, id: u128, stack: &ItemStack, now: i64) -> i32 {
+    stock_of_ignoring(host, id, stack, None, now)
+}
+
+/// `getStockOf(freq, stack, ignoredHandler)`: links on the inventory `ignore` (dimension and
+/// position, as [`inventory_id`]) count nothing.
+pub fn stock_of_ignoring(host: &mut dyn ServerHost, id: u128, stack: &ItemStack, ignore: Option<&(String, [i32; 3])>, now: i64) -> i32 {
     let mut sum = 0;
     for link in present(&*host, id, false, now) {
+        if ignore.is_some() && inventory_id(&*host, &link).as_ref() == ignore {
+            continue;
+        }
         if let Some((level, p)) = link_packager(&*host, &link) {
             sum += packager::summary(host, level, p).count_of(stack);
         }
@@ -669,6 +680,19 @@ pub fn broadcast(
 /// by priority, each link's packages numbered by the link's index in the order and the last
 /// link marked final.
 pub fn find_packagers(host: &mut dyn ServerHost, id: u128, order: &super::order::Order, address: &str, now: i64) -> Vec<PackagerRequests> {
+    find_packagers_ignoring(host, id, order, None, address, now)
+}
+
+/// `findPackagersForRequest(freq, order, ignoredHandler, address)`: links on the inventory
+/// `ignore` offer nothing (`getSummary(ignoredHandler)` is empty for them).
+pub fn find_packagers_ignoring(
+    host: &mut dyn ServerHost,
+    id: u128,
+    order: &super::order::Order,
+    ignore: Option<&(String, [i32; 3])>,
+    address: &str,
+    now: i64,
+) -> Vec<PackagerRequests> {
     let stacks: Vec<&Big> = order.stacks.iter().filter(|b| b.count > 0).collect();
     let all = present(&*host, id, true, now);
     let mut by_inventory: Vec<((String, [i32; 3]), Vec<Link>)> = Vec::new();
@@ -708,6 +732,9 @@ pub fn find_packagers(host: &mut dyn ServerHost, id: u128, order: &super::order:
                 trackers.push(false);
             }
             let Some((level, p)) = link_packager(&*host, link) else { continue };
+            if ignore.is_some() && inventory_id(&*host, link).as_ref() == ignore {
+                continue;
+            }
             let available_count = packager::summary(host, level, p).count_of(&entry.stack);
             if available_count == 0 {
                 continue;
