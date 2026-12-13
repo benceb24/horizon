@@ -24,8 +24,16 @@ pub const EXTENDO_GRIP: &str = "create:extendo_grip";
 
 /// The backtank items' keys, in `backtank::BACKTANKS` order (block drops have no `Host` to name
 /// an item by).
-/// Players who broke a block since the last level tick (see `block_drops`).
-static BROKEN_BY: std::sync::Mutex<Vec<u128>> = std::sync::Mutex::new(Vec::new());
+/// Entity ids of the causing entities of hits since the last level tick
+/// (`bufferLivingAttackEvent`: a player among them wears their grip).
+static HIT_BY: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// `lastActiveDamageSource`: the direct entity of the last hit, and whether that is a player
+/// (a `player_attack`), for the next knockback.
+static LAST_HIT: std::sync::Mutex<Option<(i32, bool)>> = std::sync::Mutex::new(None);
+
+/// The grip's item key (the combat hooks have no `Host` to name an item by).
+static GRIP_KEY: std::sync::OnceLock<mod_api::ItemKey> = std::sync::OnceLock::new();
 
 static BACKTANK_KEYS: std::sync::OnceLock<[mod_api::ItemKey; 2]> = std::sync::OnceLock::new();
 
@@ -89,7 +97,7 @@ impl ItemPart for CannonItem {
     }
 }
 
-/// The extendo grip's item behaviour: its bar, and wear for hits made with it.
+/// The extendo grip's item behaviour: its bar. Its wear is in the feature's hooks.
 struct GripItem;
 
 #[mod_api::horizon_part]
@@ -99,14 +107,10 @@ impl ItemPart for GripItem {
             *event.bar = bar;
         }
     }
+}
 
-    /// `bufferLivingAttackEvent`: a hit made by a player holding the grip wears it.
-    fn hurt_enemy(&self, host: &mut dyn ServerHost, event: &mut mod_api::HurtEnemyEvent<'_>) {
-        let _ = event;
-        if let Some(player) = host.players().acting_player() {
-            extendo::damage(host, player.entity());
-        }
-    }
+fn is_grip(stack: Option<&mod_api::ItemStack>) -> bool {
+    stack.is_some_and(|s| GRIP_KEY.get() == Some(&s.item()))
 }
 
 /// The backtank items: the air bar, and the air a placed block takes.
@@ -138,6 +142,7 @@ impl Feature for X1 {
         registrar.item_part(cannon, CannonItem);
         let grip = registrar.item_key(EXTENDO_GRIP);
         registrar.item_part(grip, GripItem);
+        let _ = GRIP_KEY.set(grip);
         let keys = backtank::BACKTANKS.map(|id| registrar.item_key(id));
         for key in keys {
             registrar.item_part(key, BacktankItem);
@@ -151,10 +156,14 @@ impl Feature for X1 {
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         cannon::tick(host, level);
-        let broken = std::mem::take(&mut *BROKEN_BY.lock().unwrap_or_else(|e| e.into_inner()));
-        for uuid in broken {
-            if let Some(player) = host.player(uuid) {
-                extendo::damage(host, player.entity());
+        let hits = std::mem::take(&mut *HIT_BY.lock().unwrap_or_else(|e| e.into_inner()));
+        if !hits.is_empty()
+            && let Some(players) = level.online_players(&*host)
+        {
+            for id in hits {
+                if let Some(player) = players.iter().find(|p| p.entity().id() as i32 == id) {
+                    extendo::damage(host, player.entity());
+                }
             }
         }
         extendo::tick(host, level);
@@ -200,13 +209,8 @@ impl Feature for X1 {
     }
 
     /// The broken block's item keeps its air (`CopyComponentsFunction` of `BACKTANK_AIR`) and its
-    /// other components (`BacktankBlock.getDrops`). A player holding the grip wears it.
+    /// other components (`BacktankBlock.getDrops`).
     fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockDropsEvent<'_>) -> Flow {
-        // `consumeDurabilityOnBreak`: no break hook reaches features with a server host, so the
-        // breaker is queued and its grip worn on the next level tick.
-        if let Some(uuid) = event.breaker {
-            BROKEN_BY.lock().unwrap_or_else(|e| e.into_inner()).push(uuid);
-        }
         let Some(block_id) = level.state_block(event.state).map(str::to_owned) else { return Flow::Continue };
         if backtank::is_backtank(&block_id)
             && let Some(data) = event.block_entity.and_then(|be| level.block_entity_data(be))
@@ -218,6 +222,48 @@ impl Feature for X1 {
                     drop.stack = backtank::stack_from_data(&drop.stack, &data);
                 }
             }
+        }
+        Flow::Continue
+    }
+
+    /// `consumeDurabilityOnBlockBreak` (lowest priority: only a break no one canceled).
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
+        if !event.cancelled
+            && let Some(player) = host.players().acting_player()
+        {
+            extendo::damage(host, player.entity());
+        }
+        Flow::Continue
+    }
+
+    /// `bufferLivingAttackEvent`: any hit a player causes (melee, arrow) wears the grip they
+    /// hold. The hook has no server host, so the causing entity is worn on the level tick.
+    fn living_incoming_damage(
+        &self,
+        _level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        let source = event.source;
+        *LAST_HIT.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((source.direct, source.damage_type == "minecraft:player_attack"));
+        if source.causing != 0 {
+            HIT_BY.lock().unwrap_or_else(|e| e.into_inner()).push(source.causing);
+        }
+        Flow::Continue
+    }
+
+    /// `attacksByExtendoGripHaveMoreKnockback`: the first push after a player's hit gets +2
+    /// strength while that player holds a grip.
+    fn living_knockback(
+        &self,
+        _level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingKnockbackEvent<'_>,
+    ) -> Flow {
+        let Some((direct, player)) = LAST_HIT.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return Flow::Continue;
+        };
+        if player && direct == event.attacker && (is_grip(event.attacker_main) || is_grip(event.attacker_off)) {
+            event.strength += 2.0;
         }
         Flow::Continue
     }

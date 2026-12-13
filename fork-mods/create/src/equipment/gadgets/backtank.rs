@@ -133,7 +133,7 @@ pub fn consume_air(host: &mut dyn ServerHost, living: LivingRef, slot: Equipment
 }
 
 /// `BacktankUtil.sendWarning`: a low or depleted warning when the air passes a threshold.
-/// Create shows it as a subtitle; Horizon has no title call for mods, so it goes on the action bar.
+/// A subtitle under an empty title, shown 10/40/10 ticks.
 fn warn(host: &mut dyn ServerHost, player: PlayerRef, air: f32, new: f32, threshold: f32) {
     if new > threshold || air <= threshold {
         return;
@@ -149,7 +149,7 @@ fn warn(host: &mut dyn ServerHost, player: PlayerRef, air: f32, new: f32, thresh
     let line = Text::literal("⚠ ")
         .with_style(styled(colour))
         .append(Text::translate(key, Vec::new()).with_style(styled(0xAAAAAA)));
-    let _ = player.action_bar(host, line);
+    let _ = player.title(host, &Text::literal(""), &line, [10, 40, 10]);
 }
 
 fn styled(rgb: u32) -> mod_api::text::TextStyle {
