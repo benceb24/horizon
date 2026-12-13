@@ -776,8 +776,10 @@ impl BlockPart for CreateBlock {
         level: &dyn LevelHost,
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
-        let placed = placement::rule_for(self.path, self.placement)
-            .and_then(|rule| placement::place(level, event, rule));
+        let placed = FEATURES
+            .iter()
+            .find_map(|f| f.state_for_placement(level, event))
+            .or_else(|| placement::rule_for(self.path, self.placement).and_then(|rule| placement::place(level, event, rule)));
         placement::with_water(level, event, placed)
     }
 
