@@ -6,21 +6,27 @@
 //! - [`girder`]: metal girders joining into beams and poles;
 //! - [`placard`]: shows an item and pulses when clicked with the same item;
 //! - [`clock`]: the cuckoo clocks, showing the time of day;
-//! - [`nozzle`]: spreads a fan's air in every direction.
+//! - [`nozzle`]: spreads a fan's air in every direction;
+//! - [`bracket`]: wooden and metal brackets on shafts and pipes;
+//! - [`bell`]: the peculiar and haunted bells (Create's `equipment/bell`), with soul pulses;
+//! - [`templates`]: Create's rules on the metal scaffolding and ladders.
 
+pub mod bell;
+pub mod bracket;
 pub mod clock;
 pub mod doors;
 pub mod girder;
 pub mod nozzle;
 pub mod placard;
+pub mod templates;
 
 use mod_api::{Registrar, RegistrationContext};
 
 use crate::features::{Feature, KineticBlock, Part};
 
 /// The doors' and the clock's partial models.
-static PARTS: [Part; 10] = {
-    let mut all = [doors::PARTS[0]; 10];
+static PARTS: [Part; 12] = {
+    let mut all = [doors::PARTS[0]; 12];
     let mut i = 0;
     while i < 4 {
         all[i] = doors::PARTS[i];
@@ -28,6 +34,10 @@ static PARTS: [Part; 10] = {
     }
     while i < 10 {
         all[i] = clock::PARTS[i - 4];
+        i += 1;
+    }
+    while i < 12 {
+        all[i] = bell::PARTS[i - 10];
         i += 1;
     }
     all
@@ -47,12 +57,32 @@ impl Feature for Decoration {
         doors::register(registrar);
         placard::register(registrar);
         nozzle::register(registrar);
+        bell::register(registrar);
+        templates::register(registrar);
         let key = registrar.block_key("create:metal_girder");
         registrar.block_part(key, girder::GirderBlock);
     }
 
     fn level_tick(&self, host: &mut dyn mod_api::ServerHost, level: mod_api::LevelRef) {
         placard::level_tick(host, level);
+        bracket::level_tick(host, level);
+        bell::level_tick(host, level);
+    }
+
+    fn register_particle_providers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterParticleProvidersEvent<'_>) {
+        bell::register_particle_providers(event);
+    }
+
+    fn use_item_on_block(&self, host: mod_api::HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> mod_api::Flow {
+        bracket::use_item_on_block(host, event)
+    }
+
+    fn wrench(&self, host: &mut dyn mod_api::ServerHost, click: &mod_api::BlockClick<'_>) -> Option<mod_api::InteractionResult> {
+        bracket::wrench(host, click)
+    }
+
+    fn left_click_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
+        placard::left_click_block(host, event)
     }
 
     fn parts(&self) -> &'static [Part] {

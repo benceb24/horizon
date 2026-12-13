@@ -305,6 +305,99 @@ impl Checklist {
     }
 }
 
+impl Checklist {
+    /// `createWrittenClipboard`: a read-only written clipboard, 7 entries a page, each line with
+    /// the item as its icon (and the amount still missing), finished ones ticked.
+    pub fn written_clipboard(&self, host: &dyn ServerHost) -> Option<ItemStack> {
+        use crate::equipment::storage::clipboard::{self, Content, Entry, Type};
+        let stack = ItemStack::new(key(host, clipboard::ID)?, 1)?;
+        let mut pages: Vec<Vec<Entry>> = Vec::new();
+        let mut current: Vec<Entry> = Vec::new();
+        let line = |checked: bool, raw: Tag, text: String, icon: Option<(&str, u32)>| {
+            let mut e = Entry::new(checked, &text);
+            e.raw = Some(raw);
+            if let Some((id, amount)) = icon {
+                let mut c = Compound::new();
+                c.insert("id".into(), Tag::String(id.into()));
+                c.insert("count".into(), Tag::Int(1));
+                e.icon = Some(c);
+                e.item_amount = amount as i32;
+            }
+            e
+        };
+        if self.blocks_not_loaded {
+            let raw = color(translate("create.materialChecklist.blocksNotLoaded", vec![]), "red");
+            current.push(line(false, raw, "Blocks not loaded".into(), None));
+        }
+        let mut keys: Vec<&String> = self.required.keys().chain(self.damage_required.keys()).collect();
+        keys.sort();
+        keys.dedup();
+        let name_of = |id: &str| Text::translate(description_id(host, id), Vec::new()).render(host);
+        keys.sort_by_key(|id| name_of(id).to_lowercase());
+        let mut written = 0;
+        let mut completed = Vec::new();
+        for id in &keys {
+            let mut amount = self.required_amount(host, id) as i64;
+            amount -= self.gathered.get(*id).copied().unwrap_or(0) as i64;
+            if amount <= 0 {
+                completed.push(*id);
+                continue;
+            }
+            if written == 7 {
+                written = 0;
+                current.push(line(false, color(literal(">>>"), "dark_gray"), ">>>".into(), None));
+                pages.push(std::mem::take(&mut current));
+            }
+            written += 1;
+            let raw = clipboard_entry(host, id, amount as u32, true);
+            current.push(line(false, raw, format!("{} x{amount}", name_of(id)), Some((id.as_str(), amount as u32))));
+        }
+        for id in completed {
+            if written == 7 {
+                written = 0;
+                current.push(line(true, color(literal(">>>"), "dark_green"), ">>>".into(), None));
+                pages.push(std::mem::take(&mut current));
+            }
+            written += 1;
+            let amount = self.required_amount(host, id);
+            let raw = clipboard_entry(host, id, amount, false);
+            current.push(line(true, raw, format!("{} x{amount}", name_of(id)), Some((id.as_str(), 0))));
+        }
+        pages.push(current);
+        let content = Content { kind: Type::Written, pages, read_only: true, ..Content::default() };
+        let mut stack = clipboard::with_content(&stack, Some(&content));
+        let mut patch = Compound::new();
+        let mut name = match translate("create.materialChecklist", vec![]) {
+            Tag::Compound(c) => c,
+            _ => Compound::new(),
+        };
+        name.insert("italic".into(), Tag::Byte(0));
+        patch.insert("minecraft:custom_name".into(), Tag::Compound(name));
+        let _ = stack.apply_components(&patch);
+        Some(stack)
+    }
+}
+
+/// `MaterialChecklist.entry(item, amount, unfinished, false)`: the name (green when finished),
+/// then the amount and the stacks on their own line.
+fn clipboard_entry(host: &dyn Host, id: &str, amount: u32, unfinished: bool) -> Tag {
+    let name = translate(&description_id(host, id), vec![]);
+    let mut root = match literal("") {
+        Tag::Compound(c) => c,
+        _ => Compound::new(),
+    };
+    root.insert(
+        "extra".into(),
+        Tag::List(vec![
+            name,
+            color(literal(&format!("\n x{amount}")), "black"),
+            color(literal(&format!(" | {}\u{25a4} +{}", amount / 64, amount % 64)), "gray"),
+        ]),
+    );
+    let root = Tag::Compound(root);
+    if unfinished { root } else { color(root, "dark_green") }
+}
+
 /// An item's translation key (`getDescriptionId`): `block.` for a block's own item.
 pub fn description_id(host: &dyn Host, id: &str) -> String {
     let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));

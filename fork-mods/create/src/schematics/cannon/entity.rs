@@ -789,9 +789,12 @@ impl Cannon<'_> {
                 }
                 self.rt.dont_update_checklist = true;
                 let input = self.slot(SLOT_BOOK_IN).cloned();
-                self.set_slot(SLOT_BOOK_IN, input.and_then(|s| s.shrink(1)));
+                self.set_slot(SLOT_BOOK_IN, input.clone().and_then(|s| s.shrink(1)));
                 let count = self.slot(SLOT_BOOK_OUT).map(|s| s.count()).unwrap_or(0) + 1;
-                let book = self.rt.checklist.written_book(host).map(|mut b| {
+                // A clipboard in gives a clipboard checklist (`createWrittenClipboard`).
+                let clipboard = input.as_ref().is_some_and(|s| s.item().id(&*host) == crate::equipment::storage::clipboard::ID);
+                let written = if clipboard { self.rt.checklist.written_clipboard(host) } else { self.rt.checklist.written_book(host) };
+                let book = written.map(|mut b| {
                     let _ = b.set_count(count);
                     b
                 });

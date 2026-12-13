@@ -66,9 +66,36 @@ def worn_air():
     return int(m.group(1)) if m else None
 
 
-def fire_at(target, wait=1.5):
+def server_look_reached(target, timeout=3.0):
+    """Waits until the server has the player's new look at `target` (the client sends it with its
+    next movement packet; under load a click right after `look-at` could fire along the old one)."""
+    import math
+    end = time.time() + timeout
+    while time.time() < end:
+        pos = re.findall(r'(-?\d+(?:\.\d+)?)d', cmd('data get entity @s Pos'))
+        rot = re.findall(r'(-?\d+(?:\.\d+)?)f', cmd('data get entity @s Rotation'))
+        if len(pos) == 3 and len(rot) == 2:
+            dx, dy, dz = target[0] - float(pos[0]), target[1] - (float(pos[1]) + 1.62), target[2] - float(pos[2])
+            yaw = math.degrees(math.atan2(-dx, dz))
+            pitch = math.degrees(-math.atan2(dy, math.hypot(dx, dz)))
+            dyaw = (float(rot[0]) - yaw + 180) % 360 - 180
+            if abs(dyaw) < 2 and abs(float(rot[1]) - pitch) < 2:
+                return True
+        time.sleep(0.1)
+    return False
+
+
+def fire_at(target, wait=1.5, settle=True):
     ctl('look-at', *target)
     time.sleep(0.4)
+    if settle and not server_look_reached(target):
+        # The look never reached the server (dropped while a teleport was unconfirmed): turn the
+        # player there server-side, then aim the client again.
+        cmd(f'tp @s ~ ~ ~ facing {target[0]} {target[1]} {target[2]}')
+        time.sleep(0.4)
+        ctl('look-at', *target)
+        time.sleep(0.4)
+        server_look_reached(target)
     ctl('mouse', 'right', 'click')
     time.sleep(wait)
 
@@ -89,7 +116,7 @@ def check_cannon():
     time.sleep(0.5)
     before = health('@e[type=pig,limit=1]')
     fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=0.15)
-    fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=1.5)  # inside the 15-tick reload: no shot
+    fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=1.5, settle=False)  # inside the 15-tick reload: no shot
     after = health('@e[type=pig,limit=1]')
     out.append(('a potato takes 5 health from a pig; a second click inside the reload fires nothing',
                 before == 10 and after == 5 and count_of('minecraft:potato') == 15,

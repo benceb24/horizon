@@ -184,7 +184,12 @@ pub fn can_connect_to(host: &mut dyn ServerHost, level: LevelRef, npos: Pos, d: 
     let Some(t) = describe(&id, &|k| props.get(k).cloned()) else {
         return false;
     };
-    t.pipe || t.open_at(opposite(d))
+    if t.pipe {
+        // `canConnectTo`: a bracketed pipe joins only along its straight axis.
+        let axis = crate::kinetics::geometry::Dir::from_offset(crate::fluids::dir_vec(d)).map(|d| d.axis());
+        return axis.is_none_or(|a| crate::decoration::bracket::pipe_joins(&*host, level, npos, a));
+    }
+    t.open_at(opposite(d))
 }
 
 /// `FluidPipeBlock.updateBlockState`: each side connects to what it can; a pipe with one
@@ -225,7 +230,7 @@ pub fn refresh_pipe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> boo
     let Some(t) = transport_at(&*host, level, pos) else {
         return false;
     };
-    if !t.pipe {
+    if !t.pipe || crate::decoration::bracket::pipe_frozen(&*host, level, pos) {
         return false;
     }
     let preferred = t.connections().next().unwrap_or(Direction::North);

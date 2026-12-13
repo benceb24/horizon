@@ -480,6 +480,10 @@ def block_declaration(name, bs_props, tprops, info):
     if own is None:
         raise SystemExit(f"{name}: template {template} is not in the prepared data")
     decl = {"template": template}
+    if template == "minecraft:scaffolding":
+        # The engine's scaffolding collision rule is keyed to the vanilla block; without this
+        # flag a metal scaffolding has no collision shape and every placement is "obstructed".
+        decl["scaffolding_collision"] = True
     props = {}
     if info:
         if "hardness" in info:

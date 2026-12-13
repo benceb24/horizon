@@ -130,10 +130,16 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        Some(copy_keys(&event.entity.nbt, &[logistics::filter::FILTER]))
+        Some(copy_keys(&event.entity.nbt, &[logistics::filter::FILTER, decoration::bracket::BRACKET]))
+    }
+
+    /// `FluidPipeBlock.onRemove`: a bracket pops out.
+    fn pre_remove_side_effects(&self, _level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::PreRemoveSideEffectsEvent<'_>) {
+        decoration::bracket::removed([event.pos.x, event.pos.y, event.pos.z], &event.entity.nbt);
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        decoration::bracket::draw(host, event);
         render_logistics::draw_filters(host, event);
         event.draw.keep();
     }
@@ -1687,6 +1693,7 @@ impl BlockEntityPart for KineticEntity {
         event: &mut mod_api::PreRemoveSideEffectsEvent<'_>,
     ) {
         let _ = level;
+        decoration::bracket::removed([event.pos.x, event.pos.y, event.pos.z], &event.entity.nbt);
         // `destroy`: what the arm or deployer holds (and the deployer's overflow), the saw's
         // items, what the crushing wheels hold.
         spill_removed(
@@ -1771,6 +1778,7 @@ impl BlockEntityPart for KineticEntity {
             contraptions::clockwork::HOUR_RATE,
             contraptions::clockwork::MINUTE_STRUCTURE,
             "Pointer", // `FluidValveBlockEntity.pointer`, drawn by `render::draw_valve_pointer`
+            decoration::bracket::BRACKET,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1863,6 +1871,7 @@ impl BlockEntityPart for KineticEntity {
         } else {
             &event.entity.nbt
         };
+        decoration::bracket::draw(host, event);
         render::draw(host, &self.models, event.pos, event.state, nbt, &mut *event.draw);
         render_logistics::draw_filters(host, event);
         render_logistics::draw_saw_items(host, event);
