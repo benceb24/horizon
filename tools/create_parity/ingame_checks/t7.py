@@ -331,7 +331,8 @@ def check_two_trains():
             ('Es', x + 128, zs, zs - 2, zs - 2), ('E1', x + 156, zl, zl + 2, zl + 2)]:
         sigs[name + '>'] = put_sig(tx, tz, 1, tx - 1, fz_east)
         sigs[name + '<'] = put_sig(tx, tz, -1, tx + 1, fz_west)
-    placed = {k: block(*p) for k, p in sigs.items()}
+    # The server's block entity (the client's block view can lag behind the first placement).
+    placed = {k: nbt(*p, 'id') for k, p in sigs.items()}
     missing = {k: v for k, v in placed.items() if 'track_signal' not in v}
     dirs = {k: re.search(r'data: (\d)b', nbt(*p, 'TargetDirection')) for k, p in sigs.items()}
     dirs = {k: (m.group(1) if m else None) for k, m in dirs.items()}
