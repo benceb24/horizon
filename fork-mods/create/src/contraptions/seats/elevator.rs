@@ -1379,7 +1379,8 @@ fn draw_pulley(_host: &dyn ClientHost, event: &mut mod_api::BlockEntitySubmitEve
         .unwrap_or(Dir::North);
     let nbt = &event.entity.nbt;
     let running = get_bool(nbt, RUNNING);
-    let offset = if running { get_f32(nbt, OFFSET) } else { 0.0 };
+    // Between the last two offsets the server sent (`getInterpolatedOffset`).
+    let offset = if running { (get_f32(nbt, OFFSET) + get_f32(nbt, MOVED) * event.draw.partial()).max(0.0) } else { 0.0 };
     let draw = &mut *event.draw;
     let opts = mod_api::TerrainModelOptions::default;
     if let Some(coil) = models.get("elevator_coil", facing) {
@@ -1423,6 +1424,11 @@ pub static PARTS: &[crate::features::Part] = &[
     ("elevator_belt", "create:block/elevator_pulley/rope", Dir::North),
     ("elevator_belt_half", "create:block/elevator_pulley/rope_half", Dir::North),
 ];
+
+/// Whether an elevator pulley's belt moves (its block entity data): it is drawn every frame.
+pub fn moving(nbt: &Compound) -> bool {
+    get_bool(nbt, RUNNING) && get_f32(nbt, MOVED) != 0.0
+}
 
 /// Whether a structure is an elevator's (`ElevatorContraption`).
 pub fn is_elevator(info: &mod_api::MovingStructureInfo) -> bool {

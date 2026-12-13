@@ -2,12 +2,12 @@
 //!
 //! Create's `SeatEntity` is an invisible entity of its own that the sitter rides. A wasm mod has
 //! no entity types of its own, so a seat here is a `minecraft:interaction` (risk 7 of the plan),
-//! tagged [`TAG`], `0.25` wide and no height, [`LIFT`] above the seat block's bottom: a player
-//! riding it sits where Create's seat puts them (`SeatEntity.positionRider`: the seat's 0.35
-//! passenger point, 1/16 up, less the rider's own vehicle attachment), and so does a pig.
+//! tagged [`TAG`], `0.25` wide and [`HEIGHT`] tall, on the seat block's bottom: a player riding
+//! it sits where Create's seat puts them (`SeatEntity.positionRider`: the seat's 0.35 passenger
+//! point, 1/16 up, less the rider's own vehicle attachment), and so does a pig.
 //!
-//! The engine's area queries don't list interaction entities, so the seats are kept by UUID in
-//! the world's data ([`SEATS`]), with where each was last seen.
+//! The seats on a block are found with `entities_in`; every seat is also kept by UUID in the
+//! world's data ([`SEATS`]) so that each is ticked (emptied, broken, put back) wherever it is.
 //!
 //! On a contraption a seat's entity is kept on the structure with the engine's
 //! `structure_attach_entity`, made when someone sits down and dropped when they leave. Its tag
@@ -24,9 +24,9 @@ pub const TAG: &str = "create.seat";
 /// The tag of a seat kept on a structure: this, then its id.
 const ON: &str = "create.seat.on.";
 
-/// How far above the seat block's bottom the seat entity is: Create's seat (0.35 tall) seats its
-/// rider 1/16 above its passenger point; an interaction of no height seats it where it is.
-const LIFT: f64 = 0.4125;
+/// The seat entity's height: Create's seat (0.35 tall) seats its rider 1/16 above its passenger
+/// point; an interaction seats its rider's feet 0.6 below its top, so 0.4125 puts them as Create.
+const HEIGHT: f32 = 0.4125;
 const WIDTH: f32 = 0.25;
 
 /// The seat entities of the world, by level: UUID and where each was last seen.
@@ -106,21 +106,6 @@ fn remember(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) {
     SEATS.with_mut(&*host, |l| l.seats.push((dim, uuid, pos)));
 }
 
-/// The loaded seat entities of `level` and where they are.
-fn seats_of_level(host: &dyn ServerHost, level: LevelRef) -> Vec<(EntityRef, [f64; 3])> {
-    let dim = level.dimension_id();
-    SEATS.with(host, |l| {
-        l.seats
-            .iter()
-            .filter(|(d, _, _)| d == dim)
-            .filter_map(|(_, u, _)| {
-                let e = host.entity_by_uuid(mod_api::EntityUuid(*u))?;
-                Some((e, e.position(host)?))
-            })
-            .collect()
-    })
-}
-
 /// `DyeColor`, in Create's `AllBlocks.SEATS` order.
 pub const COLOURS: [&str; 16] = [
     "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple",
@@ -149,10 +134,14 @@ fn is_seat_entity(host: &dyn Host, e: EntityRef) -> bool {
 
 /// The seat entities in the block at `pos` (`level.getEntitiesOfClass(SeatEntity.class, new AABB(pos))`).
 pub fn seats_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Vec<EntityRef> {
-    seats_of_level(host, level)
+    let lo = pos.map(f64::from);
+    let hi = pos.map(|v| f64::from(v) + 1.0);
+    level
+        .entities_in(host, lo, hi)
+        .unwrap_or_default()
         .into_iter()
-        .filter(|(_, at)| at.map(|v| v.floor() as i32) == pos)
-        .map(|(e, _)| e)
+        .filter(|e| is_seat_entity(host, *e))
+        .filter(|e| e.position(host).is_some_and(|at| at.map(|v| v.floor() as i32) == pos))
         .collect()
 }
 
@@ -210,7 +199,7 @@ fn in_entity_tag(host: &dyn Host, id: &str, tag: &str) -> bool {
 fn summon(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3], extra: Option<&str>) -> Option<EntityRef> {
     let mut nbt = mod_api::Compound::new();
     nbt.insert("width".into(), Tag::Float(WIDTH.to_bits()));
-    nbt.insert("height".into(), Tag::Float(0f32.to_bits()));
+    nbt.insert("height".into(), Tag::Float(HEIGHT.to_bits()));
     let mut tags = vec![Tag::String(TAG.into())];
     if let Some(t) = extra {
         tags.push(Tag::String(t.into()));
@@ -224,7 +213,7 @@ fn summon(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3], extra: Optio
 
 /// `SeatBlock.sitDown`: `entity` sits on the seat block at `pos`.
 pub fn sit(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], entity: EntityRef) -> bool {
-    let at = [pos[0] as f64 + 0.5, pos[1] as f64 + LIFT, pos[2] as f64 + 0.5];
+    let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
     let Some(seat) = summon(host, level, at, None) else {
         return false;
     };
@@ -332,7 +321,7 @@ fn structure_of(host: &dyn Host, e: EntityRef) -> Option<(MovingStructureId, Str
 
 /// Where a seat at `local` keeps its entity on the structure.
 fn seat_point(local: [i32; 3]) -> [f64; 3] {
-    [local[0] as f64 + 0.5, local[1] as f64 + LIFT, local[2] as f64 + 0.5]
+    [local[0] as f64 + 0.5, local[1] as f64, local[2] as f64 + 0.5]
 }
 
 /// The seat entity kept at the seat `local` of structure `sid`, if any.
@@ -590,6 +579,11 @@ fn tick_seat(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) -> boo
             }
             return true;
         }
+        // Right after a load the engine attaches the seat again once both are back: wait while the
+        // structure is there.
+        if host.structure_info(sid).is_some() {
+            return true;
+        }
         // The structure was put back: onto the seat block it landed on (`addPassengersToWorld`).
         let _ = seat.remove_tag(host, &tag);
         let Some(at) = seat.position(&*host) else {
@@ -597,7 +591,7 @@ fn tick_seat(host: &mut dyn ServerHost, level: LevelRef, seat: EntityRef) -> boo
         };
         let pos = at.map(|v| v.floor() as i32);
         if is_seat(&block_id(&*host, level, pos)) && !riders.is_empty() {
-            let to = [pos[0] as f64 + 0.5, pos[1] as f64 + LIFT, pos[2] as f64 + 0.5];
+            let to = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
             let _ = seat.teleport_to(host, to, None);
             for r in &riders {
                 if r.vehicle(&*host) != Some(seat) {

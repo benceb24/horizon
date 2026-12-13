@@ -206,50 +206,58 @@ def check_seat_carried():
 
 def check_controls():
     """Contraption controls on a piston's drill contraption: a click mid-run switches the drill off (it
-    leaves the stone in its way, Create's status message shows), another click switches it back on."""
+    passes through the stone in its way without breaking it, as Create's collision lets actors pass and
+    the switched-off drill does no work; Create's status message shows), another click switches it back
+    on and it breaks the next stone."""
     x, z = 3080, 0
     cmd('ride @s dismount')
     arena(x, z)
     r = z + 6
-    for i in (1, 2, 3):
+    for i in range(-2, 4):
         cmd(f'setblock {x + i} {Y} {r} create:piston_extension_pole[facing=east]')
     cmd(f'setblock {x + 4} {Y} {r} create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
     cmd(f'setblock {x + 5} {Y} {r} minecraft:slime_block')
     cmd(f'setblock {x + 5} {Y + 1} {r} create:contraption_controls[facing=north]')
     cmd(f'setblock {x + 6} {Y} {r} create:mechanical_drill[facing=east]')
     cmd(f'setblock {x + 9} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 12} {Y} {r} minecraft:stone')
     to_hand_empty()
     ctl('tp', x + 5.5, Y, r - 2.5)
     time.sleep(0.5)
     cmd(f'setblock {x + 4} {Y} {r + 1} create:shaft[axis=z]')
-    cmd(f'setblock {x + 4} {Y} {r + 2} create:creative_motor[facing=north]{{ScrollValue:16}}')
-    wait_ticks(20)
-    off = offset_of(x + 4, Y, r) or 0.0
-    ctl('tp', x + 5.5 + off, Y, r - 2.5)
-    time.sleep(0.3)
-    ctl('look-at', x + 5.5 + off, Y + 1.6, r)
-    time.sleep(0.2)
-    ctl('mouse', 'right', 'click')
-    wait_ticks(3)
-    status = action_bar()
-    out = [('a click on the moving controls switches the actors off', 'off' in status.lower() or 'deactivat' in status.lower()
-            or 'toggle' in status.lower(), status)]
+    cmd(f'setblock {x + 4} {Y} {r + 2} create:creative_motor[facing=north]{{ScrollValue:32}}')
+    wait_ticks(10)
+
+    def click_controls():
+        off = offset_of(x + 4, Y, r) or 0.0
+        ctl('tp', x + 5.5 + off, Y, r - 2.5)
+        time.sleep(0.3)
+        off = offset_of(x + 4, Y, r) or 0.0
+        ctl('look-at', x + 5.5 + off + 0.1, Y + 1.6, r)
+        time.sleep(0.1)
+        ctl('mouse', 'right', 'click')
+        wait_ticks(3)
+        return action_bar()
+
+    status = click_controls()
+    out = [('a click on the moving controls switches the actors off', 'off' in status.lower(), status)]
     shot('controls_off')
+    passed = None
+    for _ in range(40):
+        wait_ticks(5)
+        o = offset_of(x + 4, Y, r) or 0.0
+        if o >= 3.6:
+            passed = o
+            break
+    stone = block(x + 9, Y, r)
+    out.append(('switched off, the drill goes through the stone without breaking it',
+                passed is not None and stone == 'minecraft:stone', f'offset {passed} {stone}'))
+    status2 = click_controls()
+    out.append(('a second click switches the actors back on', 'on' in status2.lower() and 'off' not in status2.lower(),
+                status2))
     wait_ticks(160)
-    stone = block(x + 9, Y, r)
-    out.append(('switched off, the drill leaves the stone in its way', stone == 'minecraft:stone', stone))
-    off = offset_of(x + 4, Y, r) or 0.0
-    ctl('tp', x + 5.5 + off, Y, r - 2.5)
-    time.sleep(0.5)
-    ctl('look-at', x + 5.5 + off, Y + 1.6, r)
-    time.sleep(0.2)
-    ctl('mouse', 'right', 'click')
-    wait_ticks(3)
-    status2 = action_bar()
-    wait_ticks(200)
-    stone = block(x + 9, Y, r)
-    out.append(('a second click switches it on and the drill breaks the stone', stone != 'minecraft:stone',
-                f'{status2} {stone}'))
+    stone2 = block(x + 12, Y, r)
+    out.append(('switched on, the drill breaks the next stone', stone2 != 'minecraft:stone', stone2))
     return out
 
 
