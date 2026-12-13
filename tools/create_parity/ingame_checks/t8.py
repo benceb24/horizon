@@ -127,7 +127,7 @@ def check_schedule():
     click(l + 46 + 18 + 8, t + 198 + 8)
     click(l + 54 + 8, t + 88 + 8)
     click(lx + 29 + 12, ly + 3)
-    for k in ('backspace', 'backspace', 'delete', 'delete'):
+    for k in ('right', 'right', 'right', 'backspace', 'backspace', 'backspace'):
         ctl('key', k, 'tap', check=False)
     ctl('type', '32')
     time.sleep(0.3)
