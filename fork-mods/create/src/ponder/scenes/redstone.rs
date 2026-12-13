@@ -1,5 +1,5 @@
 //! Create's `RedstoneScenes, RedstoneScenes2` (P4b), transliterated (see `status/p3.md`).
-#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, clippy::all)]
+#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, unused_parens, clippy::all)]
 
 use crate::ponder::prelude::*;
 use super::packager::DEFAULT_BOX;
@@ -32,8 +32,6 @@ pub fn sticker(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().toggle_redstone_power(redstone.clone());
       scene.world().modify_block(stickerPos, move |s| *s = s.clone().with("extended", true), false);
       scene.effects().indicate_redstone(buttonPos);
-      scene.world().modify_block_entity_nbt(stickerSelect.clone(), StickerBlockEntity.class, nbt -> {
-      });
       scene.idle(20);
       scene.world().toggle_redstone_power(redstone.clone());
       scene.idle(20);
@@ -56,8 +54,6 @@ pub fn sticker(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().toggle_redstone_power(redstone.clone());
       scene.world().modify_block(stickerPos, move |s| *s = s.clone().with("extended", false), false);
       scene.effects().indicate_redstone(buttonPos);
-      scene.world().modify_block_entity_nbt(stickerSelect.clone(), StickerBlockEntity.class, nbt -> {
-      });
       scene.idle(20);
       scene.world().toggle_redstone_power(redstone.clone());
       scene.idle(20);
@@ -263,7 +259,7 @@ pub fn powered_latch(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().toggle_redstone_power(util.from_to(4, 1, 2, 3, 1, 2));
       let mut bb = Aabb::of(circuitPos).inflate(-0.48, -0.45, -0.05).move_by(0.575, -0.45, 0.0);
       scene.overlay().chase_bounding_box_outline(Palette::Green, bb, bb, 40);
-      scene.overlay().show_text(40).colored(Palette::Green).text("Signals at the back switch it on").place_near_target().point_at(bb.get_center());
+      scene.overlay().show_text(40).colored(Palette::Green).text("Signals at the back switch it on").place_near_target().point_at(bb.center());
       scene.idle(60);
       scene.effects().indicate_redstone(util.at(2, 1, 0));
       scene.world().toggle_redstone_power(util.from_to(2, 1, 0, 2, 1, 1));
@@ -275,7 +271,7 @@ pub fn powered_latch(scene: &mut SceneBuilder<'_>, util: &Util) {
       let mut bb2 = Aabb::of(circuitPos).inflate(-0.05, -0.45, -0.48).move_by(0.0, -0.45, -0.575);
       scene.overlay().chase_bounding_box_outline(Palette::Red, bb, bb, 40);
       scene.overlay().chase_bounding_box_outline(Palette::Red, bb2, bb2, 40);
-      scene.overlay().show_text(40).colored(Palette::Red).text("Signals from the side switch it back off").place_near_target().point_at(bb2.get_center());
+      scene.overlay().show_text(40).colored(Palette::Red).text("Signals from the side switch it back off").place_near_target().point_at(bb2.center());
       scene.idle(50);
       scene.add_keyframe();
       scene.idle(10);
@@ -313,7 +309,7 @@ pub fn powered_toggle_latch(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().toggle_redstone_power(util.from_to(4, 1, 2, 3, 1, 2));
       let mut bb = Aabb::of(circuitPos).inflate(-0.48, -0.45, -0.05).move_by(0.575, -0.45, 0.0);
       scene.overlay().chase_bounding_box_outline(Palette::Green, bb, bb, 40);
-      scene.overlay().show_text(40).colored(Palette::Green).text("Signals at the back will toggle its state").place_near_target().point_at(bb.get_center());
+      scene.overlay().show_text(40).colored(Palette::Green).text("Signals at the back will toggle its state").place_near_target().point_at(bb.center());
       scene.idle(60);
       scene.effects().indicate_redstone(buttonPos);
       scene.world().toggle_redstone_power(util.from_to(4, 1, 2, 0, 1, 2));
@@ -321,7 +317,7 @@ pub fn powered_toggle_latch(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(30);
       scene.world().toggle_redstone_power(util.from_to(4, 1, 2, 3, 1, 2));
       scene.overlay().chase_bounding_box_outline(Palette::Red, bb, bb, 40);
-      scene.overlay().show_text(30).colored(Palette::Red).text("...on and back off").place_near_target().point_at(bb.get_center());
+      scene.overlay().show_text(30).colored(Palette::Red).text("...on and back off").place_near_target().point_at(bb.center());
       scene.idle(50);
       scene.add_keyframe();
       scene.idle(10);
@@ -342,7 +338,7 @@ pub fn powered_toggle_latch(scene: &mut SceneBuilder<'_>, util: &Util) {
 pub fn analog_lever(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.title("analog_lever", "Controlling signals using the Analog Lever");
       scene.configure_base_plate(0, 0, 5);
-      let mut wireLocations = new BlockPos[]{
+      let mut wireLocations: [Pos; 15] = [
          util.at(2, 1, 1),
          util.at(2, 1, 0),
          util.at(1, 1, 0),
@@ -358,7 +354,7 @@ pub fn analog_lever(scene: &mut SceneBuilder<'_>, util: &Util) {
          util.at(4, 1, 3),
          util.at(4, 1, 2),
          util.at(4, 1, 1)
-      };
+      ];
       let mut leverSelection = util.from_to(2, 1, 2, 2, 2, 2);
       let mut lamp = util.position(4, 1, 0);
       let mut leverPos = util.at(2, 2, 2);
@@ -376,7 +372,6 @@ pub fn analog_lever(scene: &mut SceneBuilder<'_>, util: &Util) {
          .attach_key_frame()
          .point_at(leverVec);
       scene.idle(70);
-      let mut power = RedStoneWireBlock.POWER;
       scene.overlay().show_controls(leverVec, Pointing::Down, 40).right_click();
       scene.idle(7);
 
@@ -384,8 +379,8 @@ pub fn analog_lever(scene: &mut SceneBuilder<'_>, util: &Util) {
          scene.idle(2);
          let mut state = i + 1;
          scene.world().modify_block_entity_nbt(leverSelection.clone(), move |nbt| put_int(nbt, "State", state));
-         scene.world().modify_block(wireLocations[i], move |s| s.set_value(power, 8 - state), false);
-         scene.effects().indicate_redstone(wireLocations[i]);
+         scene.world().modify_block(wireLocations[i as usize], move |s| s.set("power", (8 - state).to_string()), false);
+         scene.effects().indicate_redstone(wireLocations[i as usize]);
       }
 
       scene.idle(20);
@@ -399,13 +394,13 @@ pub fn analog_lever(scene: &mut SceneBuilder<'_>, util: &Util) {
          let mut state = i - 1;
          if (i > 4) {
             scene.world().modify_block_entity_nbt(leverSelection.clone(), move |nbt| put_int(nbt, "State", state));
-            scene.effects().indicate_redstone(wireLocations[state]);
+            scene.effects().indicate_redstone(wireLocations[state as usize]);
          }
 
-         scene.world().modify_block(wireLocations[i], move |s| s.set_value(power, if state > 2 { 0 } else { 3 } - state), false);
+         scene.world().modify_block(wireLocations[i as usize], move |s| s.set("power", (if state > 2 { 0 } else { 3 - state }).to_string()), false);
       }
 
-      scene.world().modify_block(wireLocations[0], move |s| s.set_value(power, 4), false);
+      scene.world().modify_block(wireLocations[0 as usize], move |s| s.set("power", (4).to_string()), false);
       scene.idle(20);
       scene.overlay().show_text(60).attach_key_frame().text("Right-click while Sneaking to decrease the power output again").place_near_target().point_at(leverVec);
       scene.idle(70);
@@ -417,10 +412,10 @@ pub fn analog_lever(scene: &mut SceneBuilder<'_>, util: &Util) {
          let mut state = i + 1;
          if (i >= 4) {
             scene.world().modify_block_entity_nbt(leverSelection.clone(), move |nbt| put_int(nbt, "State", state));
-            scene.effects().indicate_redstone(wireLocations[i]);
+            scene.effects().indicate_redstone(wireLocations[i as usize]);
          }
 
-         scene.world().modify_block(wireLocations[i], move |s| s.set_value(power, 16 - state), false);
+         scene.world().modify_block(wireLocations[i as usize], move |s| s.set("power", (16 - state).to_string()), false);
       }
 
       scene.world().toggle_redstone_power(lamp.clone());
@@ -458,17 +453,18 @@ pub fn nixie_tube(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().show_section(tubes.clone(), Dir::Down);
       scene.idle(20);
       let mut clipboard = item("create:clipboard");
-      clipboard.set(AllDataComponents.CLIPBOARD_CONTENT, ClipboardContent.EMPTY.set_type(ClipboardOverrides.ClipboardType.WRITTEN));
+      // Create shows a written clipboard (`ClipboardContent` type WRITTEN); here a plain one.
       scene.overlay().show_controls(vadd(centerTube, [1.0, 0.35, 0.0]), Pointing::Down, 40).right_click().with_item(clipboard.clone());
       scene.idle(7);
-      let mut component = Component.literal("CREATE");
 
       for i in 0..3 {
          let mut index = i;
-         scene.world().modify_block_entity_nbt(util.position(3 - i, 1, 3), NixieTubeBlockEntity.class, nbt -> {
-            nbt.put_string("RawCustomText", component.get_string());
-            nbt.put_string("CustomText", Serializer.to_json(component, scene.world().get_holder_lookup_provider()));
-            nbt.put_int("CustomTextIndex", index);
+         // `Component.literal("CREATE")`, saved as its text.
+         scene.world().modify_block_entity_nbt(util.position(3 - i, 1, 3), move |nbt| {
+            nbt.remove(&"RedstoneStrength".into());
+            nbt.insert("RawCustomText".into(), mod_api::Tag::String("CREATE".into()));
+            nbt.insert("CustomText".into(), mod_api::Tag::String("CREATE".into()));
+            put_int(nbt, "CustomTextIndex", index);
          });
       }
 
@@ -491,7 +487,7 @@ pub fn nixie_tube(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world()
          .set_blocks(
             util.from_to(1, 1, 3, 3, 1, 3),
-            AllBlocks.NIXIE_TUBES.get(DyeColor.BLUE).get_default_state().with("facing", "west"),
+            State::new("create:blue_nixie_tube").with("facing", "west"),
             false
          );
       scene.idle(10);
@@ -533,13 +529,13 @@ pub fn redstone_link(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(60);
       scene.overlay().show_controls(link2Vec, Pointing::Up, 40).right_click().while_sneaking();
       scene.idle(7);
-      scene.world().modify_block(link2Pos, move |s| s.cycle(RedstoneLinkBlock.RECEIVER), true);
+      scene.world().cycle_block_property(link2Pos, "receiver");
       scene.idle(10);
       scene.overlay().show_text(50).text("Right-click while Sneaking to toggle receive mode").place_near_target().point_at(link2Vec);
       scene.idle(60);
       scene.overlay().show_controls(link3Vec, Pointing::Up, 40).right_click().with_item(item("create:wrench"));
       scene.idle(7);
-      scene.world().modify_block(link3Pos, move |s| s.cycle(RedstoneLinkBlock.RECEIVER), true);
+      scene.world().cycle_block_property(link3Pos, "receiver");
       scene.idle(10);
       scene.overlay().show_text(50).text("A simple Right-click with a Wrench can do the same").place_near_target().point_at(link3Vec);
       scene.idle(70);
@@ -571,8 +567,8 @@ pub fn redstone_link(scene: &mut SceneBuilder<'_>, util: &Util) {
       let mut bottom3Slot = vadd(link3Vec, [0.0, -0.2, 0.0]);
       scene.add_keyframe();
       scene.idle(10);
-      scene.overlay().show_filter_slot_input(frontSlot, Dir::Up, 100);
-      scene.overlay().show_filter_slot_input(backSlot, Dir::Up, 100);
+      scene.overlay().show_filter_slot_input_side(frontSlot, Dir::Up, 100);
+      scene.overlay().show_filter_slot_input_side(backSlot, Dir::Up, 100);
       scene.idle(10);
       scene.overlay().show_text(50).text("Placing items in the two slots can specify a Frequency").place_near_target().point_at(backSlot);
       scene.idle(60);
@@ -582,41 +578,23 @@ pub fn redstone_link(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.overlay().show_controls(frontSlot, Pointing::Up, 30).with_item(iron.clone());
       scene.idle(7);
       scene.overlay().show_controls(backSlot, Pointing::Down, 30).with_item(sapling.clone());
-      scene.world()
-         .modify_block_entity_nbt(
-            link1Select.clone(), RedstoneLinkBlockEntity.class, nbt -> nbt.put("FrequencyLast", iron.save_optional(scene.world().get_holder_lookup_provider()))
-         );
+      scene.world().set_be_stack(link1Select.clone(), "FrequencyLast", Some(iron.clone()));
       scene.idle(7);
-      scene.world()
-         .modify_block_entity_nbt(
-            link1Select.clone(), RedstoneLinkBlockEntity.class, nbt -> nbt.put("FrequencyFirst", sapling.save_optional(scene.world().get_holder_lookup_provider()))
-         );
+      scene.world().set_be_stack(link1Select.clone(), "FrequencyFirst", Some(sapling.clone()));
       scene.idle(20);
       scene.overlay().show_controls(bottom2Slot, Pointing::Up, 30).with_item(iron.clone());
       scene.idle(7);
       scene.overlay().show_controls(top2Slot, Pointing::Down, 30).with_item(sapling.clone());
-      scene.world()
-         .modify_block_entity_nbt(
-            link2Select.clone(), RedstoneLinkBlockEntity.class, nbt -> nbt.put("FrequencyLast", iron.save_optional(scene.world().get_holder_lookup_provider()))
-         );
+      scene.world().set_be_stack(link2Select.clone(), "FrequencyLast", Some(iron.clone()));
       scene.idle(7);
-      scene.world()
-         .modify_block_entity_nbt(
-            link2Select.clone(), RedstoneLinkBlockEntity.class, nbt -> nbt.put("FrequencyFirst", sapling.save_optional(scene.world().get_holder_lookup_provider()))
-         );
+      scene.world().set_be_stack(link2Select.clone(), "FrequencyFirst", Some(sapling.clone()));
       scene.idle(20);
       scene.overlay().show_controls(bottom3Slot, Pointing::Up, 30).with_item(gold.clone());
       scene.idle(7);
       scene.overlay().show_controls(top3Slot, Pointing::Down, 30).with_item(sapling.clone());
-      scene.world()
-         .modify_block_entity_nbt(
-            link3Select.clone(), RedstoneLinkBlockEntity.class, nbt -> nbt.put("FrequencyLast", gold.save_optional(scene.world().get_holder_lookup_provider()))
-         );
+      scene.world().set_be_stack(link3Select.clone(), "FrequencyLast", Some(gold.clone()));
       scene.idle(7);
-      scene.world()
-         .modify_block_entity_nbt(
-            link3Select.clone(), RedstoneLinkBlockEntity.class, nbt -> nbt.put("FrequencyFirst", sapling.save_optional(scene.world().get_holder_lookup_provider()))
-         );
+      scene.world().set_be_stack(link3Select.clone(), "FrequencyFirst", Some(sapling.clone()));
       scene.idle(20);
       scene.world().toggle_redstone_power(redstone.clone());
       scene.effects().indicate_redstone(leverPos);
@@ -746,27 +724,25 @@ pub fn rose_quartz_lamp(scene: &mut SceneBuilder<'_>, util: &Util) {
 pub fn pulse_timer(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.title("pulse_timer", "Redstone output of the Pulse Timer");
       scene.configure_base_plate(0, 0, 5);
-      CreateSceneBuilder.WorldInstructions world = scene.world();
-      let mut select = util.select();
-      world.show_section(select.layer(0), Dir::Up);
+      scene.world().show_section(util.layer(0), Dir::Up);
       let mut circuitPos = util.at(2, 1, 2);
       let mut leverPos = util.at(4, 1, 2);
       let mut circuitTop = vadd(util.block_surface(circuitPos, Dir::Down), [0.0, 0.1875, 0.0]);
-      world.modify_block_entity_nbt(select.position(circuitPos), move |nbt| put_int(nbt, "ScrollValue", 30));
-      world.show_section(select.from_to(1, 1, 2, 0, 1, 2), Dir::Up);
+      scene.world().modify_block_entity_nbt(util.position_at(circuitPos), move |nbt| put_int(nbt, "ScrollValue", 30));
+      scene.world().show_section(util.from_to(1, 1, 2, 0, 1, 2), Dir::Up);
       scene.idle(10);
-      world.show_section(select.position(circuitPos), Dir::Down);
+      scene.world().show_section(util.position_at(circuitPos), Dir::Down);
       scene.idle(8);
 
       for i in 0..1 {
          scene.idle(12);
-         world.cycle_block_property(circuitPos, "powering");
-         world.toggle_redstone_power(select.from_to(1, 1, 2, 0, 1, 2));
+         scene.world().cycle_block_property(circuitPos, "powering");
+         scene.world().toggle_redstone_power(util.from_to(1, 1, 2, 0, 1, 2));
          scene.idle(2);
-         world.cycle_block_property(circuitPos, "powering");
-         world.toggle_redstone_power(select.position(1, 1, 2));
+         scene.world().cycle_block_property(circuitPos, "powering");
+         scene.world().toggle_redstone_power(util.position(1, 1, 2));
          scene.idle(1);
-         world.toggle_redstone_power(select.position(0, 1, 2));
+         scene.world().toggle_redstone_power(util.position(0, 1, 2));
          scene.idle(15);
       }
 
@@ -774,13 +750,13 @@ pub fn pulse_timer(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(13);
 
       for i in 0..3 {
-         world.cycle_block_property(circuitPos, "powering");
-         world.toggle_redstone_power(select.from_to(1, 1, 2, 0, 1, 2));
+         scene.world().cycle_block_property(circuitPos, "powering");
+         scene.world().toggle_redstone_power(util.from_to(1, 1, 2, 0, 1, 2));
          scene.idle(2);
-         world.cycle_block_property(circuitPos, "powering");
-         world.toggle_redstone_power(select.position(1, 1, 2));
+         scene.world().cycle_block_property(circuitPos, "powering");
+         scene.world().toggle_redstone_power(util.position(1, 1, 2));
          scene.idle(1);
-         world.toggle_redstone_power(select.position(0, 1, 2));
+         scene.world().toggle_redstone_power(util.position(0, 1, 2));
          scene.idle(27);
       }
 
@@ -788,17 +764,17 @@ pub fn pulse_timer(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.overlay().show_controls(circuitTop, Pointing::Down, 60).right_click();
       scene.idle(10);
       scene.overlay().show_text(60).text("Using the value panel, the time interval can be configured").attach_key_frame().place_near_target().point_at(circuitTop);
-      world.modify_block_entity_nbt(select.position(circuitPos), move |nbt| put_int(nbt, "ScrollValue", 100));
+      scene.world().modify_block_entity_nbt(util.position_at(circuitPos), move |nbt| put_int(nbt, "ScrollValue", 100));
       scene.idle(70);
-      world.show_section(select.from_to(3, 1, 2, 4, 1, 2), Dir::West);
+      scene.world().show_section(util.from_to(3, 1, 2, 4, 1, 2), Dir::West);
       scene.idle(20);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.from_to(1, 1, 2, 0, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.from_to(1, 1, 2, 0, 1, 2));
       scene.idle(2);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.position(1, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.position(1, 1, 2));
       scene.idle(1);
-      world.toggle_redstone_power(select.position(0, 1, 2));
+      scene.world().toggle_redstone_power(util.position(0, 1, 2));
       scene.idle(10);
       scene.effects().indicate_redstone(leverPos);
       scene.world().toggle_redstone_power(util.from_to(4, 1, 2, 2, 1, 2));
@@ -810,15 +786,15 @@ pub fn pulse_timer(scene: &mut SceneBuilder<'_>, util: &Util) {
          .place_near_target()
          .point_at(util.top_of_xyz(4, 0, 2));
       scene.idle(70);
-      world.hide_section(select.from_to(3, 1, 2, 4, 1, 2), Dir::East);
+      scene.world().hide_section(util.from_to(3, 1, 2, 4, 1, 2), Dir::East);
       scene.idle(5);
-      world.cycle_block_property(circuitPos, "powered");
-      world.hide_section(select.position(0, 1, 2), Dir::West);
+      scene.world().cycle_block_property(circuitPos, "powered");
+      scene.world().hide_section(util.position(0, 1, 2), Dir::West);
       scene.idle(10);
       scene.overlay().show_controls(vadd(circuitTop, [-0.375, 0.0, 0.375]), Pointing::Down, 60).right_click();
       scene.idle(10);
-      world.cycle_block_property(circuitPos, "inverted");
-      world.toggle_redstone_power(select.position(1, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "inverted");
+      scene.world().toggle_redstone_power(util.position(1, 1, 2));
       scene.overlay()
          .show_text(60)
          .text("Right-click the circuit base to invert the output")
@@ -826,16 +802,16 @@ pub fn pulse_timer(scene: &mut SceneBuilder<'_>, util: &Util) {
          .place_near_target()
          .point_at(vadd(circuitTop, [-0.375, 0.0, 0.375]));
       scene.idle(70);
-      let mut link = world.show_independent_section(select.position(0, 1, 4), Dir::East);
-      world.move_section(link, util.of(0.0, 0.0, -2.0), 0);
+      let mut link = scene.world().show_independent_section(util.position(0, 1, 4), Dir::East);
+      scene.world().move_section(link, util.of(0.0, 0.0, -2.0), 0);
       scene.idle(10);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.from_to(1, 1, 2, 0, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.from_to(1, 1, 2, 0, 1, 2));
       scene.idle(3);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.position(1, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.position(1, 1, 2));
       scene.idle(1);
-      world.toggle_redstone_power(select.position(0, 1, 2));
+      scene.world().toggle_redstone_power(util.position(0, 1, 2));
       scene.idle(10);
       scene.overlay()
          .show_text(80)
@@ -843,25 +819,37 @@ pub fn pulse_timer(scene: &mut SceneBuilder<'_>, util: &Util) {
          .place_near_target()
          .point_at(util.center_of_xyz(0, 1, 2));
       scene.idle(86);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.from_to(1, 1, 2, 0, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.from_to(1, 1, 2, 0, 1, 2));
       scene.idle(3);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.position(1, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.position(1, 1, 2));
       scene.idle(1);
-      world.toggle_redstone_power(select.position(0, 1, 2));
+      scene.world().toggle_redstone_power(util.position(0, 1, 2));
       scene.idle(10);
       scene.mark_as_finished();
       scene.idle(86);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.from_to(1, 1, 2, 0, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.from_to(1, 1, 2, 0, 1, 2));
       scene.idle(3);
-      world.cycle_block_property(circuitPos, "powering");
-      world.toggle_redstone_power(select.position(1, 1, 2));
+      scene.world().cycle_block_property(circuitPos, "powering");
+      scene.world().toggle_redstone_power(util.position(1, 1, 2));
       scene.idle(1);
-      world.toggle_redstone_power(select.position(0, 1, 2));
+      scene.world().toggle_redstone_power(util.position(0, 1, 2));
 }
 
 
 pub fn register(r: &mut Registry) {
+    r.for_components(&["sticker"]).add_story_board("sticker", sticker, &[CONTRAPTION_ASSEMBLY]);
+    r.for_components(&["redstone_contact"]).add_story_board("redstone_contact", contact, &[]);
+    r.for_components(&["pulse_extender"]).add_story_board("pulse_extender", pulse_extender, &[]);
+    r.for_components(&["pulse_repeater"]).add_story_board("pulse_repeater", pulse_repeater, &[]);
+    r.for_components(&["powered_latch"]).add_story_board("powered_latch", powered_latch, &[]);
+    r.for_components(&["powered_toggle_latch"]).add_story_board("powered_toggle_latch", powered_toggle_latch, &[]);
+    r.for_components(&["analog_lever"]).add_story_board("analog_lever", analog_lever, &[]);
+    r.for_components(&["nixie_tube"]).add_story_board("nixie_tube", nixie_tube, &[]);
+    r.for_components(&["redstone_link"]).add_story_board("redstone_link", redstone_link, &[]);
+    // `RedstoneScenes2`.
+    r.for_components(&["rose_quartz_lamp"]).add_story_board("rose_quartz_lamp", rose_quartz_lamp, &[]);
+    r.for_components(&["pulse_timer"]).add_story_board("pulse_timer", pulse_timer, &[]);
 }

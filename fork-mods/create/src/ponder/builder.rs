@@ -1525,16 +1525,18 @@ impl World<'_, '_> {
     }
     /// `modifyBlockEntity(pos, X.class, be -> ...)` for a stack field: `key` holds the stack (empty
     /// removes it).
-    pub fn set_be_stack(self, pos: Pos, key: &'static str, stack: Option<Item>) {
+    pub fn set_be_stack(self, sel: Selection, key: &'static str, stack: Option<Item>) {
         self.0.add_once(move |p, host| {
             let tag = stack.as_ref().and_then(|s| s.stack(host)).and_then(|s| s.to_nbt(host));
-            let Some(nbt) = p.level.nbt_mut(pos) else { return };
-            match tag {
-                Some(t) => {
-                    nbt.insert(key.into(), mod_api::Tag::Compound(t));
-                }
-                None => {
-                    nbt.remove(&key.into());
+            for pos in sel.iter() {
+                let Some(nbt) = p.level.nbt_mut(pos) else { continue };
+                match &tag {
+                    Some(t) => {
+                        nbt.insert(key.into(), mod_api::Tag::Compound(t.clone()));
+                    }
+                    None => {
+                        nbt.remove(&key.into());
+                    }
                 }
             }
         });
@@ -1735,4 +1737,46 @@ impl Effects<'_, '_> {
         let e = Emitter::WithinBlockSpace(EmitKind::Dust { argb: 0xFF9FD8FF, size: 0.06 }, [0.0, 0.02, 0.0]);
         Effects(self.0).emit_particles(at, e, 6.0, 1);
     }
+}
+
+impl World<'_, '_> {
+    /// The weighted ejector's `State` set now (`NBTHelper.writeEnum(nbt, "State", ...)`), with
+    /// the scene time the lid's drawing counts from (`HorizonLidTime`).
+    pub fn ejector_state(self, sel: Selection, state: &'static str) {
+        use crate::logistics::more::ejector::{LID_TIME, STATE};
+        self.0.add_once(move |p, _| {
+            let time = p.time as i64;
+            for pos in sel.iter() {
+                if let Some(nbt) = p.level.nbt_mut(pos) {
+                    nbt.insert(STATE.into(), mod_api::Tag::String(state.into()));
+                    nbt.insert(LID_TIME.into(), mod_api::Tag::Long(time));
+                }
+            }
+        });
+    }
+    /// `EjectorBlockEntity.activateDeferred`: the lid flips up (`LAUNCHING`), and a tick later it
+    /// winds back down (`RETRACTING`), as the ejector's tick does. Items in the ejector aren't
+    /// thrown here (Ponder's level ticks the ejector; the port's scenes don't).
+    pub fn ejector_activate(self, pos: Pos) {
+        use crate::logistics::more::ejector::{LID_TIME, STATE};
+        self.0.add_instruction(Instruction::ticking(
+            false,
+            2,
+            Rc::new(move |p: &mut Play, _: &dyn ClientHost, step: Step| {
+                let time = p.time as i64;
+                let Some(nbt) = p.level.nbt_mut(pos) else { return };
+                let state = if step.first { "LAUNCHING" } else if step.remaining == 0 { "RETRACTING" } else { return };
+                nbt.insert(STATE.into(), mod_api::Tag::String(state.into()));
+                nbt.insert(LID_TIME.into(), mod_api::Tag::Long(time));
+            }),
+        ));
+    }
+}
+
+impl World<'_, '_> {
+    /// `setDisplayBoardText`: `FlapDisplayBlockEntity.applyTextManually(line, text)`. The port
+    /// has no display board drawing yet (R3), so the text isn't shown; the scene still plays.
+    pub fn set_display_board_text(self, _pos: Pos, _line: i32, _text: &str) {}
+    /// `dyeDisplayBoard`: `setColour(line, color)`. Not drawn yet, as above.
+    pub fn dye_display_board(self, _pos: Pos, _line: i32, _color: &str) {}
 }

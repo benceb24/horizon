@@ -1,5 +1,5 @@
 //! Create's `DetectorScenes` (P4b), transliterated (see `status/p3.md`).
-#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, clippy::all)]
+#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, unused_parens, clippy::all)]
 
 use crate::ponder::prelude::*;
 use super::packager::DEFAULT_BOX;
@@ -343,4 +343,6 @@ pub fn threshold_switch(scene: &mut SceneBuilder<'_>, util: &Util) {
 
 
 pub fn register(r: &mut Registry) {
+    r.for_components(&["content_observer"]).add_story_board("smart_observer", smart_observer, &[]);
+    r.for_components(&["stockpile_switch"]).add_story_board("threshold_switch", threshold_switch, &[]);
 }

@@ -1,5 +1,5 @@
 //! Create's `ElevatorScenes` (P4b), transliterated (see `status/p3.md`).
-#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, clippy::all)]
+#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, unused_parens, clippy::all)]
 
 use crate::ponder::prelude::*;
 use crate::ponder::builder::{flip_dir, fluid_particle, jitter, pipe_axis_state, simple_particle};
@@ -232,7 +232,7 @@ pub fn elevator(scene: &mut SceneBuilder<'_>, util: &Util) {
          .point_at(util.block_surface(util.at(3, 6, 2), Dir::West))
          .text("Right-Clicking the assembled pulley will turn the cabin back into blocks");
       scene.idle(90);
-      scene.world().show_section_and_merge(util.from_to(doorPos, offset(doorPos, Dir::Up, 1)), Dir::Down, elevatorLink);
+      scene.world().show_section_and_merge(util.from_to_at(doorPos, offset(doorPos, Dir::Up, 1)), Dir::Down, elevatorLink);
       scene.idle(20);
       scene.overlay().show_controls(util.block_surface(util.at(3, 6, 2), Dir::North), Pointing::Right, 60).right_click();
       scene.idle(7);
@@ -297,7 +297,7 @@ pub fn elevator(scene: &mut SceneBuilder<'_>, util: &Util) {
          .text("This can be useful to trigger doors or special effects upon arrival");
       scene.idle(90);
       scene.world()
-         .set_block(nixiePos, AllBlocks.NIXIE_TUBES.get(DyeColor.GREEN).get_default_state().with("facing", "west"), false);
+         .set_block(nixiePos, State::new("create:green_nixie_tube").with("facing", "west"), false);
       scene.world().move_section(camLink, util.of(0.0, -13.0, 0.0), 20);
       scene.world().move_section(pulleyLink, util.of(0.0, -13.0, 0.0), 20);
       scene.world().move_section(elevatorLink, util.of(0.0, -13.0, 0.0), 20);
@@ -312,11 +312,7 @@ pub fn elevator(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(15);
       scene.world().show_section_and_merge(util.position_at(linkPos), Dir::Down, camLink);
       scene.world().flash_display_link(linkPos);
-      scene.world().modify_block_entity_nbt(util.position_at(nixiePos), NixieTubeBlockEntity.class, nbt -> {
-         let mut component = Component.literal("0.0");
-         nbt.put_string("RawCustomText", component.get_string());
-         nbt.put_string("CustomText", Serializer.to_json(component, scene.world().get_holder_lookup_provider()));
-      });
+      set_nixie_text(scene, nixiePos, "0.0");
       scene.overlay()
          .show_text(90)
          .place_near_target()
@@ -339,11 +335,7 @@ pub fn elevator(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().toggle_redstone_power(topInput.clone());
       scene.idle(10);
       scene.world().flash_display_link(linkPos);
-      scene.world().modify_block_entity_nbt(util.position_at(nixiePos), NixieTubeBlockEntity.class, nbt -> {
-         let mut component = Component.literal("1.0");
-         nbt.put_string("RawCustomText", component.get_string());
-         nbt.put_string("CustomText", Serializer.to_json(component, scene.world().get_holder_lookup_provider()));
-      });
+      set_nixie_text(scene, nixiePos, "1.0");
       scene.idle(40);
       scene.world().cycle_block_property(topContact, "calling");
       scene.world().cycle_block_property(topContact, "powering");
@@ -352,11 +344,7 @@ pub fn elevator(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().cycle_block_property(doorPos, "visible");
       scene.world().cycle_block_property(offset(doorPos, Dir::Up, 1), "visible");
       scene.world().flash_display_link(linkPos);
-      scene.world().modify_block_entity_nbt(util.position_at(nixiePos), NixieTubeBlockEntity.class, nbt -> {
-         let mut component = Component.literal("2.0");
-         nbt.put_string("RawCustomText", component.get_string());
-         nbt.put_string("CustomText", Serializer.to_json(component, scene.world().get_holder_lookup_provider()));
-      });
+      set_nixie_text(scene, nixiePos, "2.0");
 }
 
 pub fn multi_rope(scene: &mut SceneBuilder<'_>, util: &Util) {
@@ -422,5 +410,21 @@ pub fn multi_rope(scene: &mut SceneBuilder<'_>, util: &Util) {
 }
 
 
+/// The nixie tube's text set to `Component.literal(text)` (`RawCustomText`, `CustomText`).
+fn set_nixie_text(scene: &mut SceneBuilder<'_>, pos: Pos, text: &'static str) {
+    scene.world().modify_block_entity_nbt(util_position(pos), move |nbt| {
+        nbt.remove(&"RedstoneStrength".into());
+        nbt.insert("RawCustomText".into(), mod_api::Tag::String(text.into()));
+        nbt.insert("CustomText".into(), mod_api::Tag::String(text.into()));
+    });
+}
+
+fn util_position(pos: Pos) -> Selection {
+    Selection::of(pos)
+}
+
 pub fn register(r: &mut Registry) {
+    r.for_components(&["elevator_pulley"])
+        .add_story_board("elevator_pulley/elevator", elevator, &[])
+        .add_story_board("elevator_pulley/multi_rope", multi_rope, &[]);
 }

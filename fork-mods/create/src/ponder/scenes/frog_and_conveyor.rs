@@ -1,5 +1,5 @@
 //! Create's `FrogAndConveyorScenes` (P4b), transliterated (see `status/p3.md`).
-#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, clippy::all)]
+#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, unused_parens, clippy::all)]
 
 use crate::ponder::prelude::*;
 use super::packager::DEFAULT_BOX;

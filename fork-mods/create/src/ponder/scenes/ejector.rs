@@ -1,5 +1,5 @@
 //! Create's `EjectorScenes` (P4b), transliterated (see `status/p3.md`).
-#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, clippy::all)]
+#![allow(non_snake_case, unused_mut, unused_variables, unused_imports, unused_parens, clippy::all)]
 
 use crate::ponder::prelude::*;
 use crate::ponder::builder::{flip_dir, fluid_particle, jitter, pipe_axis_state, simple_particle};
@@ -32,10 +32,8 @@ pub fn ejector(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.overlay().show_controls(util.top_of(ejectorPos), Pointing::Down, 50).right_click().with_item(asStack.clone());
       scene.idle(7);
       scene.world().set_kinetic_speed(ejectorS.clone(), 0.0);
-      scene.world().modify_block_entity_nbt(ejectorS.clone(), EjectorBlockEntity.class, nbt -> {
-         NBTHelper.write_enum(nbt, "State", EjectorBlockEntity.State.RETRACTING);
-         nbt.put_float("ForceAngle", 1.0);
-      });
+      // `State` RETRACTING with `ForceAngle` 1: the lid starts up and winds down.
+      scene.world().ejector_state(ejectorS.clone(), "RETRACTING");
       scene.world().show_section(ejectorS.clone(), Dir::Down);
       scene.idle(10);
       scene.overlay()
@@ -120,7 +118,7 @@ pub fn ejector(scene: &mut SceneBuilder<'_>, util: &Util) {
       let mut input = vadd(util.block_surface(ejectorPos, Dir::West), [0.0, -0.125, 0.0]);
       let mut topOfSlot = vadd(input, [0.0, 0.125, 0.0]);
       scene.overlay().show_controls(topOfSlot, Pointing::Down, 60).right_click();
-      scene.overlay().show_filter_slot_input(input, Dir::West, 80);
+      scene.overlay().show_filter_slot_input_side(input, Dir::West, 80);
       scene.idle(10);
       scene.overlay()
          .show_text(80)
@@ -147,7 +145,7 @@ pub fn ejector(scene: &mut SceneBuilder<'_>, util: &Util) {
       }
 
       scene.idle(20);
-      scene.world().create_item_on_belt_like(beltPos, Dir::Up, copperBlock.copy_with_count(15));
+      scene.world().create_item_on_belt_like(beltPos, Dir::Up, items(&copperBlock.id, 15));
       scene.idle(80);
       scene.world().hide_section(util.from_to(5, 1, 0, 4, 1, 1), Dir::Up);
       scene.world().hide_section(util.position(5, 0, 1), Dir::Down);
@@ -156,7 +154,7 @@ pub fn ejector(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.add_keyframe();
       let mut birb = scene.special().create_birb(vadd(util.top_of(ejectorPos), [0.0, -0.1875, 0.0]), ParrotPose::Flappy);
       scene.idle(15);
-      scene.world().modify_block_entity(ejectorPos, EjectorBlockEntity.class, ejector -> ejector.activate_deferred());
+      scene.world().ejector_activate(ejectorPos);
       scene.special().move_parrot(birb, util.of(-2.0, 3.0, 0.0), 5);
       scene.special().rotate_parrot(birb, 0.0, 720.0, 0.0, 21);
       scene.idle(5);
@@ -212,7 +210,7 @@ pub fn split_y(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(110);
       let mut input = vsub(util.block_surface(ejectorPos, Dir::North), [0.0, 0.125, 0.0]);
       let mut topOfSlot = vadd(input, [0.0, 0.125, 0.0]);
-      scene.overlay().show_filter_slot_input(input, Dir::North, 80);
+      scene.overlay().show_filter_slot_input_side(input, Dir::North, 80);
       scene.idle(10);
       scene.overlay()
          .show_text(80)
@@ -326,4 +324,8 @@ pub fn redstone(scene: &mut SceneBuilder<'_>, util: &Util) {
 
 
 pub fn register(r: &mut Registry) {
+    r.for_components(&["weighted_ejector"])
+        .add_story_board("weighted_ejector/eject", ejector, &[])
+        .add_story_board("weighted_ejector/split", split_y, &[])
+        .add_story_board("weighted_ejector/redstone", redstone, &[]);
 }
