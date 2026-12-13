@@ -61,13 +61,8 @@ def bar_fill(png):
     return max(lit) + 1 if lit else 0
 
 
-_QUIET = []
-
-
 def give_items():
-    if not _QUIET:  # once: a second set prints an error line in chat
-        cmd('gamerule send_command_feedback false')
-        _QUIET.append(True)
+    cmd('gamerule send_command_feedback false')  # `settle()` turns it back on after each check
     cmd('clear @s')
     for i, item in enumerate(ITEMS):
         cmd(f'item replace entity @s inventory.{i} with {item} 1')
