@@ -16,12 +16,16 @@ use std::sync::OnceLock;
 use mod_api::{ClientHost, LevelRef, ParticleKey, ParticleOptions, Registrar, ServerHost, SoundPlay, SoundSource};
 
 pub mod air_flow;
+pub mod animate;
+pub mod basin;
 pub mod client;
 pub mod indicators;
 pub mod machines;
 pub mod probe;
 pub mod rand;
 pub mod sounds;
+pub mod steam;
+pub mod wind;
 
 /// A Create sound (`AllSoundEvents.SoundEntry`).
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +68,9 @@ pub fn play_ui(host: &dyn ClientHost, sound: Sound, pitch: f32) {
     let Some((id, _, _)) = sound.events.first() else { return };
     // `SimpleSoundInstance.forUI(sound, pitch)` plays at a quarter volume.
     let play = SoundPlay::ui(id).with_pitch(pitch).with_volume(0.25);
-    let _ = host.play_local_sound(&play, 0);
+    if host.play_local_sound(&play, 0).is_some() {
+        probe::client_sound(id);
+    }
 }
 
 /// The vanilla particle types the port asks for at start.
@@ -99,9 +105,12 @@ pub const PARTICLES: &[&str] = &[
     "minecraft:item",
     "minecraft:block",
     "minecraft:dripping_lava",
+    "minecraft:soul",
     // Create's own (`AllParticleTypes`), drawn from `assets/create/particles`.
     "create:air_flow",
     "create:rotation_indicator",
+    "create:steam_jet",
+    "create:basin_fluid",
 ];
 
 static KEYS: OnceLock<Vec<(&'static str, ParticleKey)>> = OnceLock::new();
@@ -160,6 +169,8 @@ impl crate::features::Feature for Fx {
     ) {
         event.providers.register("create:air_flow".into(), std::sync::Arc::new(air_flow::AirFlow));
         event.providers.register("create:rotation_indicator".into(), std::sync::Arc::new(indicators::Indicator));
+        event.providers.register("create:steam_jet".into(), std::sync::Arc::new(steam::SteamJet));
+        event.providers.register("create:basin_fluid".into(), std::sync::Arc::new(basin::BasinFluid));
     }
 
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {

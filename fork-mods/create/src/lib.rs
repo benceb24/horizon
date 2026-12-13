@@ -243,6 +243,7 @@ impl BlockEntityPart for SteamEngineEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        fx::steam::seen_engine(host, event.pos, event.draw.animation_time());
         render::draw_steam_engine(host, &self.models, event.pos, &mut *event.draw);
     }
 }
@@ -2048,6 +2049,7 @@ impl BlockEntityPart for BasinEntity {
         if let Some(v) = event.entity.nbt.get(&processing::items::DISPLAY.into()) {
             tag.insert(processing::items::DISPLAY.into(), v.clone());
         }
+        fx::basin::update_tag(&event.entity.nbt, &mut tag);
         Some(tag)
     }
 
@@ -2059,6 +2061,7 @@ impl BlockEntityPart for BasinEntity {
             fx::client::seen_burner(event);
             render::draw_burner(host, &self.models, event.pos, event.state, &mut *event.draw);
         } else {
+            fx::basin::seen(event.pos);
             render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
         }
     }
@@ -2971,6 +2974,15 @@ impl Hooks for Mod {
         if let Some(paper) = processing::sandpaper::finish(host, &self.book, player.uuid(), event.stack) {
             *event.result = paper;
         }
+    }
+
+    /// Eggs thrown at blaze burners are eaten (`fx::machines::egg_impact`).
+    fn hears_projectile_impacts(&self, _host: &dyn Host, event: &mut mod_api::HearsProjectileImpactsEvent) {
+        event.hears = true;
+    }
+
+    fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut mod_api::ProjectileImpactEvent<'_>) -> mod_api::Flow {
+        if fx::machines::egg_impact(host, event) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
     }
 
     /// The sounds reaching this client, counted for the effects check (`fx::probe`).

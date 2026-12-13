@@ -7,7 +7,9 @@
 //! - the overstress puff (`KineticEffectHandler`): smoke when a block becomes overstressed, a
 //!   cloud when it recovers;
 //! - the blaze burner's idle smoke and flames (`BlazeBurnerBlockEntity.spawnParticles`);
-//! - fans' air streams ([`super::air_flow`]).
+//! - fans' air streams ([`super::air_flow`]) and their wind ([`super::wind`]);
+//! - steam engines' jets ([`super::steam`]), basins' fluid specks ([`super::basin`]) and the
+//!   blocks' animate ticks ([`super::animate`]), which this tick runs.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -258,6 +260,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     let mut puffs: Vec<([i32; 3], bool)> = Vec::new();
     let mut burners: Vec<[i32; 3]> = Vec::new();
     let mut sparks: Vec<([i32; 3], f32)> = Vec::new();
+    let mut winds: Vec<([i32; 3], air_flow::Fan, f32)> = Vec::new();
     for (pos, k) in state.known.iter_mut() {
         if let Some(read) = k.sparks.take()
             && k.kind == Kind::Kinetic
@@ -282,6 +285,7 @@ pub fn tick(host: &mut dyn ClientHost) {
                         spawns.push((air_flow::spawn_point(*pos, fan), *pos));
                     }
                     fans.insert(*pos, fan.clone());
+                    winds.push((*pos, fan.clone(), k.speed));
                 }
             }
         }
@@ -305,6 +309,10 @@ pub fn tick(host: &mut dyn ClientHost) {
     for pos in burners {
         burner_idle(host, pos);
     }
+    super::wind::tick(host, &winds);
+    super::steam::tick(host);
+    super::basin::tick(host);
+    super::animate::tick(host);
     // Last tick's spawns have had their first particle tick by now: forget any left.
     air_flow::PENDING.lock().unwrap().clear();
     if let Some(options) = super::options("create:air_flow") {
@@ -415,6 +423,9 @@ fn refresh_scapes(host: &mut dyn ClientHost, state: &mut State, eye: [f64; 3]) {
         if stopped {
             let play = SoundPlay::at(event, SoundSource::Ambient, scape.mean).with_volume(volume * relative).with_pitch(pitch).looping(0);
             scape.sound = host.play_local_sound(&play, 0).map(|s| (s, volume * relative));
+            if scape.sound.is_some() {
+                super::probe::client_sound(event);
+            }
         } else if let Some((s, v)) = scape.sound.as_mut() {
             let target = volume * relative;
             if (target - *v).abs() > 1.0e-3 {

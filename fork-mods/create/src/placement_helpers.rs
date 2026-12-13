@@ -411,6 +411,7 @@ pub fn place(
             mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
         )
         .ok()?;
+    crate::fx::indicators::queue(&*host, level, at.pos);
     let centre = at.pos.map(|v| f64::from(v) + 0.5);
     level.play_sound(
         host,
