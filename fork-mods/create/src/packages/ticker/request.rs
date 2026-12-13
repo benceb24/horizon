@@ -226,6 +226,18 @@ fn window_height(gui_h: f32) -> f32 {
     h.min(header + footer + body * 17.0)
 }
 
+/// Draws the screen's widgets with `hide` moved off screen, then puts `hide` back as it was.
+fn draw_without(s: &mut Screen, hide: WidgetId, draw: &mut dyn DrawContext, host: &dyn ClientHost, mouse: [f32; 2]) {
+    let saved = s.widgets.text_field(hide).cloned();
+    if let Some(f) = s.widgets.text_field_mut(hide) {
+        f.rect = [-10_000.0, -10_000.0, f.rect[2], f.rect[3]];
+    }
+    let _ = s.widgets.draw(draw, host, mouse);
+    if let (Some(saved), Some(f)) = (saved, s.widgets.text_field_mut(hide)) {
+        *f = saved;
+    }
+}
+
 fn layout(size: [f32; 2]) -> L {
     let h = window_height(size[1]);
     let x = ((size[0] - W) / 2.0).floor();
@@ -810,8 +822,12 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
         t.draw(draw, [l.lock_x, l.beside_y + dy]);
     }
     if clipped {
-        let _ = s.widgets.draw(draw, host, mouse);
+        // The search box inside the clip, the address box below it after the clip closes; the
+        // other field is drawn off screen and put back, so each keeps its own caret layout.
+        let (search, address) = (s.search, s.address);
+        draw_without(s, address, draw, host, mouse);
         let _ = draw.pop_clip();
+        draw_without(s, search, draw, host, mouse);
     } else {
         let _ = s.widgets.draw(draw, host, mouse);
     }
