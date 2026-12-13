@@ -111,6 +111,8 @@ def prepare_schematic(floor, x0=X0):
     """A schematic of the file, uploaded at a table and deployed on `floor` (creative). Returns the
     anchor."""
     cmd('gamemode creative')
+    # Earlier checks (sc1) leave written schematics in the inventory; `to_hand` would pick theirs.
+    cmd('clear @s create:schematic')
     table = (x0 + 14, Y, Z0 - 1)
     if not block(*table).startswith('create:schematic_table'):
         cmd(f'setblock {table[0]} {table[1]} {table[2]} create:schematic_table[facing=north]')
