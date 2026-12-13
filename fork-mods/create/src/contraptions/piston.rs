@@ -271,6 +271,8 @@ pub fn tick(
         return out;
     }
     let m = clampf(movement_speed(speed, facing), -offset, len as f32 - offset);
+    // A sequenced gearshift's TURN_DISTANCE stops it at the distance (`sequencedOffsetLimit`).
+    let m = crate::kinetics::more::sequencer::piston_step(nbt, m);
     let new = offset + m;
     if m != 0.0 {
         let moving = if m > 0.0 { facing } else { facing.opposite() };

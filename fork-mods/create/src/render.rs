@@ -1019,6 +1019,10 @@ pub fn draw(
                 }
                 return;
             }
+            // An elevator pulley draws its moving belt itself every frame (`elevator::draw_pulley`).
+            if crate::contraptions::seats::elevator::moving(nbt) {
+                return;
+            }
         }
         Look::Arm => {
             let ceiling = prop("ceiling").as_deref() == Some("true");
