@@ -6,8 +6,7 @@ helpers in ingame_lib.py).
   clicks), names the file in the prompt and saves it; the file lands in the client's schematics folder
   (`horizon-mod-data/create/schematics/`) with the same blocks as the world. On a schematic table the
   player puts an empty schematic in, picks the file and uploads it; a schematic comes out. Held, it
-  deploys 10 blocks away (the hologram shows), the tool wheel (rebound from Left Alt to G: horizon-ctl
-  has no Alt) picks Print, and a use prints it: the block list there matches the original, the chest
+  deploys 10 blocks away (the hologram shows), the tool wheel (held Left Alt) picks Print, and a use prints it: the block list there matches the original, the chest
   keeps its diamonds. A second print turned once with the Rotate tool turns the stairs and the log.
 - `schematic_files`: a vanilla structure file (a plains village house) and a file Java Create wrote
   (a ponder scene from Create's jar) copied into the folder show in the table's list, upload and print.
@@ -63,18 +62,6 @@ def gui_size():
 
 def screen_name():
     return ctl('status', check=False).get('screen')
-
-
-def bind_tool_menu(key='g'):
-    """Rebinds `create.keyinfo.toolmenu` (Left Alt) to `key` and starts the game again with it."""
-    mods = WORK / 'game' / 'horizon-mods.txt'
-    lines = [l for l in mods.read_text().splitlines() if not l.startswith('key.create.toolmenu')]
-    lines.append(f'key.create.toolmenu:key.keyboard.{key}')
-    ctl('quit', check=False)
-    game_gone()
-    mods.write_text('\n'.join(lines) + '\n')
-    relaunch()
-    cmd('gamemode creative')
 
 
 def world_blocks(lo, hi):
@@ -233,11 +220,11 @@ def deploy_and_print(target_floor, rotate=0, shot_name=None):
     wait_ticks(15)
     # Tools after deploying, in creative: Move, Move Y, Deploy (chosen), Rotate, Flip, Print.
     if rotate:
-        ctl('key', 'g', 'down')
+        ctl('key', 'alt', 'down')
         wait_ticks(2)
         ctl('scroll-at', 200, 120, -1, check=False)
         wait_ticks(2)
-        ctl('key', 'g', 'up')
+        ctl('key', 'alt', 'up')
         wait_ticks(2)
         ctl('key', 'ctrl', 'down')
         for _ in range(rotate):
@@ -245,14 +232,14 @@ def deploy_and_print(target_floor, rotate=0, shot_name=None):
             wait_ticks(2)
         ctl('key', 'ctrl', 'up')
         wait_ticks(15)
-    ctl('key', 'g', 'down')
+    ctl('key', 'alt', 'down')
     wait_ticks(4)
     steps = 2 if rotate else 3
     ctl('scroll-at', 200, 120, -steps, check=False)
     wait_ticks(10)
     if shot_name:
         shot(shot_name + '_wheel', hud=True)
-    ctl('key', 'g', 'up')
+    ctl('key', 'alt', 'up')
     wait_ticks(4)
     if shot_name:
         shot(shot_name + '_hologram')
@@ -264,7 +251,6 @@ def deploy_and_print(target_floor, rotate=0, shot_name=None):
 
 def check_save_print():
     out = []
-    bind_tool_menu('g')
     arena(X0, Z0)
     cmd(f'fill {X0 - 2} {Y - 1} {Z0 + 16} {X0 + 16} {Y - 1} {Z0 + 30} minecraft:stone')
     cmd(f'fill {X0 - 2} {Y} {Z0 + 16} {X0 + 16} {Y + 8} {Z0 + 30} minecraft:air')
