@@ -107,6 +107,33 @@ fn use_on(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, state: Blo
     }
 }
 
+/// `PlacardBlock.attack` (survival only, as `Block.attack` is): a hit gives the shown item back
+/// (`placeItemBackInInventory`) with the item frame's remove sound. The dig goes on, as in Create.
+pub fn left_click_block(host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
+    let flow = mod_api::Flow::Continue;
+    let block = host.block_state_string(event.state).unwrap_or_default();
+    if block.split('[').next() != Some("create:placard") {
+        return flow;
+    }
+    let Some(player) = host.players().acting_player() else { return flow };
+    if player.is_creative(&*host).unwrap_or(false) || player.is_spectator(&*host).unwrap_or(false) {
+        return flow;
+    }
+    let Some(level) = player.level(&*host) else { return flow };
+    let pos = event.pos;
+    let Some(entity) = host.block_entity(level, pos) else { return flow };
+    let nbt = entity.data(&*host).unwrap_or_default();
+    let Some(stack) = held(&*host, &nbt) else { return flow };
+    let _ = player.give_stack(host, stack);
+    let at = pos.map(|v| f64::from(v) + 0.5);
+    let _ = level.play_sound(host, "minecraft:entity.item_frame.remove_item", at, SoundSource::Blocks, 1.0, 1.0);
+    let mut nbt = nbt;
+    nbt.remove(&ITEM.into());
+    let _ = entity.replace_data(host, nbt);
+    crate::features::shared().kinetics.sync(level.dimension_id(), pos);
+    flow
+}
+
 /// Items of placards removed since the last level tick.
 static REMOVED: std::sync::Mutex<Vec<([i32; 3], Compound)>> = std::sync::Mutex::new(Vec::new());
 
