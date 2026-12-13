@@ -192,9 +192,9 @@ fn chain_quads(draw: &mut dyn BlockEntityDrawContext, a: [f32; 3], b: [f32; 3], 
         let fv1 = fv0 + (t1 - t0) * 16.0;
         for (w, u0, u1) in [(w1, 0.0f32, 3.0f32), (w2, 3.0, 6.0)] {
             let quad = [point(t1, w, -1.0), point(t0, w, -1.0), point(t0, w, 1.0), point(t1, w, 1.0)];
-            let _ = draw.quad("minecraft:block/iron_chain", quad, [u0, fv1, u1, fv0], 0xFFFFFF);
+            let _ = draw.quad("block/iron_chain", quad, [u0, fv1, u1, fv0], 0xFFFFFF);
             let back = [quad[3], quad[2], quad[1], quad[0]];
-            let _ = draw.quad("minecraft:block/iron_chain", back, [u1, fv1, u0, fv0], 0xFFFFFF);
+            let _ = draw.quad("block/iron_chain", back, [u1, fv1, u0, fv0], 0xFFFFFF);
         }
         t0 = t1;
     }

@@ -32,6 +32,9 @@ pub static FEATURE: Conveyors = Conveyors;
 
 /// Funnels placed this tick, swapped to belt funnels after the level's tick.
 static FUNNELS: Mutex<Vec<(String, [i32; 3])>> = Mutex::new(Vec::new());
+/// Frogports placed this tick and their placement data (`setPlacedBy`), written at the level
+/// tick: the block entity doesn't exist yet while the place hook runs.
+static PORTS_PLACED: Mutex<Vec<(String, [i32; 3], mod_api::Compound)>> = Mutex::new(Vec::new());
 
 const SYNC: &[&str] = &[chain::CONNECTIONS, chain::LOOPING, chain::TRAVELLING, chain::REVERSED, chain::SENT, chain::DESTROY_EFFECT];
 
@@ -152,6 +155,15 @@ impl Feature for Conveyors {
         for pos in mine {
             funnel_place(host, level, pos);
         }
+        let ports: Vec<_> = {
+            let mut q = PORTS_PLACED.lock().unwrap();
+            let (mine, rest): (Vec<_>, Vec<_>) = q.drain(..).partition(|(d, ..)| *d == dim);
+            *q = rest;
+            mine
+        };
+        for (_, pos, write) in ports {
+            port::apply_placed(host, level, pos, write);
+        }
     }
 
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> Flow {
@@ -167,7 +179,8 @@ impl Feature for Conveyors {
                     && let Some(level) = host.level(host.dimension())
                 {
                     let pending = select::take_pending(player);
-                    port::placed(host, level, pos, player, pending);
+                    let write = port::placed(&*host, level, pos, player, pending);
+                    PORTS_PLACED.lock().unwrap().push((host.dimension().to_owned(), pos, write));
                 }
             }
             _ => {}
@@ -175,16 +188,15 @@ impl Feature for Conveyors {
         Flow::Continue
     }
 
-    /// `ChainConveyorBlock.onDestroyedByPlayer` in creative: no chains drop.
+    /// A player breaking a conveyor: its chains drop along them, none in creative (`destroy`).
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
         let pos = event.pos;
         let Some(level) = host.level(host.dimension()) else { return Flow::Continue };
         if !conveyor::is_conveyor(&*host, level, pos) {
             return Flow::Continue;
         }
-        if host.players().acting_player().is_some_and(|p| p.is_creative(&*host).unwrap_or(false)) {
-            conveyor::NO_DROPS.lock().unwrap().push(pos);
-        }
+        let creative = host.players().acting_player().is_some_and(|p| p.is_creative(&*host).unwrap_or(false));
+        conveyor::broken_by_player(host, level, pos, creative);
         Flow::Continue
     }
 

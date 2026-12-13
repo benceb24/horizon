@@ -667,7 +667,7 @@ pub fn configure(host: &mut dyn ServerHost, player: PlayerRef, pos: Pos, address
 /// `FrogportBlock.setPlacedBy` and `PackagePortPlacementPacket`: the frog faces away from the
 /// player (rounded to 11.25°), and takes the chain point its placer picked when it is in
 /// reach.
-pub fn placed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, player: PlayerRef, pending: Option<(Pos, f32, Option<Pos>)>) {
+pub fn placed(host: &dyn Host, level: LevelRef, pos: Pos, player: PlayerRef, pending: Option<(Pos, f32, Option<Pos>)>) -> Compound {
     let mut write = Compound::new();
     if let Some(at) = player.entity().position(&*host) {
         let dx = f64::from(pos[0]) + 0.5 - at[0];
@@ -697,6 +697,11 @@ pub fn placed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, player: Play
             write.insert(TARGET.into(), t.tag());
         }
     }
+    write
+}
+
+/// Writes what [`placed`] worked out, once the frogport's block entity exists.
+pub fn apply_placed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, write: Compound) {
     if let Some(e) = host.block_entity(level, pos) {
         let _ = e.merge_data(host, write);
     }

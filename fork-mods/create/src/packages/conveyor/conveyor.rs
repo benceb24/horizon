@@ -486,8 +486,31 @@ pub fn removal_drops(pos: Pos, nbt: &Compound) -> Vec<ItemStack> {
 
 pub const CHAIN_ITEM: &str = "minecraft:iron_chain";
 
-pub fn chain_stack(_host: &dyn Host, count: u32) -> Option<ItemStack> {
-    ItemStack::new(*CHAIN_KEY.get()?, count)
+pub fn chain_stack(host: &dyn Host, count: u32) -> Option<ItemStack> {
+    let mut nbt = Compound::new();
+    nbt.insert("id".into(), Tag::String(CHAIN_ITEM.into()));
+    nbt.insert("count".into(), Tag::Int(count as i32));
+    ItemStack::from_nbt(host, &nbt)
+}
+
+/// A player breaks the conveyor (`destroy` with `cancelDrops` in creative): its chains drop along
+/// the chains, one item per point (`forPointsAlongChains`), unless the player is in creative. The
+/// remove hook then leaves the chains alone ([`NO_DROPS`]).
+pub fn broken_by_player(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, creative: bool) {
+    NO_DROPS.lock().unwrap().push(pos);
+    if creative {
+        return;
+    }
+    let Some((c, data)) = load(&*host, level, pos) else { return };
+    let reversed = reversed_now(&data, c.reversed);
+    for off in &c.connections {
+        let s = chain::stats(pos, *off, reversed);
+        for at in chain::points_along(pos, &s, chain::chain_cost(*off)) {
+            if let Some(stack) = chain_stack(&*host, 1) {
+                let _ = level.spawn_item(host, at[0], at[1], at[2], stack, 10);
+            }
+        }
+    }
 }
 
 /// `getChainsFromInventory`: whether the player has `cost` chains (the held stack, the rest

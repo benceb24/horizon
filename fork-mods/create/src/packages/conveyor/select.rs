@@ -61,7 +61,7 @@ static POINT: OnceLock<ToServer<ChainPoint>> = OnceLock::new();
 pub static CONFIG: OnceLock<ToServer<PortConfig>> = OnceLock::new();
 
 /// Frogport targets players picked, waiting for the frogport's placement (server).
-static PENDING: Mutex<Vec<(PlayerRef, Pos, f32, Option<Pos>)>> = Mutex::new(Vec::new());
+static PENDING: Mutex<Vec<(u32, Pos, f32, Option<Pos>)>> = Mutex::new(Vec::new());
 
 pub fn register(registrar: &mut dyn Registrar) {
     let mut payloads = registrar.payload_handlers();
@@ -176,8 +176,9 @@ fn receive_point(host: &mut dyn ServerHost, player: PlayerRef, p: &ChainPoint) {
         }
         _ => {
             let mut g = PENDING.lock().unwrap();
-            g.retain(|(pl, ..)| *pl != player);
-            g.push((player, pos, p.chain_pos, connection));
+            let id = player.entity().id();
+            g.retain(|(pl, ..)| *pl != id);
+            g.push((id, pos, p.chain_pos, connection));
         }
     }
 }
@@ -185,7 +186,8 @@ fn receive_point(host: &mut dyn ServerHost, player: PlayerRef, p: &ChainPoint) {
 /// The target `player` picked for the frogport they place now.
 pub fn take_pending(player: PlayerRef) -> Option<(Pos, f32, Option<Pos>)> {
     let mut g = PENDING.lock().unwrap();
-    let i = g.iter().position(|(p, ..)| *p == player)?;
+    let id = player.entity().id();
+    let i = g.iter().position(|(p, ..)| *p == id)?;
     let (_, a, b, c) = g.remove(i);
     Some((a, b, c))
 }
@@ -415,7 +417,43 @@ fn send_point(host: &mut dyn ClientHost, s: &Selection, action: i32) {
     }
 }
 
+/// Conveyors near the player, found every 10 ticks while picking (`loadedChains` holds every
+/// loaded conveyor; the client here knows the ones it drew, which miss those out of view).
+fn scan(host: &dyn ClientHost) {
+    let Some(level) = host.level(host.dimension()) else { return };
+    let now = level.game_time(host).unwrap_or(0);
+    if now.rem_euclid(10) != 0 {
+        return;
+    }
+    let Some(player) = host.local_player() else { return };
+    let Some(at) = player.entity().position(host) else { return };
+    let c = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let mut found = Vec::new();
+    for dy in -5..=5 {
+        for dx in -16..=16 {
+            for dz in -16..=16 {
+                let p = [c[0] + dx, c[1] + dy, c[2] + dz];
+                if conveyor::is_conveyor(host, level, p) {
+                    found.push(p);
+                }
+            }
+        }
+    }
+    for p in found {
+        let Some(data) = host.block_entity(level, p).and_then(|e| e.data(host)) else { continue };
+        let conv = chain::Conveyor::load(&data);
+        let reversed = conveyor::reversed_now(&data, conv.reversed);
+        let mut g = SEEN.lock().unwrap();
+        let map = g.get_or_insert_with(HashMap::new);
+        let packages = map.get(&p).map(|s| s.packages.clone()).unwrap_or_default();
+        map.insert(p, Seen { connections: conv.connections, reversed, packages, at: now });
+    }
+}
+
 pub fn client_tick(host: &mut dyn ClientHost) {
+    if active(host) || held_id(host, Hand::Main).is_none() {
+        scan(host);
+    }
     let sneaking = host.local_player().is_some_and(|p| crate::wrench::sneaking(&*host, p.entity().id() as i32));
     let wrench = held_id(host, Hand::Main).as_deref() == Some("create:wrench");
     let sel = if active(host) { pick(host, wrench && sneaking) } else { None };
@@ -608,7 +646,12 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
         }
         return Flow::Continue;
     }
-    let Some(sel) = with_client(|c| c.selected) else { return Flow::Continue };
+    // Picked again now: the last tick's pick may be from where the player looked before.
+    let dismantling = main.as_deref() == Some("create:wrench")
+        && host.local_player().is_some_and(|p| crate::wrench::sneaking(&*host, p.entity().id() as i32));
+    let sel = if active(host) { pick(host, dismantling) } else { None };
+    with_client(|c| c.selected = sel);
+    let Some(sel) = sel else { return Flow::Continue };
     if main.as_deref() == Some(port::BLOCK) {
         with_client(|c| c.port_target = Some(sel));
         send_point(host, &sel, 2);

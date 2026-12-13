@@ -173,14 +173,9 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
     let o = ui.origin;
     let on_name = crate::ui::inside(m, [o[0], o[1] - 17.0, textures::FROGPORT_BG.w, 17.0]);
     if on_name {
+        // Focus only: the empty field sits off screen until focused, so passing the click on
+        // would take the focus away again.
         ui.widgets.set_focus(host, Some(ui.field));
-        if let Some(f) = ui.widgets.text_field(ui.field)
-            && f.rect[0] < -1000.0
-        {
-            let value = f.value().to_owned();
-            let _ = value;
-        }
-        ui.widgets.mouse_pressed(host, m, event.button, event.modifiers);
         return Flow::Cancel;
     }
     if ui.widgets.focused().is_some() {
