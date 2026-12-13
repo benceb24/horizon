@@ -168,7 +168,9 @@ pub fn tick(
             ^ ((pos[0] as u64) << 20)
             ^ (pos[2] as u64);
         let mut rng = Rng::new(seed);
-        match Mode::from(get_i32(nbt, MODE)) {
+        let mode = get_i32(nbt, MODE);
+        let inputs = crate::fx::machines::press_inputs(&*host, level, pos, mode);
+        match Mode::from(mode) {
             Mode::Belt => {
                 if is_block(&*host, level, below(pos, 2), "create:belt") {
                     crate::logistics::belt::press_held(host, book, level, below(pos, 2), &mut rng);
@@ -191,6 +193,7 @@ pub fn tick(
                 );
             }
         }
+        crate::fx::machines::pressed(host, level, pos, mode, speed, inputs);
     }
     if next > CYCLE {
         nbt.insert(RUNNING.into(), bool_tag(false));

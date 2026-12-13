@@ -374,6 +374,7 @@ fn disassemble(
     if let Some(id) = super::structure_id(nbt)
         && let Ok(report) = host.disassemble_structure(id)
     {
+        crate::fx::machines::contraption_disassembled(host, level, &report);
         crate::GLUE.restore(&*host, level.dimension_id(), nbt, &report);
     }
     nbt.remove(&STRUCTURE.into());

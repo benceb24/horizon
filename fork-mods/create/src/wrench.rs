@@ -96,6 +96,7 @@ pub fn on_use(
                 new,
                 mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
             );
+            crate::fx::machines::wrench_rotate(host, level, click.pos);
             return Some(InteractionResult::Success);
         }
     }
@@ -166,6 +167,7 @@ pub fn on_use(
         new,
         mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS,
     );
+    crate::fx::machines::wrench_rotate(host, level, click.pos);
     Some(InteractionResult::Success)
 }
 
@@ -221,8 +223,7 @@ pub fn sneak_use(
     }
     match level.destroy_block(host, pos, false, None, false) {
         Ok(_) => {
-            let c = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
-            level.play_sound(host, "create:wrench_remove", c, mod_api::SoundSource::Players, 1.0, 0.75);
+            crate::fx::machines::wrench_remove(host, level, pos);
             Some(InteractionResult::Success)
         }
         Err(_) => Some(InteractionResult::Pass),

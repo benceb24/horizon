@@ -70,6 +70,7 @@ pub static FEATURES: &[&dyn Feature] = &[
     &crate::schematics::cannon::FEATURE,
     &crate::decoration::FEATURE,
     &crate::ponder::FEATURE,
+    &crate::fx::FEATURE,
 ];
 
 /// The state the port's own code keeps for the session, for features to use.

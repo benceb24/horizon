@@ -1526,9 +1526,18 @@ impl BlockEntityPart for KineticEntity {
                     .block_property(&*host, pos, "facing")
                     .and_then(|f| kinetics::geometry::Dir::parse(&f))
                     .unwrap_or(kinetics::geometry::Dir::Up);
-                processing::fan::tick(
+                let air = processing::fan::tick(
                     host, &self.book, &self.fans, level, pos, facing, speed, process,
                 );
+                // The current, for the client's air stream (`fx::air_flow`).
+                let changed = match air {
+                    Some((pushing, kinds)) => fx::air_flow::store(&mut event.entity.nbt, pushing, &kinds),
+                    None => fx::air_flow::clear(&mut event.entity.nbt),
+                };
+                if changed {
+                    *event.reply = mod_api::BlockEntityTickReply::default();
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
                 return;
             }
             kinetics::kinds::Look::Mixer => {
@@ -1546,8 +1555,14 @@ impl BlockEntityPart for KineticEntity {
                 let entity = &mut *event.entity;
                 let mut slots = entity.items.clone();
                 let mut nbt = entity.nbt.clone();
-                let changed =
+                let mut changed =
                     processing::millstone::tick(host, &self.book, level, pos, &mut nbt, &mut slots);
+                let busy = kw::get_f32(&nbt, kw::SPEED) != 0.0
+                    && slots.get(processing::millstone::INPUT).is_some_and(Option::is_some);
+                if fx::client::set_busy(&mut nbt, busy) {
+                    changed = true;
+                    self.kinetics.sync(level.dimension_id(), pos);
+                }
                 if changed {
                     event.entity.items = slots;
                     event.entity.nbt = nbt;
@@ -1605,7 +1620,7 @@ impl BlockEntityPart for KineticEntity {
             return;
         }
         if path_of(&*host, state) == Some("crushing_wheel") {
-            let changed = processing::crusher::tick(
+            let mut changed = processing::crusher::tick(
                 host,
                 &self.book,
                 level,
@@ -1613,6 +1628,11 @@ impl BlockEntityPart for KineticEntity {
                 desc.axis,
                 &mut event.entity.nbt,
             );
+            let busy = processing::crusher::busy(&*host, &event.entity.nbt);
+            if fx::client::set_busy(&mut event.entity.nbt, busy) {
+                changed = true;
+                self.kinetics.sync(level.dimension_id(), pos);
+            }
             if !changed {
                 *event.reply = mod_api::BlockEntityTickReply::Unchanged;
             }
@@ -1652,6 +1672,9 @@ impl BlockEntityPart for KineticEntity {
                     .entity
                     .nbt
                     .insert(kw::IN_USE.into(), mod_api::Tag::Int(in_use - 1));
+                if path_of(&*host, state) == Some("hand_crank") {
+                    fx::machines::cranking(host, level, pos, in_use);
+                }
                 if in_use == 1 {
                     self.kinetics.changed(level.dimension_id(), pos);
                 }
@@ -1779,6 +1802,8 @@ impl BlockEntityPart for KineticEntity {
             contraptions::clockwork::MINUTE_STRUCTURE,
             "Pointer", // `FluidValveBlockEntity.pointer`, drawn by `render::draw_valve_pointer`
             decoration::bracket::BRACKET,
+            fx::client::BUSY,
+            fx::air_flow::AIR,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -1827,6 +1852,7 @@ impl BlockEntityPart for KineticEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        fx::client::seen_kinetic(host, event);
         // On a moving structure (`ClientContraption.setupRenderLevelAndRenderedBlockEntities`):
         // actors are drawn by their movement renderers (`disableBlockEntityRendering`), the
         // rest stand still in the structure (`postprocessReadBlockEntity` sets speed 0) and no
@@ -2017,6 +2043,7 @@ impl BlockEntityPart for BasinEntity {
         let burner = mod_api::BlockMetadata::name(&states, event.state.block())
             .is_ok_and(|n| n == "create:blaze_burner");
         if burner {
+            fx::client::seen_burner(event);
             render::draw_burner(host, &self.models, event.pos, event.state, &mut *event.draw);
         } else {
             render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
@@ -2931,6 +2958,21 @@ impl Hooks for Mod {
         if let Some(paper) = processing::sandpaper::finish(host, &self.book, player.uuid(), event.stack) {
             *event.result = paper;
         }
+    }
+
+    /// Create's sounds reaching this client, counted for the effects check (`fx::probe`).
+    fn play_level_sound_at_position(&self, host: HostSide, event: &mut mod_api::PlayLevelSoundAtPositionEvent<'_>) -> mod_api::Flow {
+        if let HostSide::Client(_) = host
+            && event.sound.namespace() == "create"
+        {
+            fx::probe::client_sound(&event.sound.to_string());
+        }
+        mod_api::Flow::Continue
+    }
+
+    /// The client command `fxcount` (`fx::probe`).
+    fn command(&self, host: &mut dyn ClientHost, event: &mut mod_api::CommandEvent<'_>) -> mod_api::Flow {
+        fx::probe::client_command(host, event)
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientTickPostEvent) {

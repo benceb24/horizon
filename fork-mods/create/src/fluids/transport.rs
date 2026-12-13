@@ -913,6 +913,8 @@ impl World<'_> {
                     flow.complete = true;
                 }
             }
+            let pour = self.conn((pos, d)).and_then(|c| c.flow.as_ref().filter(|_| matches!(c.source, Some(Source::OpenEnd(_)))).map(|f| (f.fluid.clone(), f.inbound)));
+            crate::fx::machines::pipe_tick(self.host, self.level, pos, super::offset(pos, d), pour);
         }
     }
 

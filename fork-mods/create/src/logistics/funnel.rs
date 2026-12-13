@@ -252,6 +252,7 @@ fn belt_funnel_tick(
     let Some(stack) = extract_filtered(host, level, nbt, behind, side, amount, exact) else {
         return false;
     };
+    crate::fx::machines::funnel_flap(host, level, pos);
     let rest = match below_id.as_str() {
         "create:belt" => {
             crate::logistics::belt::insert_from_side(host, level, below, facing, stack, 0.0, false)
@@ -325,6 +326,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
     let Some(stack) = extract_filtered(host, level, nbt, behind, side, amount, exact) else {
         return false;
     };
+    crate::fx::machines::funnel_flap(host, level, pos);
     let (at, motion) = output_at(pos, facing);
     let _ = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, motion, 10);
     nbt.insert(COOLDOWN.into(), Tag::Int(EXTRACTION_TIMER));
@@ -418,6 +420,7 @@ fn collect(
             Some(_) => {}
         }
     }
+    crate::fx::machines::funnel_collected(host, level, pos, facing, any);
     any
 }
 

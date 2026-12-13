@@ -107,7 +107,9 @@ pub fn tick(
     }
     if ticks == 20 {
         let processing = get_i32(nbt, PROCESSING);
+        crate::fx::machines::mixing(host, level, pos, speed);
         if processing < 0 {
+            crate::fx::machines::mixing_started(host, level, pos, speed);
             let time = get_i32(nbt, RECIPE_TIME).max(0) as u32;
             nbt.insert(
                 PROCESSING.into(),

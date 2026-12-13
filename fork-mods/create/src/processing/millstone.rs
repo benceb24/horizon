@@ -72,6 +72,7 @@ pub fn tick(
     let recipe = recipes.iter().find(|r| r.takes_one(&id, &tags));
     if timer > 0 {
         timer -= processing_speed(speed);
+        crate::fx::machines::milling(host, level, pos, speed, &input);
         if timer <= 0
             && let Some(recipe) = recipe
         {

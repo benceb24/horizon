@@ -15,6 +15,11 @@ use std::sync::OnceLock;
 
 use mod_api::{ClientHost, LevelRef, ParticleKey, ParticleOptions, Registrar, ServerHost, SoundPlay, SoundSource};
 
+pub mod air_flow;
+pub mod client;
+pub mod machines;
+pub mod probe;
+pub mod rand;
 pub mod sounds;
 
 /// A Create sound (`AllSoundEvents.SoundEntry`).
@@ -56,7 +61,8 @@ pub fn play_local(host: &dyn ClientHost, sound: Sound, at: [f64; 3], volume: f32
 /// `SimpleSoundInstance.forUI(sound.getMainEvent(), pitch)`: the main event, not placed.
 pub fn play_ui(host: &dyn ClientHost, sound: Sound, pitch: f32) {
     let Some((id, _, _)) = sound.events.first() else { return };
-    let play = SoundPlay::ui(id).with_pitch(pitch);
+    // `SimpleSoundInstance.forUI(sound, pitch)` plays at a quarter volume.
+    let play = SoundPlay::ui(id).with_pitch(pitch).with_volume(0.25);
     let _ = host.play_local_sound(&play, 0);
 }
 
@@ -91,6 +97,9 @@ pub const PARTICLES: &[&str] = &[
     "minecraft:sweep_attack",
     "minecraft:item",
     "minecraft:block",
+    "minecraft:dripping_lava",
+    // Create's own (`AllParticleTypes`), drawn from `assets/create/particles`.
+    "create:air_flow",
 ];
 
 static KEYS: OnceLock<Vec<(&'static str, ParticleKey)>> = OnceLock::new();
@@ -130,6 +139,37 @@ pub fn send(
 /// `ClientLevel.addParticle(options, at, velocity)` on a client.
 pub fn add(host: &mut dyn ClientHost, options: &ParticleOptions, at: [f64; 3], velocity: [f64; 3]) -> bool {
     host.add_particle(options, at, velocity)
+}
+
+/// The effects' hooks (`features::FEATURES`).
+pub struct Fx;
+
+pub static FEATURE: Fx = Fx;
+
+impl crate::features::Feature for Fx {
+    fn name(&self) -> &'static str {
+        "fx"
+    }
+
+    fn register_particle_providers(
+        &self,
+        _context: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterParticleProvidersEvent<'_>,
+    ) {
+        event.providers.register("create:air_flow".into(), std::sync::Arc::new(air_flow::AirFlow));
+    }
+
+    fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
+        probe::register_commands(event);
+    }
+
+    fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut mod_api::RunModCommandEvent<'_>) -> mod_api::Flow {
+        probe::run_command(host, event)
+    }
+
+    fn client_tick(&self, host: &mut dyn ClientHost) {
+        client::tick(host);
+    }
 }
 
 #[cfg(test)]

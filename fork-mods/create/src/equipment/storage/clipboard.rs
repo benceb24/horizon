@@ -717,6 +717,7 @@ fn paste_filter(host: &mut dyn ServerHost, player: PlayerRef, level: LevelRef, p
                 vec![Text::literal(c.item().id(&*host))],
             );
             let _ = player.action_bar(host, name);
+            crate::fx::machines::deny_for(host, level, player.entity());
             return false;
         }
         if let Some(r) = refund.filter(|r| r.item() != kind) {

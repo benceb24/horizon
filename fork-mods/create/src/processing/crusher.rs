@@ -236,6 +236,14 @@ pub fn is_gap(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
     false
 }
 
+/// Whether the wheels hold an item they are working (`isOccupied`), for the crunch.
+pub fn busy(host: &dyn Host, nbt: &Compound) -> bool {
+    match nbt.get(&CRUSH.into()) {
+        Some(Tag::Compound(c)) => read_items(host, c).iter().any(Option::is_some),
+        _ => false,
+    }
+}
+
 fn read_items(host: &dyn Host, c: &Compound) -> Vec<Option<ItemStack>> {
     let mut out = vec![None; SLOTS];
     if let Some(Tag::List(list)) = c.get(&ITEMS.into()) {
@@ -395,6 +403,7 @@ fn process(
     slots: &mut [Option<ItemStack>],
     bypass: &mut Vec<i32>,
 ) -> bool {
+    crate::fx::machines::crushing(host, level, gap, slots[0].as_ref());
     let applied = matches!(state.get(&APPLIED.into()), Some(Tag::Byte(1)));
     let mut remaining = get_f32(state, REMAINING);
     let count = slots[0].as_ref().map_or(0, ItemStack::count);

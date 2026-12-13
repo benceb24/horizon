@@ -129,6 +129,7 @@ fn assemble(
     let Ok(id) = host.assemble_structure(level, &assembly) else {
         return false;
     };
+    crate::fx::machines::contraption_assembled(host, level, pos);
     crate::GLUE.take(&*host, level.dimension_id(), &blocks, front, nbt);
     nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
     super::actors::start(host, id, nbt);
@@ -153,6 +154,7 @@ fn disassemble(
     if let Some(id) = super::structure_id(nbt)
         && let Ok(report) = host.disassemble_structure(id)
     {
+        crate::fx::machines::controlled_disassembled(host, level, &report);
         crate::GLUE.restore(&*host, level.dimension_id(), nbt, &report);
     }
     nbt.remove(&STRUCTURE.into());

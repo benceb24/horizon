@@ -730,6 +730,7 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     }
     let shift = host.modifiers().shift();
     let closest = open.closest(mouse, shift);
+    crate::fx::client::value_hovered(host, open.ticks_open, open.hovered, closest, open.board.max);
     open.hovered = closest;
     let at = open.coordinate(closest.0, closest.1);
     if open.icon_mode() {
