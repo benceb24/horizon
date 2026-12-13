@@ -591,3 +591,13 @@ pub fn sanding_tick(host: mod_api::HostSide<'_>, entity: Option<i32>, remaining:
         send(host, level, &p, [at[0] + o[0], at[1] + 1.62 + o[1], at[2] + o[2]], [m[0], m[1] + 0.05, m[2]]);
     }
 }
+
+/// `SandPaperItem.spawnParticles` from a deployer's `Particle` (`spawnedItemEffects`): twenty
+/// crumbs of `stack` at `at`, each moving `offsetRandomly(0, 0.125)`.
+pub fn sand_crumbs(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3], stack: &ItemStack) {
+    let Some(p) = item(stack) else { return };
+    for _ in 0..20 {
+        let v = rand::offset([0.0; 3], 0.125);
+        send(host, level, &p, at, v);
+    }
+}

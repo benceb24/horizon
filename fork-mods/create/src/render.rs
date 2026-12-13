@@ -1175,25 +1175,78 @@ pub fn draw_chute(
     draw.pop();
 }
 
-/// The basin's items lying inside it (`BasinRenderer`).
+/// `BasinRenderer`: the fluids (`renderFluids`), then the items floating at the fluid's level.
 pub fn draw_basin(
     host: &dyn mod_api::ClientHost,
     nbt: &Compound,
     draw: &mut dyn BlockEntityDrawContext,
 ) {
-    let stacks = crate::processing::items::read_display(host, nbt);
-    for (n, stack) in stacks.iter().flatten().enumerate() {
-        let a = n as f32 * 2.4;
-        let r = if n == 0 { 0.0 } else { 0.25 };
+    let fluid_level = draw_basin_fluids(host, nbt, draw);
+    let level = (fluid_level - 0.3).clamp(0.125, 0.6);
+    let stacks: Vec<_> = crate::processing::items::read_display(host, nbt).into_iter().flatten().collect();
+    let mut count = stacks.len();
+    let base = if count == 1 { [0.0, level] } else { [0.125, level] };
+    let partition = 360.0 / count.max(1) as f32;
+    draw.push();
+    draw.translate([0.5, 0.2, 0.5]);
+    for (slot, stack) in stacks.iter().enumerate() {
+        // `VecHelper.rotate(baseVector, angle, Y)`, then turned to lie tilted (65°) in the fluid.
+        let angle = partition * count as f32;
+        let (s, c) = angle.to_radians().sin_cos();
         draw.push();
-        draw.translate([0.5 + r * a.cos(), 0.25 + 0.04 * n as f32, 0.5 + r * a.sin()]);
-        draw.rotate_about([0.0, 1.0, 0.0], n as f32 * 47.0, [0.0, 0.0, 0.0]);
-        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0, 0.0, 0.0]);
-        draw.scale([0.5, 0.5, 0.5]);
-        draw.item(stack, mod_api::ItemDisplayContext::Fixed, None, n as i32);
+        if fluid_level > 0.0 {
+            // Create bobs these with the render time; the port's kept draw holds them at the
+            // wave's middle (`sin = 0`).
+            draw.translate([0.0, 1.5 / 32.0, 0.0]);
+        }
+        draw.translate([base[0] * c, base[1], -base[0] * s]);
+        draw.rotate_about([0.0, 1.0, 0.0], angle + 35.0, [0.0, 0.0, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], 65.0, [0.0, 0.0, 0.0]);
+        let mut rng = JavaRandom::new(slot as i64);
+        for i in 0..=stack.count() / 8 {
+            draw.push();
+            let mut jitter = || (rng.next_float() - 0.5) * 2.0 * 0.0625;
+            let v = [jitter(), jitter(), jitter()];
+            draw.translate(v);
+            draw.item(stack, mod_api::ItemDisplayContext::Ground, None, slot as i32 * 8 + i as i32);
+            draw.pop();
+        }
         draw.pop();
+        count -= 1;
     }
+    draw.pop();
     draw.keep();
+}
+
+/// `BasinRenderer.renderFluids`: the input then the output tanks' fluids side by side along x,
+/// each as wide as its share, up to `0.125 + 0.75 * level` where the level eases out of the
+/// total over 2000 mB. Returns that top (0 when empty).
+fn draw_basin_fluids(
+    host: &dyn mod_api::ClientHost,
+    nbt: &Compound,
+    draw: &mut dyn BlockEntityDrawContext,
+) -> f32 {
+    use crate::processing::basin::{FLUIDS, TANKS};
+    let fluids: Vec<mod_api::FluidStack> = crate::fluids::tanks::read_from(host, nbt, FLUIDS, TANKS)
+        .into_iter()
+        .flatten()
+        .filter(|f| f.amount >= 1)
+        .collect();
+    let total: f32 = fluids.iter().map(|f| f.amount as f32).sum();
+    if total < 1.0 {
+        return 0.0;
+    }
+    let fill = (total / 2000.0).clamp(0.0, 1.0);
+    let fill = 1.0 - (1.0 - fill) * (1.0 - fill);
+    let top = 0.125 + 0.75 * fill;
+    let mut x_min = 0.125;
+    for f in &fluids {
+        let x_max = x_min + (f.amount as f32 / total).clamp(0.0, 1.0) * 12.0 / 16.0;
+        let bounds = [x_min, 0.125, 0.125, x_max, top, 0.875];
+        let _ = draw.fluid_box(f, bounds, mod_api::FluidBoxOptions::new(false, 0.0));
+        x_min = x_max;
+    }
+    top
 }
 
 /// `java.util.Random`, for the angles Create draws depot outputs at (`new Random(i + 1)`).

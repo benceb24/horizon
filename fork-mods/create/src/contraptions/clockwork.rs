@@ -32,6 +32,14 @@ pub const MINUTE_ANGLE: &str = "MinuteAngle";
 pub const MINUTE_STRUCTURE: &str = "HorizonMinuteStructure";
 const PREV_SPEED: &str = "HorizonPrevSpeed";
 const ASSEMBLE: &str = "HorizonAssemble";
+/// A player's empty-hand click waiting for the bearing's next tick (its data is its own there).
+const TOGGLE: &str = "HorizonToggle";
+
+/// `ClockworkBearingBlock.useItemOn` with an empty hand: a running bearing disassembles, a
+/// stopped one assembles (`assembleNextTick`). Done on the bearing's next tick.
+pub fn use_clockwork(nbt: &mut Compound) {
+    nbt.insert(TOGGLE.into(), bool_tag(true));
+}
 pub const HOUR_RATE: &str = "HorizonHourRate";
 pub const MINUTE_RATE: &str = "HorizonMinuteRate";
 const MINUTE_GLUE: &str = "HorizonMinuteGlue";
@@ -227,6 +235,16 @@ pub fn tick(
         nbt.insert(HOUR_ANGLE.into(), f32_tag(0.0));
         nbt.insert(MINUTE_ANGLE.into(), f32_tag(0.0));
         out.changed = true;
+    }
+    if get_bool(nbt, TOGGLE) {
+        nbt.remove(&TOGGLE.into());
+        out.changed = true;
+        out.sync = true;
+        if get_bool(nbt, RUNNING) {
+            disassemble(host, level, nbt, facing);
+            return out;
+        }
+        nbt.insert(ASSEMBLE.into(), bool_tag(true));
     }
     let speed = get_f32(nbt, SPEED);
     let prev = get_f32(nbt, PREV_SPEED);

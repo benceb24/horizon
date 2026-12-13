@@ -230,6 +230,8 @@ pub fn belt_holds(
         return true;
     };
     recipe_for(host, book, stack, &h).is_some()
+        // `whenItemHeld`: a waiting deployer locked by redstone lets the item go.
+        && !(holding && State::of(&data) == State::Waiting && get_bool(&data, POWERED))
 }
 
 #[derive(Default)]
@@ -576,6 +578,19 @@ pub fn act(
         Ok(r) if matches!(r.outcome, mod_api::ActionOutcome::Consumed) => {
             results.push(r);
         }
+        Ok(mut r)
+            if r.held.as_ref().is_some_and(|h| {
+                crate::processing::sandpaper::is_sand_paper(&items::item_id(&*host, h))
+            }) =>
+        {
+            // Sand paper's own use, in `ItemUseWorld`: it polishes an item lying there at once.
+            if let Some(paper) = r.held.clone()
+                && let Some(left) = polish_lying(host, level, center, f, &paper, nbt)
+            {
+                r.held = left;
+            }
+            results.push(r);
+        }
         Ok(r) => {
             // Nothing took the click: the item's own use.
             let setup = PlayerActionSetup::new(r.held.clone(), along(1.0), yaw, pitch, false);
@@ -596,6 +611,63 @@ pub fn act(
         Err(_) => {}
     }
     finish(host, nbt, results, out)
+}
+
+/// `SandPaperItem.use` from a deployer (`DeployerHandler.ItemUseWorld`: the look ray stops on
+/// the cell beyond the target, so it hits 2.5 ahead of the centre) and the `finishUsingItem` that
+/// follows at once: the first polishable item lying within a block of that point and 3 of the
+/// fake player (1.515625 ahead) is polished by one; the result goes to the overflow, the paper
+/// wears by one, and it sands (`SANDING_SHORT` 0.25, the crumbs from `Particle`). Returns the
+/// paper's new stack (`None`: it broke) when something was polished.
+fn polish_lying(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    center: [f64; 3],
+    f: Dir,
+    paper: &ItemStack,
+    nbt: &mut Compound,
+) -> Option<Option<ItemStack>> {
+    use crate::processing::sandpaper;
+    let n = f.normal();
+    let along = |k: f64| [0, 1, 2].map(|i| center[i] + n[i] as f64 * k);
+    let (hit, eye) = (along(2.5), along(1.515625));
+    let lo = hit.map(|v| v - 1.0);
+    let hi = hit.map(|v| v + 1.0);
+    for e in level.entities_in(&*host, lo, hi).unwrap_or_default() {
+        let Some(item) = host.item_entity(e) else { continue };
+        let Some(stack) = item.stack(&*host) else { continue };
+        let Some(ep) = e.position(&*host) else { continue };
+        let d = (0..3).map(|i| (ep[i] - eye[i]).powi(2)).sum::<f64>().sqrt();
+        let Some(recipe) = sandpaper::recipe_for(&*host, &Book, &items::item_id(&*host, &stack)) else {
+            continue;
+        };
+        if d > 3.0 {
+            continue;
+        }
+        if stack.count() <= 1 {
+            let _ = e.discard(host);
+        } else {
+            let mut rest = stack.clone();
+            let _ = rest.set_count(stack.count() - 1);
+            let _ = item.set_stack(host, rest);
+        }
+        let mut one = stack.clone();
+        let _ = one.set_count(1);
+        let polished = recipe
+            .results
+            .first()
+            .and_then(|o| items::stack_of(&*host, &o.item, o.count))
+            .unwrap_or_else(|| one.clone());
+        let mut extra = overflow(&*host, nbt);
+        extra.push(polished);
+        set_overflow(&*host, nbt, &extra);
+        let reach = crate::kinetics::world::get_f32(nbt, REACH);
+        let pos = center.map(|v| v.floor() as i32);
+        crate::fx::machines::deployer_sanding(host, level, pos, false);
+        crate::fx::machines::sand_crumbs(host, level, along(f64::from(reach) + 1.0), &one);
+        return Some(crate::processing::application::hurt(&*host, paper, 1));
+    }
+    None
 }
 
 /// The fake player's hand and other stacks after an action become the deployer's.
@@ -670,7 +742,13 @@ fn apply_below(
         emptied = next.is_none();
         set_held(&*host, nbt, next.as_ref());
     }
-    crate::fx::machines::belt_deployed(host, level, [below[0], below[1] + 1, below[2]], emptied, sanding);
+    // `BeltDeployerCallbacks.activate`: the sounds at the deployer, the crumbs of what was on the
+    // belt (`spawnedItemEffects`) where the hand reaches.
+    let deployer = [below[0], below[1] + 2, below[2]];
+    crate::fx::machines::belt_deployed(host, level, deployer, emptied, sanding);
+    let reach = crate::kinetics::world::get_f32(nbt, REACH);
+    let c = deployer.map(|v| v as f64 + 0.5);
+    crate::fx::machines::sand_crumbs(host, level, [c[0], c[1] - f64::from(reach) - 1.0, c[2]], &item);
     out.changed = true;
 }
 

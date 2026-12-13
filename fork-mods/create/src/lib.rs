@@ -1062,8 +1062,20 @@ impl BlockPart for CreateBlock {
         // (`stack.isEmpty()`); vanilla calls `useWithoutItem` with whatever the hand holds, so a
         // block held goes on to be placed against the bearing.
         let empty_hand = event.click.stack.is_none_or(|s| s.count() == 0);
-        if matches!(self.path, "mechanical_bearing" | "windmill_bearing") && !empty_hand {
+        if matches!(self.path, "mechanical_bearing" | "windmill_bearing" | "clockwork_bearing") && !empty_hand {
             return None;
+        }
+        if self.path == "clockwork_bearing" {
+            // `ClockworkBearingBlock.useItemOn` with an empty hand (not sneaking).
+            if wrench::sneaking(&*host, event.click.player_entity_id) {
+                return None;
+            }
+            let level = host.level(event.click.dimension.key().id())?;
+            let entity = host.block_entity(level, event.click.pos)?;
+            let mut data = Compound::new();
+            contraptions::clockwork::use_clockwork(&mut data);
+            let _ = entity.merge_data(host, data);
+            return Some(InteractionResult::Success);
         }
         if self.path == "mechanical_bearing" {
             // `MechanicalBearingBlock.useItemOn` with an empty hand (not sneaking).
@@ -2050,6 +2062,9 @@ impl BlockEntityPart for BasinEntity {
             tag.insert(processing::items::DISPLAY.into(), v.clone());
         }
         fx::basin::update_tag(&event.entity.nbt, &mut tag);
+        if let Some(v) = event.entity.nbt.get(&logistics::filter::FILTER.into()) {
+            tag.insert(logistics::filter::FILTER.into(), v.clone());
+        }
         Some(tag)
     }
 
@@ -2062,6 +2077,7 @@ impl BlockEntityPart for BasinEntity {
             render::draw_burner(host, &self.models, event.pos, event.state, &mut *event.draw);
         } else {
             fx::basin::seen(event.pos);
+            render_logistics::draw_filters(host, event);
             render::draw_basin(host, &event.entity.nbt, &mut *event.draw);
         }
     }
