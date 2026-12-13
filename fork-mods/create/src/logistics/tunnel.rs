@@ -112,9 +112,36 @@ pub enum Through {
     Taken,
 }
 
-/// `flapTunnelsAndCheckIfStuck` for an item moving from `t.pos` to `next`.
+/// `flapTunnelsAndCheckIfStuck` for an item moving from `t.pos` to `next`, then
+/// `DisplayLinkBlock.sendToGatherers(.., itemReceived)`: links reading the tunnel it entered
+/// count what passed.
 #[allow(clippy::too_many_arguments)]
 pub fn check(
+    host: &mut dyn ServerHost,
+    book: &Book,
+    level: LevelRef,
+    line: &Line,
+    positive: bool,
+    moving: Dir,
+    t: &mut Transported,
+    next: f32,
+) -> Through {
+    let count = t.stack.count() as i32;
+    let current = t.pos as i32;
+    let upcoming = if !positive && next == 0.0 { -1 } else { next as i32 };
+    let r = check_tunnels(host, book, level, line, positive, moving, t, next);
+    if line.slope == Slope::Horizontal && current != upcoming && !matches!(r, Through::Stuck) {
+        let below = line.segment(upcoming);
+        let pos = [below[0], below[1] + 1, below[2]];
+        if matches!(id_at(&*host, level, pos).as_str(), "create:brass_tunnel" | "create:andesite_tunnel") {
+            crate::redstone::display::item_received(&*host, level, pos, count);
+        }
+    }
+    r
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_tunnels(
     host: &mut dyn ServerHost,
     book: &Book,
     level: LevelRef,

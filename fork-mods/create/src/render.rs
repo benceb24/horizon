@@ -1066,6 +1066,10 @@ pub fn draw(
     if state_is(host, state, "create:cuckoo_clock") || state_is(host, state, "create:mysterious_cuckoo_clock") {
         return;
     }
+    // A turning display board's flaps flip each frame (`redstone::display::board_draw`).
+    if state_is(host, state, crate::redstone::display::board::BLOCK) && crate::redstone::display::board::running(nbt) {
+        return;
+    }
     draw.keep();
 }
 

@@ -367,6 +367,16 @@ fn rotations(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: Di
             let y = if along { 90.0 } else { 0.0 } + if flipped { 0.0 } else { 180.0 };
             vec![(Y, y), (X, 90.0)]
         }
+        // `FilteredDetectorFilterSlot.rotate`: on the top, turned to read along the facing.
+        "create:content_observer" | "create:stockpile_switch" => {
+            let mut r = sided(side);
+            if side == Dir::Up
+                && let Some(facing) = dir_prop(host, level, pos, "facing").filter(|f| f.axis() != Axis::Y)
+            {
+                r.push(([0.0, 0.0, 1.0], -horizontal_angle(facing) + 180.0));
+            }
+            r
+        }
         // `CreativeCrateBlockEntity.createFilter`: flat on the top.
         "create:creative_crate" => vec![(X, 90.0)],
         _ => sided(side),
