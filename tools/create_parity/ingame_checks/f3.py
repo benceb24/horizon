@@ -24,8 +24,7 @@ from ingame_checks import p3 as _p3
 from ingame_checks import sc2 as _sc2
 
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/f3'))
-ITEMS = ['create:shaft', 'create:deployer', 'create:windmill_bearing', 'create:super_glue',
-         'create:linear_chassis']
+ITEMS = ['create:shaft', 'create:deployer', 'create:windmill_bearing', 'create:linear_chassis']
 X0, Z0 = 3400, 3000
 
 
@@ -65,6 +64,14 @@ def open_scene(item):
     return opened, f'screen {_p3.screen_id()}'
 
 
+def seek(fraction):
+    """A click on the progress bar at `fraction` of its length (`PonderProgressBar.onClick`)."""
+    w, h = _p3.gui_size()
+    x0 = w / 2 - 110
+    ctl('click-at', x0 + (w - 2 * x0) * fraction, h - 25)
+    time.sleep(0.3)
+
+
 def close_scene():
     ctl('key', 'e', 'tap')
     time.sleep(1.0)
@@ -99,35 +106,40 @@ def f3_ponder():
             time.sleep(2.0)
             shot(f'05_encasing_t{t * 20}')
         close_scene()
-    # The deployer's filter scene: a pink sheep, sheared by the deployer.
+    # The deployer's filter scene: a pink sheep, sheared by the deployer. Scenes run at half speed
+    # while a text shows, so the shots seek with the progress bar (to the keyframe before a click).
     opened, detail = open_scene('create:deployer')
     out.append(('holding W over a deployer opens its scene', opened, detail))
     if opened:
-        for t in range(3, 25, 3):
-            time.sleep(3.0)
-            shot(f'10_deployer_t{t * 20}')
+        time.sleep(1.0)
+        for f in (0.5, 0.7, 0.99):
+            seek(f)
+            for t in (1, 3, 5):
+                time.sleep(2.0 if t > 1 else 1.0)
+                shot(f'10_deployer_at{int(f * 100)}_{t}s')
         close_scene()
-    # Super glue: crumbs where the glue goes.
-    opened, detail = open_scene('create:super_glue')
-    out.append(('holding W over super glue opens its scene', opened, detail))
+    # Linear chassis: super glue crumbs on the chassis' sides (Create's ticks 381, 466, 551).
+    opened, detail = open_scene('create:linear_chassis')
+    out.append(('holding W over a linear chassis opens its scene', opened, detail))
     if opened:
-        for t in range(2, 17, 2):
-            time.sleep(2.0)
-            shot(f'20_glue_t{t * 20}')
+        start = time.time()
+        while time.time() - start < 45:
+            shot(f'20_glue_{int((time.time() - start) * 10):03d}')
+            time.sleep(0.3)
         close_scene()
     # The windmill structure scene (the bearing's second): its harvester's blade turns once the
-    # structure spins.
+    # structure spins (after the last keyframe).
     opened, detail = open_scene('create:windmill_bearing')
     out.append(('holding W over a windmill bearing opens its scene', opened, detail))
     if opened:
         ctl('key', 'd', 'tap')
-        time.sleep(1.0)
-        for t in range(4, 29, 4):
-            time.sleep(4.0)
-            shot(f'30_windmill_t{t * 20}')
-        a = shot('31_windmill_late_a')
+        time.sleep(2.0)
+        seek(0.99)
+        for t in (3, 6, 9, 12):
+            time.sleep(3.0)
+            shot(f'30_windmill_end_{t}s')
         time.sleep(0.25)
-        shot('32_windmill_late_b')
+        shot('31_windmill_end_12s_b')
         close_scene()
     ctl('close', check=False)
     cmd('gamemode creative')
