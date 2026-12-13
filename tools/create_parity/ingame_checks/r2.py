@@ -134,8 +134,10 @@ def check_nixie():
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
     da, db = nbt(*a), nbt(*b)
-    out.append(('a name tag writes its text on both tubes (index 0 and 1)',
-                'CustomText' in da and 'CustomText' in db and 'CustomTextIndex: 1' in db and 'Hi!?' in da,
+    # A floor tube's row runs from behind its facing (`getLeftNixieDirection`): b, south, is first.
+    out.append(('a name tag writes its text on both tubes (b index 0, a index 1)',
+                'CustomText' in da and 'CustomText' in db and 'CustomTextIndex: 1' in da
+                and 'CustomTextIndex: 0' in db and 'Hi!?' in da,
                 f'{da[:160]} | {db[:160]}'))
     ctl('tp', a[0] + 2.5, Y + 1, a[2] + 1)
     ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 1)
@@ -255,6 +257,7 @@ def check_controller():
     time.sleep(0.5)
     ctl('close', check=False)
     wait_ticks(4)
+    had = count_of('create:linked_controller')
     ctl('key', 'shift', 'down')
     time.sleep(0.5)
     ctl('look-at', le[0] + 0.5, Y + 0.85, le[2] + 0.5)
@@ -265,8 +268,11 @@ def check_controller():
     wait_ticks(6)
     back = block(*le)
     items = cmd(f'execute if entity @e[type=item,x={le[0]},y={Y},z={le[2]},distance=..3,sort=nearest,nbt={{Item:{{id:"create:linked_controller"}}}}]')
-    out.append(('a sneaking click puts the lectern back and drops the controller',
-                back.startswith('minecraft:lectern') and 'passed' in items.lower(), f'{back} | {items}'))
+    # The player stands next to it: the dropped controller may already be picked up.
+    now = count_of('create:linked_controller')
+    out.append(('a sneaking click puts the lectern back and drops the controller (on the ground or picked up)',
+                back.startswith('minecraft:lectern') and ('passed' in items.lower() or now > had),
+                f'{back} | {items} | controllers {had} -> {now}'))
     out.append(('screenshot (look at it: the controller on the lectern)', s.exists(), str(s)))
     return out
 
