@@ -378,7 +378,7 @@ fn horizontal_angle(d: Dir) -> f32 {
 }
 
 /// The fold partials (`AllPartialModels.FOLDING_DOORS`), drawn as they are in their files.
-pub static PARTS: [crate::features::Part; 4] = [
+pub const PARTS: [crate::features::Part; 4] = [
     ("andesite_door_fold_left", "create:block/andesite_door/fold_left", Dir::North),
     ("andesite_door_fold_right", "create:block/andesite_door/fold_right", Dir::North),
     ("copper_door_fold_left", "create:block/copper_door/fold_left", Dir::North),

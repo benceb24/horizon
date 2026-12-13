@@ -15,7 +15,7 @@ import itertools
 DOORS = {"andesite_door": True, "brass_door": False, "copper_door": True, "train_door": False,
          "framed_glass_door": False}
 
-BLOCK_ENTITIES = set(DOORS) | {"placard"}
+BLOCK_ENTITIES = set(DOORS) | {"placard", "nozzle"}
 
 # `GirderBlock`: an `axis` (the face it was placed on), everything off by default.
 BLOCKS = {
