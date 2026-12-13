@@ -100,8 +100,10 @@ pub fn filter(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.world().set_filter_data(deployerSelection.clone(), shears.clone());
       scene.overlay().show_text(60).place_near_target().point_at(filterSlot).text("When a filter is set, it activates only while holding a matching item");
       scene.idle(70);
-      // A pink sheep facing 210° (the port's scene mobs have no colour or walk animation).
-      let mut sheep = scene.world().create_entity("minecraft:sheep", util.top_of(util.at(1, 0, 2)), 210.0);
+      // `entity.setColor(DyeColor.PINK)`, facing 210°.
+      let mut pink = mod_api::Compound::new();
+      pink.insert("Color".into(), mod_api::Tag::Byte(6));
+      let mut sheep = scene.world().create_entity_with("minecraft:sheep", util.top_of(util.at(1, 0, 2)), 210.0, pink);
       scene.idle(20);
       scene.world().show_section(util.position_at(offset(deployerPos, Dir::Up, 1)), Dir::West);
       entity1 = scene.world().create_item_entity(entitySpawn, util.of(0.0, 0.2, 0.0), shears.clone());
@@ -113,7 +115,9 @@ pub fn filter(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(70);
       scene.world().move_deployer(deployerPos, 1.0, 25);
       scene.idle(26);
-      // `((Sheep) e).setSheared(true)`: not drawn by the port.
+      scene.world().modify_entity_data(sheep, |data| {
+         data.insert("Sheared".into(), mod_api::Tag::Byte(1));
+      });
       scene.effects()
          .emit_particles(
             vadd(util.top_of(offset(deployerPos, Dir::West, 2)), [0.0, -0.25, 0.0]),

@@ -167,9 +167,9 @@ pub fn windmills_any_structure(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.mark_as_finished();
       scene.world().rotate_bearing(bearingPos, -720.0, 400);
       scene.world().rotate_section(contraption, 0.0, -720.0, 0.0, 400);
-      // `HarvesterBlockEntity.setAnimatedSpeed(-150)`: the port draws no harvester blades in scenes.
+      scene.world().modify_block_entity_nbt(util.position(2, 1, 5), |nbt| put_float(nbt, crate::HARVESTER_ANIMATED_SPEED, -150.0));
       scene.idle(400);
-      // `setAnimatedSpeed(0)`.
+      scene.world().modify_block_entity_nbt(util.position(2, 1, 5), |nbt| put_float(nbt, crate::HARVESTER_ANIMATED_SPEED, 0.0));
 }
 
 pub fn mechanical_bearing(scene: &mut SceneBuilder<'_>, util: &Util) {

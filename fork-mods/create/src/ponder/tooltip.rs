@@ -7,23 +7,6 @@ use mod_api::{ClientHost, ItemStack, Text};
 
 use super::registry;
 
-/// GUI pixels a character takes in the default font (`Font.width`), near enough for a bar as
-/// wide as the line above it.
-fn char_width(c: char) -> f32 {
-    match c {
-        'i' | '!' | '|' | '.' | ',' | ':' | ';' | '\'' => 2.0,
-        'l' | '`' => 3.0,
-        ' ' | 'I' | '[' | ']' | 't' | '(' | ')' => 4.0,
-        'k' | 'f' | '<' | '>' | '*' | '"' => 5.0,
-        '@' | '~' => 7.0,
-        _ => 6.0,
-    }
-}
-
-pub fn text_width(s: &str) -> f32 {
-    s.chars().map(char_width).sum()
-}
-
 #[derive(Default)]
 pub struct Hold {
     /// The item hovered and the frame it was last seen.
@@ -93,7 +76,9 @@ pub fn item_tooltip(host: &dyn ClientHost, stack: &ItemStack, lines: &mut Vec<(T
     let hold = super::ui::ponder_lang(host, "ui.hold_to_ponder", "Hold [%1$s] to Ponder");
     let line = if progress > 0.0 {
         let full = hold.replace("%1$s", "W");
-        let total = (text_width(&full) / text_width("|")).floor() as usize;
+        // `Font.width` of the line and of one bar, as `PonderTooltipHandler` measures them.
+        let width = |t: &str| host.text_width(&Text::literal(t)).unwrap_or(0).max(0) as usize;
+        let total = width(&full) / width("|").max(1);
         let current = ((progress * total as f32) as usize).min(total);
         crate::ui::colored(Text::literal("|".repeat(current)), GRAY, false)
             .append(crate::ui::colored(Text::literal("|".repeat(total - current)), DARK_GRAY, false))

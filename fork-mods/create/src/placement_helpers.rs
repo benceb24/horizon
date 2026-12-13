@@ -458,11 +458,16 @@ pub fn preview(host: &dyn mod_api::ClientHost) -> Option<(Held, Offset)> {
         })
 }
 
-/// The preview (`IPlacementHelper.displayGhost`): Create shows the block itself, faded in and
-/// out; the port shows the block's space, its outline and a pulsing translucent fill.
+/// The preview (`IPlacementHelper.displayGhost`): the block itself, see-through and breathing
+/// (`GhostBlockRenderer.TransparentGhostBlockRenderer`: 0.85 of its size about its centre, full
+/// bright, alpha `breathingAlpha * 0.75`). A block whose model can't be drawn shows its space,
+/// its outline and a pulsing translucent fill instead.
 pub fn draw(host: &dyn mod_api::ClientHost, draw: &mut dyn mod_api::WorldDrawContext) {
     use mod_api::{WorldDepth, WorldLine, WorldQuad};
-    let Some((_, at)) = preview(host) else { return };
+    let Some((held, at)) = preview(host) else { return };
+    if draw_ghost(host, draw, held, at) {
+        return;
+    }
     let lo = at.pos.map(|v| f64::from(v) + 0.02);
     let hi = at.pos.map(|v| f64::from(v) + 0.98);
     // `breathingAlpha`: between a third and two thirds, once every two seconds.
@@ -515,6 +520,37 @@ pub fn draw(host: &dyn mod_api::ClientHost, draw: &mut dyn mod_api::WorldDrawCon
     }
     let _ = draw.quads(&quads);
     let _ = draw.lines(&lines);
+}
+
+/// `TransparentGhostBlockRenderer` for the held block where the helper puts it; false when its
+/// models can't be drawn.
+fn draw_ghost(host: &dyn mod_api::ClientHost, draw: &mut dyn mod_api::WorldDrawContext, held: Held, at: Offset) -> bool {
+    use mod_api::{LightCoords, ModelInstance, Overlay, WorldDepth};
+    // The pole's helper copies the looked-at pole's `facing`, the others take the axis.
+    let shape = match held {
+        Held::Pole => {
+            let Some(mod_api::CrosshairTarget::Block { pos, .. }) = host.crosshair_target() else { return false };
+            let Some(level) = host.level(&host.dimension()) else { return false };
+            let Some(facing) = level.block_property(host, [pos.x, pos.y, pos.z], "facing") else { return false };
+            format!("facing={facing}")
+        }
+        _ => format!("axis={}", at.axis.name()),
+    };
+    let Some(state) = host.block_state_id(&format!("{}[{shape}]", held.block())) else { return false };
+    let Ok(models) = host.render_assets().block_state_models(state, at.pos) else { return false };
+    if models.is_empty() {
+        return false;
+    }
+    // `GhostBlocks.getBreathingAlpha`: 0.35 to 0.75 and back every 2.5 seconds.
+    let time = host.level(&host.dimension()).and_then(|l| l.game_time(host)).unwrap_or(0) as f64 * 50.0;
+    let breathing = 0.55 - 0.2 * (2.0 / 2500.0 * std::f64::consts::PI * (time % 2500.0)).cos();
+    let alpha = ((breathing * 0.75).clamp(0.0, 1.0) * 255.0) as u32;
+    // Scaled 0.85 about the block's centre.
+    let s = 0.85_f32;
+    let t = 0.5 * (1.0 - s);
+    let transform = [s, 0.0, 0.0, t, 0.0, s, 0.0, t, 0.0, 0.0, s, t];
+    let instance = ModelInstance::new(at.pos.map(f64::from), transform, alpha << 24 | 0xFF_FFFF, LightCoords::FULL_BRIGHT, Overlay::NONE);
+    models.iter().all(|m| draw.draw_model_ghosts(*m, &[instance], WorldDepth::Tested).is_ok())
 }
 
 #[cfg(test)]
