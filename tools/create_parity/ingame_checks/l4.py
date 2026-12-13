@@ -263,8 +263,7 @@ def check_ticker_categories():
     time.sleep(0.2)
     ctl('click-at', *FILTER_SLOT)
     time.sleep(0.3)
-    ctl('click-at', *NAME)
-    ctl('key', 'end', 'tap')
+    ctl('click-at', CX + 47 + 122, NAME[1])  # the field's right end: the caret after "New Category"
     for _ in range(14):
         ctl('key', 'backspace', 'tap')
     ctl('type', 'Metals')
@@ -341,6 +340,7 @@ def check_ticker_frogport():
     """An order addressed to a frogport: the packager's package is pulled by the frogport on top of it,
     rides the chain and lands in the chest under the far frogport ("Base")."""
     from ingame_checks import l2
+    l2.SHOTS = SHOTS
     x, z = 1620, Z
     arena(x, z)
     out = []
@@ -364,7 +364,13 @@ def check_ticker_frogport():
         l2.pick_chain_and_place((port[0] + 0.5, strand_y, strand_z), port, stand)
     out.append(('a frogport sits on the packager', l2.FROGPORT in block(*fa), block(*fa)))
     out.append(('the far frogport is placed', l2.FROGPORT in block(*fb), block(*fb)))
-    l2.set_address(fb, (fb[0] + 0.5, Y, z + 12.5), 'Base')
+    try:
+        l2.set_address(fb, (fb[0] + 0.5, Y, z + 12.5), 'Base')
+    except RuntimeError as e:
+        out.append(('(L2) the far frogport\'s screen opens for its address (else set as data)', False,
+                    str(e)[:300] + ' | ' + nbt(*fb)[:300]))
+        cmd(f'data merge block {fb[0]} {fb[1]} {fb[2]} {{AddressFilter:"Base"}}')
+    out.append(('the far frogport\'s address is "Base"', 'Base' in nbt(*fb, 'AddressFilter'), nbt(*fb, 'AddressFilter')))
     # The ticker, tuned from the link, a keeper beside it.
     t = (x + 2, Y, z + 13)
     survival_hold(TICKER)
