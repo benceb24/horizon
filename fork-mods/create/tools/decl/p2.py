@@ -15,7 +15,15 @@ import itertools
 DOORS = {"andesite_door": True, "brass_door": False, "copper_door": True, "train_door": False,
          "framed_glass_door": False}
 
-BLOCK_ENTITIES = set(DOORS)
+BLOCK_ENTITIES = set(DOORS) | {"placard"}
+
+# `GirderBlock`: an `axis` (the face it was placed on), everything off by default.
+BLOCKS = {
+    "metal_girder": {
+        "state_properties": {"axis": {"type": "enum", "values": ["x", "y", "z"]}},
+        "default_state": {"axis": "y", "top": "false", "bottom": "false", "x": "false", "z": "false"},
+    },
+}
 # `VISIBLE` takes its first value, true, in the default state.
 DEFAULTS = {name: {"visible": "true"} for name in DOORS}
 
@@ -47,6 +55,12 @@ def _door_shapes(folds):
 
 
 SHAPES = {name: _door_shapes(folds) for name, folds in DOORS.items()}
+# `GirderBlock.getShape`: a pole, a beam along x or z, or both and a thicker pole.
+_POLE, _BEAM_X, _BEAM_Z = [4, 0, 4, 12, 16, 12], [0, 2, 4, 16, 14, 12], [4, 2, 0, 12, 14, 16]
+SHAPES["metal_girder"] = {"properties": ["x", "z"], "values": {
+    k: [[round(v / 16, 6) for v in b] for b in boxes] for k, boxes in {
+        "false,false": [_POLE], "true,false": [_BEAM_X], "false,true": [_BEAM_Z],
+        "true,true": [[3, 0, 3, 13, 16, 13], _BEAM_X, _BEAM_Z]}.items()}}
 
 
 def _hide_door_models(assets):
