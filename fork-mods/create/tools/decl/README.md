@@ -15,6 +15,7 @@ package owns `decl/<id>.py`. A file may define:
 | `BLOCK_ENTITIES` | `{name, ...}` | Blocks the package gives a block entity; `prepare.py` fails if one isn't declared. |
 | `NO_ITEM` | `{name, ...}` | Blocks without an item of their own. |
 | `KEEP_ASSETS` | `[path, ...]` | More paths of the jar to keep (`assets/...` or `data/...`); taken from the port pack's carry, or from the jar unchanged when the carry lacks them. |
+| `post_prepare` | `fn(mod_dir)` | Called after the generated files are written, before `content/` is laid over (e.g. P2's connected textures, `tools/ct.py`). |
 
 Two files naming the same block, item, shape or default fail the run: every name has one owner.
 
