@@ -621,9 +621,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
                 set_grid(&*host, ch.mine, &Vec::new());
                 set_phase(ch.mine, Phase::Waiting, 0);
                 if !mine.is_empty() {
-                    let c = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
-                    let pitch = tg.len() as f32 / 16.0 + 0.5;
-                    level.play_sound(host, "create:mechanical_crafter_click", c, mod_api::SoundSource::Blocks, 1.0, pitch);
+                    crate::fx::machines::crafter_click(host, level, pos, tg.len());
                 }
                 continue_if_all_preceding(host, level, &mut ch, t);
             } else {
@@ -632,6 +630,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
         }
         Phase::Crafting => {
             let next = countdown - speed;
+            let result = grid(&*host, ch.mine).into_iter().find(|(p, _)| *p == (0, 0)).map(|(_, s)| s);
+            crate::fx::machines::crafting(host, level, pos, countdown, next, result.as_ref());
             if next >= 0 {
                 set_phase(ch.mine, phase, next);
             } else {
