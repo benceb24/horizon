@@ -159,7 +159,7 @@ def flip(lever, stand):
 def check_packager_pack():
     """Placement facing, a sign address, the lever packing the chest into a held package, the package
     taken by hand with its tooltip, and opened again by sneak-using it."""
-    x, z = 600, 0
+    x, z = 600, 6000
     arena(x, z)
     out = []
     c = (x + 4, Y, z + 4)
@@ -270,7 +270,7 @@ def build_line(x, z):
 def check_packager_line():
     """A powered packager feeds a funnel onto a belt; the package rides to another packager, which
     unpacks it into its chest. The world is saved and opened again while the package rides."""
-    x, z = 640, 0
+    x, z = 640, 6000
     arena(x, z)
     out = []
     a_chest, a, b_chest, b, lever = build_line(x, z)
@@ -304,7 +304,7 @@ def check_packager_line():
 def check_packager_break():
     """Breaking a packager that holds a package drops the package (creative too, as Create's
     `onRemove`)."""
-    x, z = 680, 0
+    x, z = 680, 6000
     arena(x, z)
     c = (x + 4, Y, z + 4)
     chest(*c, ITEMS)
@@ -327,7 +327,7 @@ def check_packager_break():
 def check_packager_pair():
     """Two packagers side by side on two chests, each with its own lever and sign: each packs its own
     chest and addresses its package from its own sign."""
-    x, z = 700, 0
+    x, z = 700, 6000
     arena(x, z)
     out = []
     c1, c2 = (x + 4, Y, z + 4), (x + 5, Y, z + 4)
@@ -357,7 +357,7 @@ def check_packager_pair():
 def check_packager_powered_place():
     """A packager placed next to an already powered block starts powered (`getStateForPlacement` sets
     POWERED from the neighbours) and doesn't pack until the next rising edge."""
-    x, z = 720, 0
+    x, z = 720, 6000
     arena(x, z)
     c = (x + 4, Y, z + 4)
     chest(*c, ITEMS)
@@ -379,7 +379,7 @@ def check_packager_powered_place():
 def check_package_filter():
     """A package filter set to "A" in a brass belt funnel takes the package for A off the belt into its
     chest and lets the one for B ride on."""
-    x, z = 740, 0
+    x, z = 740, 6000
     arena(x, z)
     out = []
     belt(x + 2, z + 6, 7)
@@ -429,7 +429,7 @@ def check_package_filter():
 def check_item_hatch():
     """An item hatch on a chest's side faces into it; a click puts the held stack in, a sneaking click
     the main inventory (not the hotbar); a diamond in its filter refuses iron; a reload keeps it."""
-    x, z = 760, 0
+    x, z = 760, 6000
     arena(x, z)
     out = []
     c = (x + 4, Y, z + 4)
@@ -494,7 +494,7 @@ def check_item_hatch():
 
 def check_package_spawn_egg():
     """A package holding a pig spawn egg spawns the pig when opened (`PackageItem.open`)."""
-    x, z = 780, 0
+    x, z = 780, 6000
     arena(x, z)
     cmd('kill @e[type=pig]')
     cmd('clear @s')
