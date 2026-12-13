@@ -17,6 +17,7 @@ use mod_api::{ClientHost, LevelRef, ParticleKey, ParticleOptions, Registrar, Ser
 
 pub mod air_flow;
 pub mod client;
+pub mod indicators;
 pub mod machines;
 pub mod probe;
 pub mod rand;
@@ -100,6 +101,7 @@ pub const PARTICLES: &[&str] = &[
     "minecraft:dripping_lava",
     // Create's own (`AllParticleTypes`), drawn from `assets/create/particles`.
     "create:air_flow",
+    "create:rotation_indicator",
 ];
 
 static KEYS: OnceLock<Vec<(&'static str, ParticleKey)>> = OnceLock::new();
@@ -157,6 +159,16 @@ impl crate::features::Feature for Fx {
         event: &mut mod_api::RegisterParticleProvidersEvent<'_>,
     ) {
         event.providers.register("create:air_flow".into(), std::sync::Arc::new(air_flow::AirFlow));
+        event.providers.register("create:rotation_indicator".into(), std::sync::Arc::new(indicators::Indicator));
+    }
+
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> mod_api::Flow {
+        indicators::placed(host, event);
+        mod_api::Flow::Continue
+    }
+
+    fn level_tick(&self, host: &mut dyn ServerHost, level: mod_api::LevelRef) {
+        indicators::level_tick(host, level);
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
@@ -185,5 +197,21 @@ mod tests {
         );
         assert_eq!(sounds::SPOUTING.events, &[("create:spout", 1.0, 1.0)]);
         assert_eq!(sounds::SPOUTING.variants, 3);
+    }
+
+    /// Every event the port plays is one Create's `sounds.json` defines (the prepared assets;
+    /// skipped where they aren't prepared), so no sound the machines play is silent.
+    #[test]
+    fn every_played_event_is_in_creates_sounds_json() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/create/sounds.json");
+        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let json: mod_api::serde_json::Value = mod_api::serde_json::from_str(&text).unwrap();
+        let missing: Vec<&str> = sounds::ALL
+            .iter()
+            .flat_map(|(_, s)| s.events.iter().map(|e| e.0))
+            .filter_map(|id| id.strip_prefix("create:"))
+            .filter(|name| json.get(*name).is_none())
+            .collect();
+        assert!(missing.is_empty(), "not in sounds.json: {missing:?}");
     }
 }

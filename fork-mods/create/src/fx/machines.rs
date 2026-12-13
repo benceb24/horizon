@@ -77,6 +77,14 @@ pub fn scatter(host: &mut dyn ServerHost, level: LevelRef, p: &P, at: [f64; 3], 
     }
 }
 
+/// A vanilla sound event Create plays (`level.playSound`), counted on the server: vanilla
+/// events reach the client by registry number, so the client's count sees only Create's.
+fn vanilla_sound(host: &mut dyn ServerHost, level: LevelRef, id: &'static str, at: [f64; 3], source: SoundSource, volume: f32, pitch: f32) {
+    if level.play_sound(host, id, at, source, volume, pitch) {
+        probe::server_sound(id);
+    }
+}
+
 fn below(pos: [i32; 3], n: i32) -> [i32; 3] {
     [pos[0], pos[1] - n, pos[2]]
 }
@@ -203,7 +211,7 @@ pub fn mixing_started(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3],
     let fluids = crate::fluids::tanks::read(&*host, level, below(pos, 2), crate::processing::basin::FLUIDS, crate::processing::basin::TANKS);
     if fluids.iter().any(Option::is_some) {
         let pitch = if speed.abs() < 65.0 { 0.75 } else { 1.5 };
-        let _ = level.play_sound(host, "minecraft:block.bubble_column.whirlpool_ambient", centre(pos), SoundSource::Blocks, 0.75, pitch);
+        vanilla_sound(host, level, "minecraft:block.bubble_column.whirlpool_ambient", centre(pos), SoundSource::Blocks, 0.75, pitch);
     }
 }
 
@@ -274,9 +282,9 @@ pub fn crushing(host: &mut dyn ServerHost, level: LevelRef, gap: [i32; 3], stack
 /// heat changed) and a ring of 20 flames (`spawnParticleBurst`, soul flames for special fuel).
 pub fn burner_fed(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], special: bool, heat_changed: bool) {
     let c = centre(pos);
-    let _ = level.play_sound(host, "minecraft:entity.blaze.shoot", c, SoundSource::Blocks, 0.125 + rand::f32() * 0.125, 0.75 - rand::f32() * 0.25);
+    vanilla_sound(host, level, "minecraft:entity.blaze.shoot", c, SoundSource::Blocks, 0.125 + rand::f32() * 0.125, 0.75 - rand::f32() * 0.25);
     if heat_changed {
-        let _ = level.play_sound(host, "minecraft:entity.blaze.ambient", c, SoundSource::Blocks, 0.125 + rand::f32() * 0.125, 1.15 - rand::f32() * 0.25);
+        vanilla_sound(host, level, "minecraft:entity.blaze.ambient", c, SoundSource::Blocks, 0.125 + rand::f32() * 0.125, 1.15 - rand::f32() * 0.25);
     }
     let Some(p) = vanilla(if special { "minecraft:soul_fire_flame" } else { "minecraft:flame" }) else { return };
     for _ in 0..20 {
@@ -487,9 +495,9 @@ pub fn deployer_sanding(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
 pub fn belt_deployed(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], emptied: bool, sanding: bool) {
     let c = centre(pos);
     if emptied {
-        let _ = level.play_sound(host, "minecraft:entity.item.break", c, SoundSource::Blocks, 0.25, 1.0);
+        vanilla_sound(host, level, "minecraft:entity.item.break", c, SoundSource::Blocks, 0.25, 1.0);
     }
-    let _ = level.play_sound(host, "minecraft:entity.item.pickup", c, SoundSource::Blocks, 0.25, 0.75);
+    vanilla_sound(host, level, "minecraft:entity.item.pickup", c, SoundSource::Blocks, 0.25, 0.75);
     if sanding {
         deployer_sanding(host, level, pos, true);
     }

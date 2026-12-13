@@ -1804,6 +1804,7 @@ impl BlockEntityPart for KineticEntity {
             decoration::bracket::BRACKET,
             fx::client::BUSY,
             fx::air_flow::AIR,
+            fx::indicators::INDICATE,
         ] {
             if let Some(v) = nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
@@ -2960,11 +2961,9 @@ impl Hooks for Mod {
         }
     }
 
-    /// Create's sounds reaching this client, counted for the effects check (`fx::probe`).
+    /// The sounds reaching this client, counted for the effects check (`fx::probe`).
     fn play_level_sound_at_position(&self, host: HostSide, event: &mut mod_api::PlayLevelSoundAtPositionEvent<'_>) -> mod_api::Flow {
-        if let HostSide::Client(_) = host
-            && event.sound.namespace() == "create"
-        {
+        if let HostSide::Client(_) = host {
             fx::probe::client_sound(&event.sound.to_string());
         }
         mod_api::Flow::Continue

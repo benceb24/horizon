@@ -34,6 +34,13 @@ struct Known {
     puff_in: i32,
     busy: bool,
     fan: Option<air_flow::Fan>,
+    /// The rotation indicator stamp last read, and a new one waiting for its sparks (the tick
+    /// spawns them if it is fresh: a block first seen with an old stamp was placed long ago).
+    indicate: i64,
+    sparks: Option<i64>,
+    /// How many times its data was read, and the client tick it was first seen.
+    reads: u32,
+    born: u64,
     /// The client tick it was last drawn on.
     drawn: u64,
 }
@@ -145,6 +152,16 @@ fn update(known: &mut Known, nbt: &Compound, dir: Option<[i32; 3]>) {
     }
     known.overstressed = Some(over);
     known.busy = kw::get_bool(nbt, BUSY);
+    let stamp = match nbt.get(&super::indicators::INDICATE.into()) {
+        Some(mod_api::Tag::Long(v)) => *v,
+        _ => 0,
+    };
+    known.reads += 1;
+    if stamp != known.indicate && stamp != 0 {
+        // Fresh when it changed after the first read, or the block itself is new.
+        known.sparks = Some(i64::from(known.reads));
+    }
+    known.indicate = stamp;
     known.fan = dir.and_then(|d| air_flow::read(nbt, d));
 }
 
@@ -175,6 +192,10 @@ fn seen(kind: Kind, path: String, pos: [i32; 3], nbt: &Compound, dir: Option<[i3
         puff_in: 0,
         busy: false,
         fan: None,
+        indicate: 0,
+        sparks: None,
+        reads: 0,
+        born: ticks,
         drawn: ticks,
     });
     if known.path != path {
@@ -200,6 +221,7 @@ fn vanilla(host: &mut dyn ClientHost, id: &'static str, at: [f64; 3], v: [f64; 3
 
 /// Every client tick.
 pub fn tick(host: &mut dyn ClientHost) {
+    super::indicators::forget_spawned(super::indicators::CLIENT_TICKS.load(std::sync::atomic::Ordering::Relaxed));
     let Some(camera) = host.camera() else { return };
     let eye = camera.position;
     let level = host.level(host.dimension());
@@ -207,6 +229,13 @@ pub fn tick(host: &mut dyn ClientHost) {
     let state = guard.get_or_insert_with(State::default);
     state.ticks += 1;
     let ticks = state.ticks;
+    super::indicators::CLIENT_TICKS.store(ticks, std::sync::atomic::Ordering::Relaxed);
+    let goggles = host
+        .local_player()
+        .and_then(|p| host.living(p.entity()))
+        .and_then(|l| l.equipment(&*host, mod_api::EquipmentSlot::Head))
+        .is_some_and(|s| s.item().id(&*host) == "create:goggles");
+    super::indicators::GOGGLES.store(goggles, std::sync::atomic::Ordering::Relaxed);
     // Refresh what hasn't been drawn lately from its data, and forget what is gone or far.
     if ticks % 5 == 0 {
         state.known.retain(|pos, k| {
@@ -228,7 +257,14 @@ pub fn tick(host: &mut dyn ClientHost) {
     let mut spawns: Vec<([f64; 3], [i32; 3])> = Vec::new();
     let mut puffs: Vec<([i32; 3], bool)> = Vec::new();
     let mut burners: Vec<[i32; 3]> = Vec::new();
+    let mut sparks: Vec<([i32; 3], f32)> = Vec::new();
     for (pos, k) in state.known.iter_mut() {
+        if let Some(read) = k.sparks.take()
+            && k.kind == Kind::Kinetic
+            && (read > 1 || ticks.saturating_sub(k.born) <= 40)
+        {
+            sparks.push((*pos, k.speed));
+        }
         if k.puff_in > 0 {
             k.puff_in -= 1;
             if k.puff_in == 0 {
@@ -256,6 +292,9 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
     tick_scapes(host, state, ticks);
     drop(guard);
+    for (pos, speed) in sparks {
+        super::indicators::sparks(host, pos, speed);
+    }
     for (pos, over) in puffs {
         // `spawnEffect`: 5 puffs of smoke, or 2 of cloud.
         let (id, motion, n) = if over { ("minecraft:smoke", 0.2, 5) } else { ("minecraft:cloud", 0.075, 2) };
