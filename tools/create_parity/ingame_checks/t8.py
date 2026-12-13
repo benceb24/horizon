@@ -127,6 +127,7 @@ def check_schedule():
     click(l + 46 + 18 + 8, t + 198 + 8)
     click(l + 54 + 8, t + 88 + 8)
     click(lx + 29 + 12, ly + 3)
+    ctl('key', 'end', 'tap')
     ctl('key', 'backspace', 'tap')
     ctl('key', 'backspace', 'tap')
     ctl('type', '32')
