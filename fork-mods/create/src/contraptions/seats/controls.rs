@@ -51,10 +51,8 @@ fn slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], _which: u8, side: Dir) 
 }
 
 fn slot_offset(facing: Dir) -> [f64; 3] {
-    let v = slots::voxel(8.0, 14.0, 5.5);
-    let c = [v[0] - 0.5, v[1] - 0.5, v[2] - 0.5];
-    let r = slots::rotate(c, slots::horizontal_angle(facing), crate::kinetics::geometry::Axis::Y);
-    [r[0] + 0.5, r[1] + 0.5, r[2] + 0.5]
+    // `rotate` turns about the block's centre itself.
+    slots::rotate(slots::voxel(8.0, 14.0, 5.5), slots::horizontal_angle(facing), crate::kinetics::geometry::Axis::Y)
 }
 
 fn board(_host: &dyn Host, _found: value_box::Found, _nbt: Option<&Compound>) -> value_box::Board {

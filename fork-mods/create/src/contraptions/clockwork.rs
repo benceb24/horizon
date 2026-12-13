@@ -156,8 +156,9 @@ fn assemble(
         return false;
     }
     let front = add(pos, facing, 1);
-    let assembly =
-        StructureAssembly::new(front, hour.clone(), [0.5, 0.5, 0.5]).with_kind("create:clockwork");
+    let assembly = StructureAssembly::new(front, hour.clone(), [0.5, 0.5, 0.5])
+        .with_kind("create:clockwork")
+        .with_data(super::more::removed::owner_data(pos));
     let Ok(id) = host.assemble_structure(level, &assembly) else {
         return false;
     };
@@ -167,7 +168,8 @@ fn assemble(
     nbt.remove(&MINUTE_STRUCTURE.into());
     if let Some((start, blocks)) = minute {
         let assembly = StructureAssembly::new(start, blocks.clone(), [0.5, 0.5, 0.5])
-            .with_kind("create:clockwork");
+            .with_kind("create:clockwork")
+            .with_data(super::more::removed::owner_data(pos));
         if let Ok(mid) = host.assemble_structure(level, &assembly) {
             crate::GLUE.take_as(&*host, level.dimension_id(), &blocks, start, nbt, MINUTE_GLUE);
             nbt.insert(MINUTE_STRUCTURE.into(), Tag::Long(mid.raw() as i64));

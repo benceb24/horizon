@@ -2234,7 +2234,9 @@ def drill_through(x0, row, wall, out, what, shot, ticks=200):
         samples.append((stone, at))
         if stone and held is None and at is not None and at > wall - 0.8:
             # At the stone: two cart positions a tick apart while the stone stands, then a
-            # screenshot side on.
+            # screenshot side on. A slow cart is still short of the drill's reach here (it stalls
+            # at cart X >= wall - 0.65), so give it a few ticks to get there first.
+            wait_ticks(4)
             ctl('tp', wall - 0.5, Y, row - 3.5)
             ctl('look-at', wall - 0.5, Y + 1, row + 0.5)
             first = cart_x(x0, row, dx=20)

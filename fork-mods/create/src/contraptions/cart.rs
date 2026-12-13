@@ -200,7 +200,7 @@ fn uuid_tag(uuid: u128) -> Tag {
     )
 }
 
-fn uuid_of(data: &Compound) -> Option<u128> {
+pub(crate) fn uuid_of(data: &Compound) -> Option<u128> {
     match data.get(&"Cart".into()) {
         Some(Tag::IntArray(v)) if v.len() == 4 => Some(
             v.iter()
@@ -586,6 +586,12 @@ fn tick_one(
         }
     }
     state.insert("Yaw".into(), f32_tag(yaw));
+    // The contraption rides its cart (a passenger ticks after its vehicle): its actors work on
+    // where the cart is this tick, not where it was the tick before. On last tick's pose a
+    // drill met a block a tick late and the cart drove 0.45 to 0.63 blocks into it before it
+    // stalled (Create stops it within the tick's motion).
+    let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
+    let _ = host.set_structure_pose(id, StructurePose { position, rotation });
     let stalled = if !rotating || !pause {
         super::actors::tick(host, level, state, super::actors::Drive { bearing: None, mounted: true })
     } else {
@@ -630,8 +636,6 @@ fn tick_one(
     if !stalled {
         power_furnace_cart(host, id, info, cart);
     }
-    let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
-    let _ = host.set_structure_pose(id, StructurePose { position, rotation });
     // The yaw and the motion a stall holds go with the structure (saved with the world). The
     // actors may have changed its data this tick (`Stalled`, `Anim`): build on what it has now.
     let cached = state.get(&"HorizonMotion".into()).cloned();
