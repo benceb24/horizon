@@ -105,6 +105,7 @@ def check_cannon():
     arena(x, z)
     out = []
     cmd('kill @e[type=!player,distance=..40]')
+    # The nearest one: a pig of an earlier check (or a natural one) far away isn't the target.
     cmd('gamemode survival')
     cmd('clear @s')
     cmd(f'summon minecraft:pig {x + 8.5} {Y} {z + 8.5} {{NoAI:1b,PersistenceRequired:1b}}')
@@ -114,10 +115,10 @@ def check_cannon():
     time.sleep(0.5)
     cmd(f'tp @s {x + 0.5} {Y} {z + 0.5}')
     time.sleep(0.5)
-    before = health('@e[type=pig,limit=1]')
+    before = health('@e[type=pig,limit=1,sort=nearest]')
     fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=0.15)
     fire_at((x + 8.5, Y + 0.5, z + 8.5), wait=1.5, settle=False)  # inside the 15-tick reload: no shot
-    after = health('@e[type=pig,limit=1]')
+    after = health('@e[type=pig,limit=1,sort=nearest]')
     out.append(('a potato takes 5 health from a pig; a second click inside the reload fires nothing',
                 before == 10 and after == 5 and count_of('minecraft:potato') == 15,
                 f'{before} -> {after}, potatoes {count_of("minecraft:potato")}'))
@@ -128,7 +129,7 @@ def check_cannon():
     cmd('item replace entity @s hotbar.1 with minecraft:carrot 4')
     time.sleep(1.0)
     fire_at((x + 4.5, Y + 0.5, z + 10.5))
-    out.append(('a carrot takes 4', health('@e[type=pig,limit=1]') == 6, str(health('@e[type=pig,limit=1]'))))
+    out.append(('a carrot takes 4', health('@e[type=pig,limit=1,sort=nearest]') == 6, str(health('@e[type=pig,limit=1,sort=nearest]'))))
     # A zombie (2 armour): 5 * (1 - 0.4 / 25) = 4.92 in the shade.
     cmd('kill @e[type=pig]')
     cmd(f'fill {x + 6} {Y + 3} {z + 6} {x + 10} {Y + 3} {z + 10} minecraft:stone')
@@ -136,7 +137,7 @@ def check_cannon():
     cmd('item replace entity @s hotbar.1 with minecraft:potato 16')
     time.sleep(1.0)
     fire_at((x + 8.5, Y + 1.0, z + 8.5))
-    hz = health('@e[type=zombie,limit=1]')
+    hz = health('@e[type=zombie,limit=1,sort=nearest]')
     out.append(('a potato on a zombie: 4.92 after its armour', hz is not None and abs(hz - 15.08) < 0.05, str(hz)))
     cmd('kill @e[type=zombie]')
     # An armour stand ignores it (not direct, not `always_kills_armor_stands`), and the potato is gone.

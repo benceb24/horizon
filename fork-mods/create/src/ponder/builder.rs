@@ -693,7 +693,6 @@ impl World<'_, '_> {
             }),
         ));
     }
-    /// `flapFunnel`: no funnel flaps in the port's scenes yet (a funnel scene's part).
     /// `modifyBlockEntityNBT(..., DeployerBlockEntity.class, nbt -> nbt.put("HeldItem", ...))`.
     pub fn set_deployer_held(self, sel: Selection, stack: Item) {
         self.0.add_once(move |p, host| {
@@ -725,7 +724,15 @@ impl World<'_, '_> {
     /// `WaterWheelBlockEntity.applyMaterialIfValid`. The port's wheel has no material skins
     /// yet, so this does nothing.
     pub fn water_wheel_material(self, _pos: Pos, _stack: Item) {}
-    pub fn flap_funnel(self, _pos: Pos, _outward: bool) {}
+    /// `flapFunnel`: `funnel.flap(!outward)`, at the scene's time (`logistics::funnel_flap`).
+    pub fn flap_funnel(self, pos: Pos, outward: bool) {
+        self.0.add_once(move |p, _host| {
+            let time = p.time as i64;
+            if let Some(nbt) = p.level.nbt_mut(pos) {
+                crate::logistics::funnel_flap::write(nbt, time, !outward);
+            }
+        });
+    }
     /// `instructArm`: the arm's own scenes animate it; here it is left still.
     pub fn instruct_arm(self, _pos: Pos) {}
 }
@@ -1332,8 +1339,13 @@ impl World<'_, '_> {
     }
     /// `setCraftingResult`: the scene's crafters don't run a recipe here, so this does nothing.
     pub fn set_crafting_result(self, _pos: Pos, _stack: Item) {}
-    /// `connectCrafterInvs`: the port draws no input connections in scenes; does nothing.
-    pub fn connect_crafter_invs(self, _a: Pos, _b: Pos) {}
+    /// `connectCrafterInvs`: `ConnectedInputHandler.toggleConnection` on the scene's crafters,
+    /// whose joined faces then show (`logistics::more::crafter_ct`).
+    pub fn connect_crafter_invs(self, a: Pos, b: Pos) {
+        self.0.add_once(move |p, _| {
+            crate::logistics::more::crafter_ct::toggle_scene(&mut p.level, a, b);
+        });
+    }
     /// `modifyEntity(link, e -> e.setDeltaMovement(v))`.
     pub fn set_entity_motion(self, link: Link, motion: V3) {
         self.0.add_once(move |p, _| {
