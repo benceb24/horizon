@@ -87,6 +87,11 @@ fn with_train<R>(host: &mut dyn ServerHost, id: u128, now: i64, f: impl FnOnce(&
         live.tr.nav = nav;
         mine.extra = extra;
         mine.dest_before = live.tr.nav.destination;
+        // Create keeps `targetSpeed` only in memory: a loaded train wants to stand still until
+        // its navigation or a driver asks for speed again.
+        if !crate::trains::driving::controls::driven(id) {
+            live.saved.target_speed = 0.0;
+        }
     }
     let h: &dyn ServerHost = &*host;
     let r = {
@@ -157,6 +162,13 @@ fn before_move(host: &mut dyn ServerHost, level: LevelRef, ids: &[u128]) {
         with_train(host, id, now, |h, cx| {
             if cx.t.graph.is_none() {
                 return;
+            }
+            // `startControlling`: a player at the controls pauses the schedule (T5 cancels the
+            // navigation itself).
+            if crate::trains::driving::controls::driven(id) && cx.rt.schedule.is_some() && !cx.rt.paused {
+                cx.status("paused_for_manual", true, Vec::new());
+                cx.rt.paused = true;
+                cx.live.tr.nav.waiting_for_signal = None;
             }
             crate::trains::graph::with(h, |rw| {
                 let env = Env { host: h, rw, level, others: &snapshot };
@@ -418,6 +430,8 @@ impl crate::features::Feature for Navigation {
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         let _ = SCHEDULE_ITEM.set(registrar.item_key(schedule::ITEM));
         HOOKS.call_once(|| motion::add_hooks(Hooks { before_move, after_move }));
+        // `Navigation.tick` drives every destination now, the driver's too: T5's stand-in stops.
+        crate::trains::driving::set_navigation_drives(true);
         let _ = item::HANDOVER.set(item::Handover {
             seat: |host, entity| {
                 let (train, sid, seat) = conductors::seat_of(host, entity)?;
