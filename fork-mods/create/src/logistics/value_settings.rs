@@ -280,6 +280,18 @@ fn short_interact(
     if filter_item && let Some(s) = apply.as_mut() {
         let _ = s.set_count(1);
     }
+    // `setFilter` refused by the slot's predicate: the message and the deny.
+    if let Some(a) = apply.as_ref()
+        && let Some(id) = level.block(&*host, pos).map(|b| b.id(&*host))
+        && !value_box::filter_allowed(&*host, &id, a)
+    {
+        let _ = player.action_bar(
+            host,
+            mod_api::Text::translate("create.logistics.filter.invalid_item".to_owned(), Vec::new()),
+        );
+        crate::fx::machines::deny_for(host, level, player.entity());
+        return;
+    }
     let filter_tag = Tag::Compound(apply.as_ref().map(|s| saved(&*host, s)).unwrap_or_default());
     let max = apply
         .as_ref()

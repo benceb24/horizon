@@ -278,6 +278,8 @@ fn own_slot(
                 v[2] - f64::from(n[2]) * 0.125,
             ])
         }
+        // `BasinValueBox`: the recipe filter on each horizontal side, high on the rim.
+        ("basin", 0) => (side.axis() != Axis::Y).then(|| sided(voxel(8.0, 12.0, 16.05), side)),
         ("rope_pulley", 0) => (side == Dir::Up).then(|| sided(voxel(8.0, 8.0, 15.5), side)),
         // `CartAssemblerValueBoxTransform`: the two sides across the rail.
         ("cart_assembler", 0) => {
@@ -416,7 +418,8 @@ pub fn filter_draws(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compo
 pub fn kinds(id: &str) -> &'static [Kind] {
     match id {
         "create:brass_funnel" | "create:brass_belt_funnel" | "create:smart_chute"
-        | "create:deployer" | "create:mechanical_saw" | "create:smart_fluid_pipe" => &[Kind::Filter],
+        | "create:deployer" | "create:mechanical_saw" | "create:smart_fluid_pipe"
+        | "create:basin" => &[Kind::Filter],
         "create:brass_tunnel" => &[Kind::SidedFilter, Kind::Option(6)],
         "create:mechanical_arm" => &[Kind::Option(3)],
         "create:creative_motor" | "create:rotation_speed_controller" => &[Kind::Speed],
@@ -431,6 +434,24 @@ pub fn kinds(id: &str) -> &'static [Kind] {
         "create:cart_assembler" => &[Kind::Option(3)],
         _ => crate::features::value_boxes(id).map_or(&[], |v| v.kinds),
     }
+}
+
+/// `FilteringBehaviour.withPredicate`: whether the filter slot of block `id` takes `stack`.
+/// Contraption controls take only `#create:contraption_controlled` items, table cloths no filter
+/// or shopping list (`TableClothFilteringBehaviour`); every other slot takes anything.
+pub fn filter_allowed(host: &dyn Host, id: &str, stack: &ItemStack) -> bool {
+    use crate::processing::recipes::TagCheck;
+    let item = stack.item().id(host);
+    if id == "create:contraption_controls" {
+        return crate::processing::items::HostTags(host).item_in_tag(&item, "create:contraption_controlled");
+    }
+    if id.ends_with("_table_cloth") {
+        return !matches!(
+            item.as_str(),
+            "create:filter" | "create:attribute_filter" | "create:package_filter" | "create:shopping_list"
+        );
+    }
+    true
 }
 
 /// Whether the block has value boxes at all.

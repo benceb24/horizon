@@ -415,8 +415,10 @@ def p1b_deployer_belt():
     ctl('interact', x + 7, Y, z + 4, 'north')
     wait_ticks(4)
     belt = block(x + 5, Y, z + 4)
+    # `Mode:"USE"`: a deployer set by command without a mode punches (`NBTHelper.readEnum` takes the
+    # first value), and a punching deployer leaves belt items alone (`BeltDeployerCallbacks`).
     cmd(f'setblock {x + 5} {Y + 2} {z + 4} create:deployer[facing=down,axis_along_first=false]'
-        '{HeldItem:{id:"create:sand_paper",count:1}}')
+        '{Mode:"USE",HeldItem:{id:"create:sand_paper",count:1}}')
     cmd(f'setblock {x + 5} {Y + 2} {z + 5} create:creative_motor[facing=north]{{ScrollValue:64}}')
     cmd(f'setblock {x + 3} {Y} {z + 5} create:creative_motor[facing=north]{{ScrollValue:16}}')
     wait_ticks(10)

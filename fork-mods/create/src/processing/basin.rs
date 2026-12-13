@@ -196,6 +196,9 @@ pub fn matching(
     let slots = depot::read_slots(&*host, level, pos, SLOTS)?;
     let fluids = crate::fluids::tanks::read(&*host, level, pos, FLUIDS, TANKS);
     let h = heat(&*host, level, pos);
+    // The basin's recipe filter (`BasinValueBox`, `forRecipes`): its change counts as a change of
+    // contents (`withCallback(contentsChanged = true)`).
+    let filter = crate::logistics::filter::of(&*host, level, pos);
     // A check is a function of the basin's contents, its heat and the recipes in force: one that
     // found nothing finds nothing again until one of them changes (Create checks again only on
     // a change too, `BasinOperatingBlockEntity.basinChecker`).
@@ -203,7 +206,7 @@ pub fn matching(
     let fingerprint = {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        format!("{slots:?}{fluids:?}{h:?}").hash(&mut hasher);
+        format!("{slots:?}{fluids:?}{h:?}{filter:?}").hash(&mut hasher);
         (crate::processing::recipes::data_load(), hasher.finish())
     };
     if !apply && FOUND_NOTHING.lock().unwrap().get(&key) == Some(&fingerprint) {
@@ -212,6 +215,11 @@ pub fn matching(
     let recipes = candidates(&*host, book, kind);
     let mut rng = items::Rng::new(seed);
     for recipe in recipes.iter() {
+        if let Some(f) = &filter
+            && !filter_passes(host, f, recipe)
+        {
+            continue;
+        }
         let mut trial = slots.clone();
         let mut trial_fluids = fluids.clone();
         if run(&*host, recipe, &mut trial, &mut trial_fluids, h, &mut rng) {
@@ -229,6 +237,22 @@ pub fn matching(
         FOUND_NOTHING.lock().unwrap().insert(key, fingerprint);
     }
     None
+}
+
+/// `BasinRecipe.match`'s filter test: the recipe's result item (`getResultItem`: its first
+/// result, or nothing), or its first fluid result when it rolls no items.
+fn filter_passes(host: &mut dyn ServerHost, filter: &mod_api::Compound, recipe: &Recipe) -> bool {
+    if recipe.results.is_empty()
+        && let Some(out) = recipe.fluid_results.first()
+    {
+        return crate::fluids::stack_of(&*host, &out.fluid, out.amount)
+            .is_some_and(|f| crate::logistics::filter::test_fluid(host, filter, &f));
+    }
+    recipe
+        .results
+        .first()
+        .and_then(|o| items::stack_of(&*host, &o.item, o.count))
+        .is_some_and(|s| crate::logistics::filter::test(&*host, filter, &s))
 }
 
 /// The last check of each basin that found no recipe: kind, dimension and position, with the
