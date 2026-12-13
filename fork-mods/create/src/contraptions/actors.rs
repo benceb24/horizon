@@ -627,7 +627,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
     if was_stalled != stalled || was_anim != anim {
         nbt.insert("HorizonShownStall".into(), bool_tag(stalled));
         nbt.insert("HorizonShownAnim".into(), crate::kinetics::world::f32_tag(anim));
-        let mut data = info.data.clone();
+        // Build on the data as it is now: the actors may have changed it this tick (a carried
+        // controls click writes `DisabledActors`), and the copy from the tick's start would undo that.
+        let mut data = host.structure_info(sid).map_or_else(|| info.data.clone(), |i| i.data);
         data.insert("Stalled".into(), bool_tag(stalled));
         data.insert("Anim".into(), crate::kinetics::world::f32_tag(anim));
         let _ = host.set_structure_data(sid, data);
