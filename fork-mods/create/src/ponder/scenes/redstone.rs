@@ -490,6 +490,15 @@ pub fn nixie_tube(scene: &mut SceneBuilder<'_>, util: &Util) {
             State::new("create:blue_nixie_tube").with("facing", "west"),
             false
          );
+      // The new blocks lose their block entity data here; Create's dye keeps the text.
+      for i in 0..3 {
+         let mut index = i;
+         scene.world().modify_block_entity_nbt(util.position(3 - i, 1, 3), move |nbt| {
+            nbt.insert("RawCustomText".into(), mod_api::Tag::String("CREATE".into()));
+            nbt.insert("CustomText".into(), mod_api::Tag::String("CREATE".into()));
+            put_int(nbt, "CustomTextIndex", index);
+         });
+      }
       scene.idle(10);
       scene.overlay()
          .show_text(80)
