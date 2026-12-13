@@ -19,6 +19,7 @@ from pathlib import Path
 from ingame_lib import *  # noqa: F401,F403
 from ingame_checks import t1
 from ingame_checks import t4
+from ingame_checks import p1
 
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/t5'))
 DOOR = 'create:train_door'
@@ -92,6 +93,8 @@ def check_drive():
     if err:
         out.append(('the station is placed', False, err))
         return out
+    # Counted from before the train exists: its wheel loops start when the client first sees it.
+    p1.reset()
     # A train door on the first carriage's south side (x+1), glued with the rest.
     cmd(f'setblock {x + 1} {Y + 1} {z + 5} minecraft:air')
     front, details = assemble_with_door(x, z, station, stand, name)
@@ -142,6 +145,14 @@ def check_drive():
     key('ctrl', 'down')
     wait_ticks(10)
     key('ctrl', 'up')
+    wait_ticks(25)
+    sounds, _ = p1.client_counts()
+    out.append(('the train sounds while it drives: steam chuffs and the wheel loops (client counts)',
+                sounds.get('create:steam', 0) >= 5 and sounds.get('create:train2', 0) >= 1 and sounds.get('create:train', 0) >= 1,
+                str({k: v for k, v in sounds.items() if 'train' in k or 'steam' in k or 'whistle' in k})))
+    out.append(('the sprint key blows the train whistle (the large whistle: whistle_train_manual_low)',
+                sounds.get('create:whistle_train_manual_low', 0) >= 1 and sounds.get('create:whistle_train_manual_low_end', 0) >= 1,
+                str({k: v for k, v in sounds.items() if 'whistle' in k})))
     # Space near the second station: approach and stop there.
     want_front = front[0] + D
     end = time.time() + 60
@@ -161,6 +172,10 @@ def check_drive():
         if s == 0.0 and f and f[0] > want_front - 5:
             break
         time.sleep(0.3)
+    wait_ticks(20)
+    sounds, _ = p1.client_counts()
+    out.append(('coming to rest it lets off steam (steam release on arrival)', sounds.get('create:steam_release', 0) >= 1,
+                str({k: v for k, v in sounds.items() if 'steam' in k or 'extinguish' in k})))
     out.append(('holding space near the second station pulls in and stops at it',
                 s == 0.0 and f is not None and abs(f[0] - want_front) < 0.6, f'want front x {want_front}; {line}'))
     wait_ticks(10)
@@ -189,6 +204,7 @@ def assemble_with_door(x, z, station, stand, name):
     def glue_with_door(a, b, stand_at):
         if a[0] == x + 3:  # the first carriage (bogeys at x+3 and x-1)
             put_door(x + 1, Y + 2, z + 4)
+            cmd(f'setblock {x + 2} {Y + 3} {z + 4} create:steam_whistle[facing=north,powered=false,size=large,wall=false]')
         return orig(a, b, stand_at)
 
     t4.glue = glue_with_door
@@ -217,16 +233,19 @@ def drive_until(tid, keys, until, timeout=40):
 
 
 def stop(tid, timeout=30):
-    key('s', 'down')
+    """Brakes: S while moving forward, W while moving backward (S backward drives on)."""
+    s, _, _ = speed_of(tid)
+    brake = 'w' if s is not None and s < 0 else 's'
+    key(brake, 'down')
     end = time.time() + timeout
     try:
         while time.time() < end:
             s, f, _ = speed_of(tid)
-            if s is not None and abs(s) < 0.3:
+            if s is not None and (abs(s) < 0.3 or (s > 0) == (brake == 'w')):
                 break
             time.sleep(0.2)
     finally:
-        key('s', 'up')
+        key(brake, 'up')
     wait_ticks(20)
     return speed_of(tid)
 
@@ -287,14 +306,15 @@ def check_junction():
     f = drive_until(tid, ['w', 'd'], lambda f: f[2] > z + 12 or f[0] > x + 46)
     s, f2, line = stop(tid)
     out.append(('W with D at the junction takes the branch south', f2 is not None and f2[2] > z + 10 and 'derailed' not in line, line))
+    # (The driver stays at the controls: more than 8 blocks away lets go.) Look at the track ahead.
     if f2:
-        cmd(f'tp @s {f2[0] + 6} {Y + 4} {f2[2]}')
+        ctl('look-at', f2[0] - 3, Y, f2[2] + 4)
+        time.sleep(0.4)
     out.append(('screenshot of the train on the branch', True, shot('junction_branch', hud=False)))
     # Back past the junction with S (slow: a quarter speed backwards).
     f = drive_until(tid, ['s'], lambda f: f[2] < z + 4.6 and f[0] < x + 24, timeout=90)
-    stop_line = speed_of(tid)[2]
+    _, _, stop_line = stop(tid)
     out.append(('S drives it back onto the main line behind the junction', f is not None and f[0] < x + 24, f'{f} {stop_line}'))
-    wait_ticks(20)
     f = drive_until(tid, ['w', 'a'], lambda f: f[0] > x + 50 or f[2] > z + 8)
     s, f3, line = stop(tid)
     out.append(('W with A keeps to the main line past the junction',
@@ -302,6 +322,12 @@ def check_junction():
     key('shift', 'down')
     wait_ticks(10)
     key('shift', 'up')
+    # From above the junction: the train past it on the main line, the branch empty.
+    cmd('gamemode creative')
+    t4.stand_at(x + 34, Y + 12, z + 20)
+    ctl('look-at', x + 40, Y, z + 6)
+    time.sleep(0.6)
+    out.append(('screenshot of the junction from above after the run', True, shot('junction_main', hud=False)))
     return out
 
 
