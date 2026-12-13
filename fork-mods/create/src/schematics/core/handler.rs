@@ -1,10 +1,10 @@
 //! Holding a schematic (`SchematicHandler`, `SchematicTransformation`, the tools,
 //! `ToolSelectionScreen`, `SchematicHotbarSlotOverlay`).
 //!
-//! The hologram draws each block's models (`RenderAssets::block_state_models`) as solid
-//! instances where the placement puts them: Create draws them see-through, but the engine has
-//! no blended instance pipeline. A block without a model the instance draw takes (no model, or
-//! a translucent one such as glass) shows as see-through faces in its map colour instead. It
+//! The hologram draws each block's models (`RenderAssets::block_state_models`) where the
+//! placement puts them, as Create's `SchematicRenderer` does: in the blocks' own layers, solid
+//! blocks solid and translucent ones (glass) see-through (`draw_model_ghosts`, untinted), full
+//! bright. Only a block without any model shows as see-through faces in its map colour. It
 //! follows the placement (anchor, rotation, mirror) the print will use, so what shows is what
 //! prints; the move eases in as Create's does, the turn and flip snap.
 //!
@@ -245,7 +245,7 @@ struct Hologram {
     generation: u32,
     /// Each block state's models and the positions it is at.
     states: Vec<HoloState>,
-    /// The fallback faces, for the states marked `fallback`.
+    /// The fallback faces, for the states drawn as `HoloMode::Faces`.
     faces: Vec<([[f64; 3]; 4], u32)>,
     /// Every placed position with its state's index and colour (for the fallback faces).
     at: HashMap<[i32; 3], (usize, u32)>,
@@ -254,8 +254,18 @@ struct Hologram {
 struct HoloState {
     models: Vec<mod_api::ModelRef>,
     positions: Vec<[i32; 3]>,
-    /// Drawn as faces: no model, or the instance draw refused it.
-    fallback: bool,
+    mode: HoloMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HoloMode {
+    /// Solid instances (`draw_model_instances`).
+    Solid,
+    /// Blended copies (`draw_model_ghosts`): models the solid draw refuses, such as glass in
+    /// the translucent layer.
+    Ghost,
+    /// See-through faces in the map colour: no model, or neither draw takes it.
+    Faces,
 }
 
 /// Bumped by every model bake: hologram model handles from before it are stale.
@@ -694,7 +704,8 @@ fn build_hologram(host: &dyn ClientHost, file: String, schematic: &Schematic, se
                 .and_then(|s| host.render_assets().block_state_models(s, p.pos).ok())
                 .unwrap_or_default();
             colors.push(rgb);
-            states.push(HoloState { fallback: models.is_empty(), models, positions: Vec::new() });
+            let mode = if models.is_empty() { HoloMode::Faces } else { HoloMode::Solid };
+            states.push(HoloState { mode, models, positions: Vec::new() });
             states.len() - 1
         });
         states[i].positions.push(p.pos);
@@ -726,7 +737,7 @@ fn rebuild_faces(h: &mut Hologram) {
         ([1, 0, 0], 0.6),
     ];
     for (pos, (state, rgb)) in &h.at {
-        if !h.states[*state].fallback {
+        if h.states[*state].mode != HoloMode::Faces {
             continue;
         }
         for (n, f) in DIRS {
@@ -753,19 +764,20 @@ fn rebuild_faces(h: &mut Hologram) {
     h.faces = faces;
 }
 
-/// Draws the hologram's models at `base` (the eased anchor); a state whose models the
-/// instance draw refuses turns to faces from the next frame on.
+/// Draws the hologram's models at `base` (the eased anchor). A model the solid draw refuses
+/// is drawn blended from the next frame on, and one neither draw takes turns to faces.
 fn draw_models(h: &mut Hologram, base: [f64; 3], draw: &mut dyn WorldDrawContext) {
     use mod_api::{InstanceError, LightCoords, ModelInstance, Overlay, IDENTITY_TRANSFORM};
-    /// The view's instance budget, less room for others' draws.
+    /// The view's solid instance budget, less room for others' draws.
     const BUDGET: usize = 16_000;
+    /// The most copies one instance or ghost call takes.
+    const PER_CALL: usize = 16_384;
     let mut used = 0usize;
-    let mut refused = false;
-    for state in h.states.iter_mut().filter(|s| !s.fallback) {
+    let mut solid_full = false;
+    let mut ghosts_full = false;
+    let mut to_faces = false;
+    for state in h.states.iter_mut().filter(|s| s.mode != HoloMode::Faces) {
         let n = state.positions.len();
-        if used + n * state.models.len() > BUDGET {
-            break;
-        }
         let instances: Vec<ModelInstance> = state
             .positions
             .iter()
@@ -779,19 +791,37 @@ fn draw_models(h: &mut Hologram, base: [f64; 3], draw: &mut dyn WorldDrawContext
                 )
             })
             .collect();
-        for model in &state.models {
-            match draw.draw_model_instances(*model, &instances) {
-                Ok(()) => used += n,
-                Err(InstanceError::CapacityExceeded) => return,
-                Err(_) => {
-                    state.fallback = true;
-                    refused = true;
-                    break;
+        'models: for model in &state.models {
+            for chunk in instances.chunks(PER_CALL) {
+                match state.mode {
+                    HoloMode::Solid if !solid_full && used + n * state.models.len() <= BUDGET => {
+                        match draw.draw_model_instances(*model, chunk) {
+                            Ok(()) => used += chunk.len(),
+                            Err(InstanceError::CapacityExceeded) => solid_full = true,
+                            Err(_) => {
+                                state.mode = HoloMode::Ghost;
+                                break 'models;
+                            }
+                        }
+                    }
+                    // Over the solid budget: blended copies (opaque tint) still show it.
+                    HoloMode::Solid | HoloMode::Ghost if !ghosts_full => {
+                        match draw.draw_model_ghosts(*model, chunk, WorldDepth::Tested) {
+                            Ok(()) => {}
+                            Err(InstanceError::CapacityExceeded) => ghosts_full = true,
+                            Err(_) => {
+                                state.mode = HoloMode::Faces;
+                                to_faces = true;
+                                break 'models;
+                            }
+                        }
+                    }
+                    _ => break 'models,
                 }
             }
         }
     }
-    if refused {
+    if to_faces {
         rebuild_faces(h);
     }
 }

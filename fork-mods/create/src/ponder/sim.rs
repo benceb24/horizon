@@ -41,8 +41,8 @@ pub struct BeltItem {
 pub enum EntityKind {
     /// `ItemEntity`.
     Item { stack: ItemStack, age: i32 },
-    /// A mob (`createEntity`): its type.
-    Mob { id: String, yaw: f32 },
+    /// A mob (`createEntity`): its type and saved fields (a sheep's `Color`, `Sheared`).
+    Mob { id: String, yaw: f32, data: Compound },
     /// `ParrotElement` and its pose.
     Parrot { pose: ParrotPose, flap: f32 },
 }
@@ -372,7 +372,7 @@ fn tick_mixers(play: &mut Play) {
     for (i, m) in play.mixers.iter().enumerate() {
         let bottom_end = m.started + 20 + m.bottom_ticks;
         if now == bottom_end {
-            play.clocks.insert((m.pos, crate::processing::mixer::RESUME), now);
+            play.clocks.insert((m.pos, crate::processing::mixer::RESUME), play.time);
         }
         if now >= bottom_end + 20 {
             done.push(i);
@@ -426,11 +426,12 @@ pub fn long_tag(v: i64) -> Tag {
     Tag::Long(v)
 }
 
-/// Writes the timed keys (`Start`, `Resume`) as the client clock's time they began.
-pub fn apply_clocks(play: &Play, nbt: &mut Compound, pos: Pos, game_time: i64) {
+/// Writes the timed keys (`Start`, `Resume`) as the scene time they began: the scene's clock
+/// drives the scene's block entities (`SceneLayers::entity_clock`).
+pub fn apply_clocks(play: &Play, nbt: &mut Compound, pos: Pos) {
     for ((p, key), at) in &play.clocks {
         if *p == pos {
-            nbt.insert((*key).into(), long_tag(game_time - (play.current - at) as i64));
+            nbt.insert((*key).into(), long_tag(*at as i64));
         }
     }
 }

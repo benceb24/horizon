@@ -425,13 +425,13 @@ def f2_templates():
     wait_ticks(10)
     first = f'{first} -> {block(sx, Y, sz)} held {count_of("create:andesite_scaffolding")}'
     # ScaffoldingBlockItem: a click on a side face climbs the column (the top face extends it sideways).
-    # Aimed at the frame's top rim: Horizon's client makes only vanilla scaffolding a full outline while
-    # its item is held (ENGINE_REQUESTS), so a click on the open middle goes through to the floor.
+    # Aimed at the open middle of the side: with its item held, metal scaffolding takes the full
+    # outline as vanilla scaffolding does (E2's F2-1 fix), so the click lands on it, not the floor.
     for dy in (0, 1):
         cmd(f'tp @s {sx + 0.5} {Y} {sz + 2.5}')
         time.sleep(0.4)
         to_hand('create:andesite_scaffolding')
-        look_click((sx + 0.5, Y + 0.95, sz + 0.99))
+        look_click((sx + 0.5, Y + 0.5, sz + 0.99))
     column = [block(sx, Y + dy, sz) for dy in range(3)]
     out.append(('three andesite scaffoldings stacked by clicks', all('andesite_scaffolding' in s for s in column), f'{column} first {first}'))
     cmd(f'tp @s {sx + 0.5} {Y} {sz + 3.5} 180 -10')

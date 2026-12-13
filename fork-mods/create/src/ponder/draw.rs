@@ -1,11 +1,13 @@
-//! Drawing a playing scene: its world sections as one engine scene with posed sections, its
-//! outlines and specks as overlays, loose items and item crumbs as GUI items over it.
+//! Drawing a playing scene (`PonderScene.renderScene`) in one layered engine draw: its world
+//! sections as posed sections, its outlines and specks as overlays tested against the blocks,
+//! its loose items lying in the scene, on the scene's own clock. Item crumbs stay GUI items
+//! over it.
 
 use std::collections::{HashMap, HashSet};
 
 use mod_api::{
     BlockState, ClientHost, DrawContext, GuiEntity, HostBlockStates, Identifier, Scene, SceneBlock, SceneBlockEntity,
-    SceneClock, SceneDepth, SceneEntity, SceneOverlay, SceneSection, SceneView,
+    SceneClock, SceneDepth, SceneEntity, SceneItem, SceneLayers, SceneOverlay, SceneSection, SceneView,
 };
 
 use mod_api::item::containers::ModBlockEntityFields;
@@ -116,7 +118,6 @@ fn euler_zyx(m: [[f64; 3]; 3]) -> [f32; 3] {
 
 /// Draws the scene's blocks, entities, outlines and specks into `view.rect`.
 pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn DrawContext, play: &Play, view: &View, states: &mut States, partial: f32) {
-    let game_time = host.level(host.dimension()).and_then(|l| l.game_time(host)).unwrap_or(0);
     let mut blocks: Vec<SceneBlock> = Vec::new();
     let mut sections: Vec<SceneSection> = Vec::new();
     let mut taken: HashSet<[i32; 3]> = HashSet::new();
@@ -143,7 +144,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn DrawContext, play: &Play
             };
             let entity = states.entity(host, state).or_else(saved_id).map(|id| {
                 let mut nbt = b.nbt.clone().unwrap_or_default();
-                super::sim::apply_clocks(play, &mut nbt, pos, game_time);
+                super::sim::apply_clocks(play, &mut nbt, pos);
                 SceneBlockEntity::new(id, ModBlockEntityFields { nbt, items: Vec::new(), data: Vec::new() })
             });
             let mut sb = SceneBlock::new(pos, state, entity);
@@ -172,8 +173,8 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn DrawContext, play: &Play
     for e in play.entities.values() {
         let pos = vlerp(partial as f64, e.prev, e.pos);
         match &e.kind {
-            EntityKind::Mob { id, yaw } => {
-                entities.push(SceneEntity::new(GuiEntity::kind(id.clone()), pos).turned(*yaw, *yaw, 0.0));
+            EntityKind::Mob { id, yaw, data } => {
+                entities.push(SceneEntity::new(GuiEntity::with_data(id.clone(), data.clone()), pos).turned(*yaw, *yaw, 0.0));
             }
             EntityKind::Parrot { pose, .. } => {
                 let look = match pose {
@@ -191,33 +192,34 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn DrawContext, play: &Play
         }
     }
     entities.truncate(mod_api::SCENE_MAX_ENTITIES);
-    let mut scene = Scene::new(blocks);
-    if !entities.is_empty() {
-        scene = scene.with_entities(entities).with_clock(SceneClock::new(1, play.ticks, partial).animate_blocks(false));
-    }
+    // The scene world's clock: block entities (kinetic parts, presses, mixers) draw on it, so
+    // they stop while the scene is paused and start over with it.
+    let scene = Scene::new(blocks)
+        .with_entities(entities)
+        .with_clock(SceneClock::new(1, play.time, partial).animate_blocks(false));
 
-    let overlays = overlays(play, view, partial);
-    let sv = view.scene_view();
-    if sections.is_empty() {
-        let _ = draw.draw_scene_with_overlays(view.rect, &scene, sv, &overlays);
-    } else {
-        let _ = draw.draw_scene_with_sections(view.rect, &scene, sv, &sections);
-        if !overlays.is_empty() {
-            // ENGINE_REQUESTS: sections and overlays in one draw; drawn on top meanwhile.
-            let _ = draw.draw_scene_with_overlays(view.rect, &Scene::new(Vec::new()), sv, &overlays);
-        }
-    }
-
-    // Loose items and crumbs, as GUI items where they stand.
+    // Loose items (`ItemEntityRenderer`): bobbing and spinning with their age.
+    let mut items = Vec::new();
     for e in play.entities.values() {
         if let EntityKind::Item { stack, age } = &e.kind {
             let pos = vlerp(partial as f64, e.prev, e.pos);
-            let bob = (((*age as f32 + partial) / 10.0).sin() * 0.1 + 0.1) as f64;
-            let at = view.project([pos[0], pos[1] + 0.125 + bob, pos[2]]);
-            let size = 0.5 * view.scale;
-            draw.item_stack(stack, [at[0] - size / 2.0, at[1] - size / 2.0], size);
+            let t = *age as f32 + partial;
+            let bob = (t / 10.0).sin() * 0.1 + 0.1;
+            let yaw = (t / 20.0).to_degrees();
+            items.push(SceneItem::new(stack.clone(), [pos[0] as f32, pos[1] as f32 + 0.125 + bob, pos[2] as f32], yaw));
         }
     }
+    items.truncate(mod_api::SCENE_MAX_ITEMS);
+
+    let layers = SceneLayers::new()
+        .with_sections(sections)
+        .with_overlays(overlays(play, view, partial))
+        .with_items(items)
+        .with_entity_clock(true)
+        .with_kept_particles(true);
+    let _ = draw.draw_scene_layered(view.rect, &scene, view.scene_view(), &layers);
+
+    // Item crumbs, as small GUI items where they are.
     for p in &play.particles {
         if let ParticleKind::Item(stack) = &p.kind {
             let at = view.project(vlerp(partial as f64, p.prev, p.pos));

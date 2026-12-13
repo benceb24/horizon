@@ -314,6 +314,10 @@ struct HarvesterEntity {
     models: Arc<render::Models>,
 }
 
+/// A ponder scene's harvester blade speed (`HarvesterBlockEntity.setAnimatedSpeed`; Create
+/// keeps it in memory only, a scene's block entity copy keeps it in its data).
+pub const HARVESTER_ANIMATED_SPEED: &str = "HorizonAnimatedSpeed";
+
 #[mod_api::horizon_part]
 impl BlockPart for HarvesterEntity {}
 
@@ -338,8 +342,16 @@ impl BlockEntityPart for HarvesterEntity {
                 &mut *event.draw,
             ),
             None => {
-                render::draw_harvester_blade(&self.models, &mut *event.draw, facing, 0.0);
-                event.draw.keep();
+                // `manuallyAnimatedSpeed`, which only a ponder scene sets (`setAnimatedSpeed`):
+                // the blade turns on the draw's clock (`HarvesterRenderer.transform`).
+                let speed = kinetics::world::get_f32(&event.entity.nbt, HARVESTER_ANIMATED_SPEED);
+                if speed == 0.0 {
+                    render::draw_harvester_blade(&self.models, &mut *event.draw, facing, 0.0);
+                    event.draw.keep();
+                } else {
+                    let angle = (event.draw.animation_time() as f32 / 20.0 * speed) % 360.0;
+                    render::draw_harvester_blade(&self.models, &mut *event.draw, facing, angle);
+                }
             }
         }
     }

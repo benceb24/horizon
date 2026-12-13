@@ -489,15 +489,28 @@ impl World<'_, '_> {
     }
     /// `createEntity`: a mob standing at `pos`.
     pub fn create_entity(self, id: &str, pos: V3, yaw: f32) -> Link {
+        self.create_entity_with(id, pos, yaw, Compound::new())
+    }
+    /// `createEntity` with fields set on the new entity (`entity.setColor(DyeColor.PINK)`), as
+    /// `/summon` reads them.
+    pub fn create_entity_with(self, id: &str, pos: V3, yaw: f32, data: Compound) -> Link {
         let link = self.0.link();
         let id = id.to_string();
         self.0.add_once(move |p, _| {
             p.entities.insert(
                 link,
-                Entity { pos, prev: pos, vel: [0.0; 3], kind: EntityKind::Mob { id: id.clone(), yaw } },
+                Entity { pos, prev: pos, vel: [0.0; 3], kind: EntityKind::Mob { id: id.clone(), yaw, data: data.clone() } },
             );
         });
         link
+    }
+    /// `modifyEntity(link, e -> ((Sheep) e).setSheared(true))`: a mob's saved fields changed.
+    pub fn modify_entity_data(self, link: Link, edit: impl Fn(&mut Compound) + 'static) {
+        self.0.add_once(move |p, _| {
+            if let Some(Entity { kind: EntityKind::Mob { data, .. }, .. }) = p.entities.get_mut(&link) {
+                edit(data);
+            }
+        });
     }
     /// `createItemEntity`.
     pub fn create_item_entity(self, pos: V3, motion: V3, stack: Item) -> Link {
@@ -615,13 +628,12 @@ impl World<'_, '_> {
     pub fn press_start(self, pos: Pos, mode: PressMode) {
         use crate::processing::press;
         self.0.add_once(move |p, _| {
-            let now = p.current;
             let Some(nbt) = p.level.nbt_mut(pos) else { return };
             let speed = crate::kinetics::world::get_f32(nbt, crate::kinetics::world::SPEED);
             nbt.insert(press::RUNNING.into(), crate::kinetics::world::bool_tag(true));
             nbt.insert(press::MODE.into(), mod_api::Tag::Int(mode as i32));
             nbt.insert(press::RATE.into(), mod_api::Tag::Int(press::rate(speed)));
-            p.clocks.insert((pos, press::START), now);
+            p.clocks.insert((pos, press::START), p.time);
         });
     }
     /// `makePressingParticleEffect`: crumbs of the stack fly out sideways.
@@ -658,7 +670,7 @@ impl World<'_, '_> {
             if let Some(nbt) = p.level.nbt_mut(pos) {
                 nbt.insert(mixer::RUNNING.into(), crate::kinetics::world::bool_tag(true));
             }
-            p.clocks.insert((pos, mixer::START), now);
+            p.clocks.insert((pos, mixer::START), p.time);
             p.clocks.remove(&(pos, mixer::RESUME));
             p.mixers.retain(|m| m.pos != pos);
             p.mixers.push(sim::MixerRun { pos, started: now, bottom_ticks });
@@ -1063,8 +1075,39 @@ impl Effects<'_, '_> {
     pub fn rotation_direction_indicator(self, pos: Pos) {
         rotation_indicator(self.0, pos, true);
     }
-    /// `superGlue`: a glue scene's part; not drawn here.
-    pub fn super_glue(self, _pos: Pos, _side: Dir, _full: bool) {}
+    /// `superGlue` (`SuperGlueItem.spawnParticles`): slime ball crumbs fly out across the
+    /// glued face, 40 over a full face, else 15 in a ring of about a quarter block.
+    pub fn super_glue(self, pos: Pos, side: Dir, full: bool) {
+        self.0.add_once(move |p, host| {
+            if p.skipping {
+                return;
+            }
+            let Some(stack) = item("minecraft:slime_ball").stack(host) else { return };
+            let n = normal_of(side);
+            let face = [pos[0] as f64 + 0.5 + n[0] * 0.5, pos[1] as f64 + 0.5 + n[1] * 0.5, pos[2] as f64 + 0.5 + n[2] * 0.5];
+            let distance = if full { 1.0 } else { 0.25 + 0.25 * (p.rng.next_f64() - 0.5) };
+            // `VecHelper.axisAlingedPlaneOf`: 1 on the two axes across the face.
+            let plane = [(1.0 - n[0].abs()) * distance, (1.0 - n[1].abs()) * distance, (1.0 - n[2].abs()) * distance];
+            let axis = (0..3).find(|i| n[*i] != 0.0).unwrap_or(1);
+            for _ in 0..if full { 40 } else { 15 } {
+                // `VecHelper.rotate(plane, 360 * random, axis)`.
+                let (sin, cos) = (360.0 * p.rng.next_f64()).to_radians().sin_cos();
+                let mut o = plane;
+                let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+                let (ua, ub) = (plane[a], plane[b]);
+                o[a] = ua * cos - ub * sin;
+                o[b] = ua * sin + ub * cos;
+                o[axis] = 0.0;
+                let len = (o[0] * o[0] + o[1] * o[1] + o[2] * o[2]).sqrt().max(1e-9);
+                let motion = [o[0] / len * 0.0625, o[1] / len * 0.0625, o[2] / len * 0.0625];
+                if full {
+                    o = o.map(|v| v.clamp(-0.5, 0.5));
+                }
+                let particle = item_particle(vadd(face, o), motion, stack.clone(), &mut p.rng);
+                p.particles.push(particle);
+            }
+        });
+    }
 }
 
 fn rotation_indicator(b: &mut SceneBuilder<'_>, pos: Pos, direction: bool) {

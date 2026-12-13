@@ -366,9 +366,9 @@ pub struct Play {
     pub entities: BTreeMap<Link, Entity>,
     pub belt_items: Vec<BeltItem>,
     pub particles: Vec<Particle>,
-    /// Scene ticks at which a block entity's timed animation started, by position and key:
-    /// drawn as the client clock's time that many ticks ago.
-    pub clocks: HashMap<(Pos, &'static str), i32>,
+    /// Scene times (`time`) at which a block entity's timed animation started, by position and
+    /// key; the scene's clock drives its block entities, so they read these as they are.
+    pub clocks: HashMap<(Pos, &'static str), u64>,
     /// Mixers running: position and the tick they reach the bottom.
     pub mixers: Vec<sim::MixerRun>,
     pub keyframes: Vec<i32>,
@@ -386,6 +386,9 @@ pub struct Play {
     pub poi_target: V3,
     /// Every tick ever ticked, for random draws that replay alike.
     pub ticks: u64,
+    /// The scene world's own game time (`PonderLevel`'s): ticks since `begin`, still counting
+    /// after the last instruction, frozen while the scene is paused. Block entities draw on it.
+    pub time: u64,
     pub rng: sim::Rng,
     /// Set while seeking: nothing draws, nothing sounds.
     pub skipping: bool,
@@ -418,6 +421,7 @@ impl Play {
             prev_poi: [0.0, 4.0, 0.0],
             poi_target: [0.0, 4.0, 0.0],
             ticks: 0,
+            time: 0,
             rng: sim::Rng::new(0),
             skipping: false,
         };
@@ -443,6 +447,7 @@ impl Play {
         self.mixers.clear();
         self.keyframes.clear();
         self.current = 0;
+        self.time = 0;
         self.total = 0;
         self.finished = false;
         self.stopped_counting = false;
@@ -465,6 +470,7 @@ impl Play {
     /// `tick`.
     pub fn tick(&mut self, host: &dyn ClientHost) {
         self.ticks += 1;
+        self.time += 1;
         self.prev_poi = self.poi;
         self.poi = vlerp(0.25, self.poi, self.poi_target);
         sim::tick_outlines(self);
