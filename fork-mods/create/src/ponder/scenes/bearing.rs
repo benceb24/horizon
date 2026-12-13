@@ -10,7 +10,7 @@ pub fn windmills_as_source(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.set_scene_offset_y(-1.0);
       scene.scale_scene_view(0.9);
       scene.world().show_section(util.from_to(1, 0, 1, 5, 0, 5), Dir::Up);
-      scene.world().set_block(util.at(2, -1, 0), State::new("create:sail").with("facing", "north"), false);
+      scene.world().set_block(util.at(2, -1, 0), State::new("create:white_sail").with("facing", "north"), false);
       scene.idle(5);
       let mut kinetics = util.from_to(3, 1, 1, 4, 1, 4);
       let mut largeCog = util.position(3, 2, 2);
@@ -624,7 +624,7 @@ pub fn register(r: &mut Registry) {
       r.for_components(&["windmill_bearing"])
          .add_story_board("windmill_bearing/source", windmills_as_source, &[KINETIC_SOURCES])
          .add_story_board("windmill_bearing/structure", windmills_any_structure, &[MOVEMENT_ANCHOR]);
-      r.for_components(&["sail"]).add_story_board("sail", sail, &[]);
+      r.for_components(&["white_sail"]).add_story_board("sail", sail, &[]);
       r.for_components(&["sail_frame"]).add_story_board("sail", sail_frame, &[]);
       r.for_components(&["mechanical_bearing"])
          .add_story_board("mechanical_bearing/anchor", mechanical_bearing, &[KINETIC_APPLIANCES, MOVEMENT_ANCHOR])

@@ -374,7 +374,7 @@ pub fn contraption(scene: &mut SceneBuilder<'_>, util: &Util) {
       let mut kinetics = util.from_to(5, 1, 6, 5, 1, 3);
       let mut deployerPos = util.at(4, 1, 3);
       let mut deployerSelection = util.position_at(deployerPos);
-      scene.world().cycle_block_property(deployerPos, "axis_along_first_coordinate");
+      scene.world().cycle_block_property(deployerPos, "axis_along_first");
       scene.world().show_section(util.layer(0).add(flowers.clone()), Dir::Up);
       scene.idle(5);
       let mut pistonHead = scene.world().show_independent_section(util.from_to(5, 1, 2, 8, 1, 2), Dir::Down);

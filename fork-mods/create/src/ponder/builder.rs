@@ -1245,6 +1245,8 @@ impl World<'_, '_> {
             |nbt| crate::kinetics::world::get_f32(nbt, OFFSET),
             |_, nbt, v| {
                 nbt.insert(OFFSET.into(), crate::kinetics::world::f32_tag(v));
+                // The port's renderer draws the rope and magnet only while the pulley runs.
+                nbt.insert(crate::contraptions::pulley::RUNNING.into(), crate::kinetics::world::bool_tag(v > 0.0));
             },
         );
     }

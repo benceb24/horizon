@@ -291,7 +291,7 @@ pub fn engine(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(10);
       scene.world()
          .set_blocks(
-            burners.clone(), State::new("create:blaze_burner").with("heat_level", "kindled"), false
+            burners.clone(), State::new("create:blaze_burner").with("blaze", "kindled"), false
          );
       scene.idle(5);
       scene.world().set_kinetic_speed(engine1Shaft.clone(), 64.0);
@@ -373,7 +373,7 @@ pub fn engine(scene: &mut SceneBuilder<'_>, util: &Util) {
       scene.idle(6);
       scene.world()
          .set_blocks(
-            burners.clone(), State::new("create:blaze_burner").with("heat_level", "seething"), false
+            burners.clone(), State::new("create:blaze_burner").with("blaze", "seething"), false
          );
       scene.idle(15);
       boilerElement = scene.world().show_independent_section(boiler3.clone(), Dir::South);
