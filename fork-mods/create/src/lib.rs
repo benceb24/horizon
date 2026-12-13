@@ -2287,6 +2287,11 @@ impl Mod {
         mut host: HostSide,
         event: &mut mod_api::EntityInteractEvent<'_>,
     ) -> Option<InteractionResult> {
+        // A coupling, or a wrench on a coupled cart, before the wrench picks a cart up
+        // (`MinecartCouplingItem.handleInteractionWithMinecart` runs at high priority).
+        if let Some(answer) = contraptions::more::coupling::entity_interact(host.reborrow(), event) {
+            return Some(answer);
+        }
         match &mut host {
             HostSide::Client(h) => contraptions::cart::client_pickup_answer(&**h, event.entity, event.stack),
             HostSide::Server(h) => contraptions::cart::pick_up(&mut **h, event.dimension, event.entity, event.stack),

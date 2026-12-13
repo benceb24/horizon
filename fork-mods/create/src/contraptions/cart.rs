@@ -126,7 +126,7 @@ fn shortest_angle_diff_hint(current: f64, target: f64, hint: f32) -> f32 {
 }
 
 /// `MinecartSim2020.getRailVec`.
-fn rail_vec(shape: &str) -> [f64; 3] {
+pub(crate) fn rail_vec(shape: &str) -> [f64; 3] {
     let d = std::f64::consts::FRAC_1_SQRT_2;
     match shape {
         "ascending_north" | "ascending_south" | "north_south" => [0.0, 0.0, 1.0],
@@ -171,7 +171,7 @@ fn on_powered_activator(host: &dyn mod_api::Host, level: LevelRef, position: [f6
         && level.block_property(host, at, "powered").as_deref() == Some("true")
 }
 
-fn in_rails(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
+pub(crate) fn in_rails(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
     host.block_key(&id_at(host, level, pos))
         .and_then(|k| host.block_in_tag(k, "minecraft:rails"))
         == Some(true)
