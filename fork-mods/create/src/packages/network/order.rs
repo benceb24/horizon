@@ -139,6 +139,11 @@ pub fn component(stack: &ItemStack, id: &str) -> Option<Tag> {
 impl AutoRequest {
     pub fn read(host: &dyn Host, stack: &ItemStack) -> Option<AutoRequest> {
         let Tag::Compound(c) = component(stack, AUTO_REQUEST_DATA)? else { return None };
+        Some(AutoRequest::load(host, &c))
+    }
+
+    /// The codec's compound (a table cloth's `RequestData`).
+    pub fn load(host: &dyn Host, c: &Compound) -> AutoRequest {
         let string = |k: &str| match c.get(&k.into()) {
             Some(Tag::String(s)) => s.to_string_lossy(),
             _ => String::new(),
@@ -147,13 +152,13 @@ impl AutoRequest {
             Some(Tag::IntArray(v)) if v.len() == 3 => [v[0], v[1], v[2]],
             _ => [0, 0, 0],
         };
-        Some(AutoRequest {
+        AutoRequest {
             order: Order::load(host, c.get(&"encoded_request".into())),
             address: string("encoded_target_address"),
             target_offset,
             target_dim: string("target_dim"),
             valid: matches!(c.get(&"is_valid".into()), Some(Tag::Byte(b)) if *b != 0),
-        })
+        }
     }
 
     pub fn save(&self, host: &dyn Host) -> Tag {

@@ -627,6 +627,9 @@ impl mod_api::MenuPart for PortMenu {
 /// `PackagePortConfigurationPacket`: the screen's address and send/receive choice.
 pub fn configure(host: &mut dyn ServerHost, player: PlayerRef, pos: Pos, address: &str, accepts: bool) {
     let Some(level) = player.entity().level(&*host) else { return };
+    if crate::packages::shop::postbox::is_postbox(&*host, level, pos) {
+        return crate::packages::shop::postbox::configure(host, player, pos, address, accepts);
+    }
     if !is_port(&*host, level, pos) {
         return;
     }

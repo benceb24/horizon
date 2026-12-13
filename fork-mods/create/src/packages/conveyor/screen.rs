@@ -55,7 +55,8 @@ fn open(host: &dyn ClientHost, pos: [i32; 3]) -> Ui {
     f.text_color = 0xFF3D_3C48;
     f.set_value(&address);
     let field = widgets.add_text_field(f);
-    Ui { pos, widgets, field, accepts, has_target: port::Target::read(&data).is_some(), origin: [0.0, 0.0] }
+    let has_target = matches!(data.get(&port::TARGET.into()), Some(mod_api::Tag::Compound(t)) if !t.is_empty());
+    Ui { pos, widgets, field, accepts, has_target, origin: [0.0, 0.0] }
 }
 
 /// `renderBg`: the header and window, the player's inventory, the frogport.
@@ -80,8 +81,16 @@ fn stack_of(host: &dyn ClientHost, id: &str) -> Option<mod_api::ItemStack> {
     mod_api::ItemStack::from_nbt(host, &nbt)
 }
 
+/// The port's own block (a frogport or a postbox), drawn beside the window.
+fn port_block(host: &dyn ClientHost) -> String {
+    host.screen_pos()
+        .and_then(|p| host.level(host.dimension()).and_then(|l| l.block(host, p)))
+        .map(|b| b.id(host))
+        .unwrap_or_else(|| port::BLOCK.to_owned())
+}
+
 fn frogport_stack(host: &dyn ClientHost) -> Option<mod_api::ItemStack> {
-    stack_of(host, port::BLOCK)
+    stack_of(host, &port_block(host))
 }
 
 fn name_x(draw: &dyn mod_api::DrawContext, o: [f32; 2], text: &str, field_w: f32) -> f32 {
@@ -108,7 +117,8 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     let field_w = textures::FROGPORT_BG.w - 20.0;
     if !focused {
         let shown = if value.is_empty() {
-            crate::ui::plain(host, &Text::translate("block.create.package_frogport", Vec::new()))
+            let block = port_block(host);
+            crate::ui::plain(host, &Text::translate(format!("block.create.{}", block.trim_start_matches("create:")), Vec::new()))
         } else {
             value.clone()
         };
@@ -127,7 +137,9 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     if ui.has_target {
         let at = [o[0] + 13.0, o[1] + 58.0];
         textures::FROGPORT_SLOT.draw(draw, at);
-        if let Some(s) = stack_of(host, "create:chain_conveyor") {
+        let postbox = crate::packages::shop::postbox::is_postbox_id(&port_block(host));
+        let icon = if postbox { "create:track_station" } else { "create:chain_conveyor" };
+        if let Some(s) = stack_of(host, icon) {
             draw.item_stack(&s, [at[0] + 1.0, at[1] + 1.0], 16.0);
         }
     }

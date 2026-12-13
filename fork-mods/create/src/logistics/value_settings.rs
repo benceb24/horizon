@@ -131,7 +131,9 @@ pub fn right_click(host: HostSide, event: &mut mod_api::RightClickBlockEvent<'_>
                 return Flow::Continue;
             }
             let player = host.player(click.player);
-            if !can_interact(&*host, click.player_entity_id, player) || holds_clipboard(&*host, click)
+            if !can_interact(&*host, click.player_entity_id, player)
+                || holds_clipboard(&*host, click)
+                || !crate::packages::shop::may_use_price_tag(&*host, level, click.pos, click.player)
             {
                 return Flow::Continue;
             }
@@ -173,6 +175,7 @@ pub fn right_click(host: HostSide, event: &mut mod_api::RightClickBlockEvent<'_>
             if !value_box::has_boxes(&id)
                 || !can_interact(&*host, click.player_entity_id, None)
                 || holds_clipboard(&*host, click)
+                || host.local_player().is_some_and(|p| !crate::packages::shop::may_use_price_tag(&*host, level, click.pos, p.uuid()))
             {
                 return Flow::Continue;
             }
@@ -302,7 +305,9 @@ fn short_interact(
         Kind::Filter => {
             let (count, up_to) = super::filter::amount(&nbt);
             write.insert(super::filter::FILTER.into(), filter_tag);
-            if !up_to && apply.is_some() {
+            // `TableClothFilteringBehaviour.setFilter` keeps the count.
+            let cloth = level.block(&*host, pos).is_some_and(|b| crate::packages::shop::cloth::is_cloth_id(&b.id(&*host)));
+            if !up_to && apply.is_some() && !cloth {
                 write.insert(super::filter::AMOUNT.into(), Tag::Int((count as i32).min(max)));
             }
         }
@@ -367,6 +372,10 @@ pub(crate) fn set_value(
     let mut write = Compound::new();
     let mut kinetic = false;
     match found.kind {
+        Kind::Filter if level.block(&*host, pos).is_some_and(|b| crate::packages::shop::cloth::is_cloth_id(&b.id(&*host))) => {
+            // `TableClothFilteringBehaviour.setValueSettings`: the price, at least 1.
+            write.insert(super::filter::AMOUNT.into(), Tag::Int(value.max(1)));
+        }
         Kind::Filter => {
             let max = super::filter::of_nbt(&nbt)
                 .and_then(|f| ItemStack::from_nbt(&*host, &f))
