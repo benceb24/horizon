@@ -254,20 +254,27 @@ def check_removed_running():
     cmd(f'setblock {x + 4} {Y + 4} {p - 1} minecraft:stone')
     cmd('gamemode survival')
     hold('minecraft:diamond_axe', 1)
-    goto(x + 4.5, Y + 5, p - 1.5)
-    time.sleep(0.5)
-    ctl('look-at', x + 4.5, Y + 5.5, p)
-    ctl('mouse', 'left', 'down')
-    end = time.time() + 4
-    while time.time() < end and 'air' not in block(x + 4, Y + 5, p):
-        time.sleep(0.05)
-    ctl('mouse', 'left', 'up')
+    aim = None
+    # Two tries: on a loaded machine the first press can start before the move has settled.
+    for _ in range(2):
+        goto(x + 4.5, Y + 5, p - 0.5)
+        time.sleep(0.8)
+        ctl('look-at', x + 4.5, Y + 5.5, p)
+        time.sleep(0.3)
+        aim = ctl('looking-at')
+        ctl('mouse', 'left', 'down')
+        end = time.time() + 6
+        while time.time() < end and 'air' not in block(x + 4, Y + 5, p):
+            time.sleep(0.05)
+        ctl('mouse', 'left', 'up')
+        if 'air' in block(x + 4, Y + 5, p):
+            break
     cmd('gamemode creative')
     wait_ticks(20)
     column = [block(x + 4, Y + i, p) for i in range(0, 5)]
     out.append(('broken while lowering, the pulley puts the planks down in the column',
                 'air' in block(x + 4, Y + 5, p) and sum('oak_planks' in b for b in column) == 1,
-                f'{column} pulley: {block(x + 4, Y + 5, p)}'))
+                f'{column} pulley: {block(x + 4, Y + 5, p)} aim: {json.dumps((aim or {}).get("block"))[:120]}'))
 
     # The clockwork bearing: its hand up and turning; the bearing broken.
     c = z + 13
