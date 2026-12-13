@@ -427,4 +427,29 @@ mod tests {
         s.forward_conductor = false;
         assert!(find_path_to(&w, &s, &[st], f64::MAX).is_none());
     }
+
+    #[test]
+    fn a_station_behind_is_found_driving_backwards() {
+        // Stations at x=4 (A, facing west: approached heading west) and x=28 (B, facing east);
+        // the train stands at B facing east (lead at 28, trail at 22), A is behind it: double
+        // ended with a backward conductor, it backs up 18 blocks.
+        let mut g = line(&[(0.0, 0.0), (16.0, 0.0), (32.0, 0.0)]);
+        station(&mut g, 5, (16.0, 0.0), (0.0, 0.0), 12.0);
+        station(&mut g, 6, (16.0, 0.0), (32.0, 0.0), 12.0);
+        let rw = railways(g);
+        let g = &rw.graphs[0];
+        let none = |_| None;
+        let w = World { rw: &rw, graph: g, train: 1, ticks_waiting: 0, present: &none, penalties: BTreeMap::new() };
+        let lead = point((16.0, 0.0), (32.0, 0.0), 12.0);
+        let trail = point((16.0, 0.0), (32.0, 0.0), 6.0);
+        let st = g.points.get(&5).unwrap();
+        let mut s = searching(&lead, &trail);
+        s.double_ended = true;
+        s.backward_conductor = true;
+        let found = find_path_to(&w, &s, &[st], f64::MAX).expect("a path backwards");
+        assert!((found.distance + 18.0).abs() < 1e-6, "{found:?}");
+        // Without the backward conductor there is no way there.
+        s.backward_conductor = false;
+        assert!(find_path_to(&w, &s, &[st], f64::MAX).is_none());
+    }
 }
