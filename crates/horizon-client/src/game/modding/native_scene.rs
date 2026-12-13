@@ -149,6 +149,8 @@ pub(super) struct SceneFrame {
     /// The scene clock's tick and partial for block entities without a ticking copy
     /// (`SceneLayers::entity_clock`); none keeps the client clock.
     pub(super) entity_clock: Option<(u64, f32)>,
+    /// Keep the live scene's particles when its inputs change (`SceneLayers::keep_particles`).
+    pub(super) keep_particles: bool,
     /// Item stacks lying in the scene: stack, position, yaw in degrees.
     items: Vec<(horizon_client::items::ItemStack, Vec3, f32)>,
 }
@@ -163,6 +165,7 @@ impl SceneFrame {
             overlays: Vec::new(),
             section_alpha: Vec::new(),
             entity_clock: None,
+            keep_particles: false,
             items: Vec::new(),
         }
     }
@@ -414,6 +417,7 @@ impl Game<'_> {
             section_alpha,
             entity_clock,
             items,
+            ..
         } = frame;
         if !self.native_window() {
             return Err(mod_api::SceneError::Unavailable);

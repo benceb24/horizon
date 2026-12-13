@@ -563,6 +563,11 @@ pub struct SceneLayers {
     /// `animation_time` both together, so a paused clock stops a kinetic part's spin and a
     /// press's cycle follows the scene. False keeps the client clock for them.
     pub entity_clock: bool,
+    /// With a [`Scene::clock`], the scene's live particles carry on when its blocks or
+    /// block entities change (Ponder edits its world every tick); ticking block entity
+    /// copies still start again from the new inputs. False starts the scene over, as
+    /// `draw_scene` does.
+    pub keep_particles: bool,
 }
 
 impl SceneLayers {
@@ -598,6 +603,12 @@ impl SceneLayers {
     /// With item stacks lying in the scene.
     pub fn with_items(mut self, items: Vec<SceneItem>) -> Self {
         self.items = items;
+        self
+    }
+
+    /// Whether particles survive changed blocks (see [`Self::keep_particles`]).
+    pub fn with_kept_particles(mut self, on: bool) -> Self {
+        self.keep_particles = on;
         self
     }
 

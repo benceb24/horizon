@@ -241,6 +241,7 @@ impl DrawContext for GameDrawContext<'_, '_> {
         if layers.entity_clock {
             frame.entity_clock = scene.clock.map(|clock| (clock.tick, clock.partial));
         }
+        frame.keep_particles = layers.keep_particles;
         let cells = crate::game::api_values::aggregates::scene_blocks(&scene.blocks)?;
         let blocks = if layers.sections.is_empty() {
             SceneBlocks::stationary(&cells)
