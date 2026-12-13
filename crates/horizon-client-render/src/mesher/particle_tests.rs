@@ -61,6 +61,9 @@ fn terrain_particles_use_the_particle_sprite_and_vanilla_tint_sources() {
     // Pink petals' layer 0 is BLANK_LAYER; stone has no tint source.
     assert_eq!(tint("minecraft:pink_petals"), None);
     assert_eq!(tint("minecraft:stone"), None);
+    // waterParticles(): water crumbs (and bubble columns') take the biome's water colour.
+    assert_eq!(tint("minecraft:water"), Some(0x3F_76E4));
+    assert_eq!(tint("minecraft:bubble_column"), Some(0x3F_76E4));
 }
 
 /// Blocks drawn outside the chunk mesh (moved by a piston) take the chunk

@@ -120,6 +120,11 @@ Disassembly refuses `Unknown` for an id that is gone and `LevelNotActive` outsid
   local `pos`: what a moving inventory holds (a drill filling a carried chest). It goes back into the
   level with the block on disassembly. Clients are sent the data without its `Items` (the form
   again when that part changes), to draw it from.
+- `set_structure_block(id, &CarriedBlock::new(pos, state, nbt))` replaces the state and block entity
+  data of the carried block at local `pos`, as Create's `Contraption.setBlock` opens a sliding door on
+  a moving train. Clients get the new form at the end of the tick; drawing and collision follow it,
+  and disassembly puts back the new state. Only blocks the structure carries can change; air is
+  refused.
 - `set_structure_vehicle(id, Some(entity))` seats the structure on an entity, as Create's
   contraption entity rides a minecart: the vehicle counts as ridden (a minecart slows as a ridden
   one and takes no other rider). The structure doesn't follow it by itself: the mod sets its pose

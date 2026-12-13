@@ -107,6 +107,21 @@ pub trait MovingStructuresServerHost {
         nbt: Option<Compound>,
     ) -> Result<(), MovingStructureError>;
     /// Side: server.
+    /// Replaces the state and block entity data of the block structure `id` carries at
+    /// `block.pos` with `block.state` and `block.nbt` (Create's `Contraption.setBlock` through
+    /// `AbstractContraptionEntity.setBlock`: a sliding door on a train opening at a station, an
+    /// elevator's doors). Clients are sent the new form at the end of the tick and draw it and
+    /// collide with it; the server's collision follows at once; it is saved with the structure and
+    /// disassembly puts back the new state. `Unknown` for an unknown id or no carried block at
+    /// `block.pos` (a structure doesn't grow), `Empty` for air (a carried block isn't taken out),
+    /// `Unavailable` off a server or for a state the game doesn't know.
+    #[access(WorldOnly)]
+    fn set_structure_block(
+        &mut self,
+        id: MovingStructureId,
+        block: &CarriedBlock,
+    ) -> Result<(), MovingStructureError>;
+    /// Side: server.
     /// Seats structure `id` on `vehicle` (None: it gets off): the vehicle then counts as ridden,
     /// as Create's contraption entity riding a minecart makes it (`isVehicle`): a cart slows as
     /// a ridden one does and takes no other rider. The structure doesn't move with it: the mod

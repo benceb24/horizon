@@ -341,7 +341,13 @@ fn bake_obj(
         .render_type
         .as_deref()
         .map(|name| RenderType::by_name(name).unwrap_or(RenderType::Unsupported));
-    for face in obj.faces.iter().filter(|f| !hidden.contains(&f.object)) {
+    // NeoForge's `ObjModel` gives faces before any `usemtl` no material and bakes none of them
+    // (Create's roller hides its bounding boxes that way).
+    for face in obj
+        .faces
+        .iter()
+        .filter(|f| !f.material.is_empty() && !hidden.contains(&f.object))
+    {
         let slot = match obj.materials.get(&face.material) {
             Some(MtlTexture::Sprite(sprite)) => {
                 output.push(obj_quad(
@@ -765,6 +771,16 @@ mod loader_tests {
             &[("t:models/x.obj", "v 0 0 0\nf 1 2 3\n")],
         );
         assert!(bake(&broken, "t:o").is_empty());
+    }
+    #[test]
+    fn obj_faces_before_any_usemtl_bake_nothing() {
+        let bare =
+            "v 0 0 0\nv 1 0 0\nv 1 0 1\nv 0 0 1\no box\nf 1 2 3 4\no lid\nusemtl m\nf 4 3 2 1\n";
+        let files = [("t:models/bare.obj", bare)];
+        let model =
+            r#"{"loader":"neoforge:obj","model":"t:models/bare.obj","textures":{"m":"block/m"}}"#;
+        let quads = bake(&library(&[("t:bare", model)], &files), "t:bare");
+        assert_eq!(sprites(&quads), ["minecraft:block/m"]);
     }
     #[test]
     fn obj_visibility_skips_the_objects_a_model_hides() {

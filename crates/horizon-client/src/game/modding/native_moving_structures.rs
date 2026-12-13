@@ -1239,6 +1239,46 @@ impl Game<'_> {
         Ok(())
     }
 
+    /// `ServerHost::set_structure_block`.
+    pub(super) fn set_structure_block(
+        &mut self,
+        id: MovingStructureId,
+        block: &CarriedBlock,
+    ) -> Result<(), Refused> {
+        if !self.is_logical_server() {
+            return Err(Refused::Unavailable);
+        }
+        self.moving_structures_ready();
+        let index = super::api_values::block_state::current().map_err(|_| Refused::Unavailable)?;
+        let state = index
+            .to_engine(block.state)
+            .map_err(|_| Refused::Unavailable)?;
+        if self.res.facts().is_air(state) {
+            return Err(Refused::Empty);
+        }
+        let mut body = self
+            .moving_structures
+            .bodies
+            .remove(&id.raw())
+            .ok_or(Refused::Unknown)?;
+        let Some(carried) = body.blocks.iter_mut().find(|b| b.pos == block.pos) else {
+            self.moving_structures.bodies.insert(id.raw(), body);
+            return Err(Refused::Unknown);
+        };
+        let state_changed = carried.state != state;
+        if state_changed || carried.nbt != block.nbt {
+            carried.state = state;
+            carried.nbt = block.nbt.clone();
+            body.form_dirty = true;
+            if state_changed {
+                self.moving_structure_shapes(&mut body);
+            }
+        }
+        self.moving_structures.bodies.insert(id.raw(), body);
+        self.moving_structures.dirty = true;
+        Ok(())
+    }
+
     /// `ServerHost::structure_info`.
     pub(super) fn structure_info(&self, id: MovingStructureId) -> Option<MovingStructureInfo> {
         if !self.is_logical_server() {
