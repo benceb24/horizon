@@ -10,6 +10,9 @@ use mod_api::{
 
 /// Copies of resolved models accepted for one view. Reserved once, never grown in a frame.
 pub(crate) const INSTANCE_CAPACITY: u32 = 16_384;
+/// Ghost model faces a view takes (`WorldDrawContext::draw_model_ghosts`), apart from the
+/// quad budget.
+pub const GHOST_CAPACITY: u32 = 65_536;
 
 /// One accepted copy, already checked. `light` and `overlay` are the renderer's vanilla packing.
 #[derive(Clone, Copy)]
@@ -49,6 +52,8 @@ pub struct WorldGeometry {
     groups: std::collections::HashSet<mod_api::InstanceGroupRef>,
     accepted_models: u32,
     model_cut: u32,
+    /// Ghost model faces among `quads`, which don't count against the quad budget.
+    ghost_quads: u32,
     /// The stage lines and quads go to now (`RenderLevelStage::ALL`'s index).
     stage: usize,
     /// Where each stage before `stage` ended (`Batch::stage_ends`).
@@ -69,6 +74,7 @@ impl Default for WorldGeometry {
             groups: std::collections::HashSet::with_capacity(INSTANCE_CAPACITY as usize),
             accepted_models: 0,
             model_cut: 0,
+            ghost_quads: 0,
             stage: 0,
             stage_ends: [[0; 4]; STAGES - 1],
         }
@@ -86,6 +92,7 @@ impl WorldGeometry {
         self.pipeline_runs.clear();
         self.clear_copies();
         self.model_cut = 0;
+        self.ghost_quads = 0;
         self.groups.clear();
         self.stage = 0;
         self.stage_ends = [[0; 4]; STAGES - 1];
@@ -126,7 +133,8 @@ impl WorldGeometry {
             self.lines.iter().map(|v| v.len() as u32).sum(),
             CAPACITY,
             self.quads.iter().map(|v| v.len() as u32 / 4).sum::<u32>()
-                + self.pipeline_quads.len() as u32 / 4,
+                + self.pipeline_quads.len() as u32 / 4
+                - self.ghost_quads,
             CAPACITY,
             self.accepted_models,
             INSTANCE_CAPACITY,
@@ -292,6 +300,21 @@ impl WorldGeometry {
             return Err(DrawError::CapacityExceeded);
         }
         self.quads[usize::from(depth == WorldDepth::ThroughWalls)].extend_from_slice(vertices);
+        Ok(())
+    }
+    /// Append camera-relative ghost model faces (4 vertices each) from the shared atlas,
+    /// whole, or leave the output unchanged: past [`GHOST_CAPACITY`] for the view, or with a
+    /// position that isn't finite.
+    pub fn ghost_quads(&mut self, depth: WorldDepth, vertices: &[Vertex]) -> Result<(), DrawError> {
+        if vertices.iter().flat_map(|v| v.pos).any(|c| !c.is_finite()) {
+            return Err(DrawError::NonFinite);
+        }
+        let quads = u32::try_from(vertices.len() / 4).unwrap_or(u32::MAX);
+        if quads > GHOST_CAPACITY - self.ghost_quads {
+            return Err(DrawError::CapacityExceeded);
+        }
+        self.quads[usize::from(depth == WorldDepth::ThroughWalls)].extend_from_slice(vertices);
+        self.ghost_quads += quads;
         Ok(())
     }
     /// Append an entire batch of quads drawn by the mod pipeline in `slot`, or leave the

@@ -187,6 +187,11 @@ impl<'r> BlockCollisionRegistry<'r> {
             .get(state.0 as usize)
             .is_none_or(|flags| flags & 8 != 0)
     }
+    /// Whether `state` follows `ScaffoldingBlock`'s rules: vanilla scaffolding or a mod block
+    /// declared with `scaffolding_collision` (Create's metal scaffolding).
+    pub fn is_scaffolding(&self, state: BlockStateId) -> bool {
+        matches!(self.contextual.get(&state), Some(ContextualRule::Scaffolding(_)))
+    }
     /// Whether a scan keeps `state` in the cells around its box: a large
     /// collision shape or a moving piston. States outside the registry count.
     pub fn reaches_out(&self, state: BlockStateId) -> bool {

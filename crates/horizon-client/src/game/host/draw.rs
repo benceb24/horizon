@@ -212,6 +212,50 @@ impl DrawContext for GameDrawContext<'_, '_> {
         )?;
         Ok(())
     }
+    fn draw_scene_layered(
+        &mut self,
+        rect: [f32; 4],
+        scene: &Scene,
+        view: SceneView,
+        layers: &SceneLayers,
+    ) -> Result<(), SceneLayersError> {
+        if !self.game.native_window() {
+            return Err(SceneError::Unavailable.into());
+        }
+        let rect = self.translated_corners(rect);
+        let items = (0u32..)
+            .zip(&layers.items)
+            .map(|(index, item)| {
+                crate::game::api_values::stack_value(&item.stack)
+                    .map(|stack| (stack, item.pos, item.yaw))
+                    .map_err(|_| SceneLayersError::BadItem { index })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut frame = SceneFrame::new(rect, view)
+            .with_overlays(&layers.overlays)
+            .map_err(SceneLayersError::Overlay)?
+            .with_textured_quads(&self.game.gui.atlas, &layers.quads)
+            .map_err(SceneLayersError::Quads)?
+            .with_section_alpha(&layers.section_alpha, layers.sections.len())?
+            .with_items(items)?;
+        if layers.entity_clock {
+            frame.entity_clock = scene.clock.map(|clock| (clock.tick, clock.partial));
+        }
+        frame.keep_particles = layers.keep_particles;
+        let cells = crate::game::api_values::aggregates::scene_blocks(&scene.blocks)?;
+        let blocks = if layers.sections.is_empty() {
+            SceneBlocks::stationary(&cells)
+        } else {
+            SceneBlocks::posed(&cells, &layers.sections).map_err(|error| match error {
+                SceneSectionError::BadSection { index } => SceneLayersError::BadSection { index },
+                SceneSectionError::Scene(error) => SceneLayersError::Scene(error),
+                _ => SceneLayersError::BadSection { index: 0 },
+            })?
+        };
+        self.game
+            .native_draw_scene(&mut *self.surface, &blocks, scene, frame)?;
+        Ok(())
+    }
     fn push_clip(&mut self, rect: [f32; 4]) -> Result<(), GuiClipRefusal> {
         let rect = self.translated_rect(rect);
         self.clips.push(self.surface, rect)
@@ -544,5 +588,14 @@ impl WorldDrawContext for GameWorldDrawContext<'_, '_> {
     ) -> Result<(), InstanceError> {
         self.game
             .native_world_draw_model_instances(&mut *self.surface, model, instances)
+    }
+    fn draw_model_ghosts(
+        &mut self,
+        model: ModelRef,
+        instances: &[ModelInstance],
+        depth: WorldDepth,
+    ) -> Result<(), InstanceError> {
+        self.game
+            .native_world_draw_model_ghosts(&mut *self.surface, model, instances, depth)
     }
 }

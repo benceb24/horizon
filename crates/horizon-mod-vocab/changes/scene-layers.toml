@@ -1,0 +1,3 @@
+ids = ["method:DrawContext::draw_scene_layered", "type:SceneLayers", "type:SceneLayersError", "type:SceneItem", "const:SCENE_MAX_ITEMS"]
+why = "Ponder draws posed sections, overlays tested against them, fading sections and item entities in one depth pass, with the scene's clock driving every block entity. The separate calls each did one of these."
+migrate = "Additive. Existing scene calls are unchanged; call draw_scene_layered with a SceneLayers to combine them."

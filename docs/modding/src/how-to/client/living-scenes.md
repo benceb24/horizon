@@ -224,6 +224,34 @@ back wrapped in `SceneWithQuadsError::Scene`; for `TooManyScenes` the textured f
 draw along with the blocks and whatever last state is available, without advancing
 the clock. The existing `draw_scene` call is unchanged.
 
+## Layered scenes
+
+`draw_scene_layered(rect, &scene, view, &layers)` draws everything Ponder puts on a scene
+in one depth pass. `SceneLayers` holds:
+
+- `sections`: posed block ranges, as `draw_scene_with_sections` takes them.
+- `section_alpha`: one opacity (`0..=1`) per section, for a section fading in or out.
+- `overlays`: lines and quads tested against the posed blocks (or `ThroughWalls`).
+- `quads`: extra textured faces, as `draw_scene_with_quads` takes them.
+- `items`: `SceneItem` stacks lying in the scene, drawn with their `ground` display.
+- `entity_clock`: with a scene clock, block entities without a native scene ticker use
+  it for `game_time`, `partial` and `animation_time`, so a paused scene stops spinning.
+- `keep_particles`: with a scene clock, live particles carry on when the blocks change.
+
+```rust
+let layers = SceneLayers::new()
+    .with_sections(sections)
+    .with_section_alpha(alpha)
+    .with_overlays(overlays)
+    .with_items(vec![SceneItem::new(stack, [1.5, 1.0, 0.5], 30.0)])
+    .with_entity_clock(true)
+    .with_kept_particles(true);
+draw.draw_scene_layered(rect, &scene, view, &layers)?;
+```
+
+Every layer is checked before anything is drawn. `SceneLayersError` names the layer
+that refused (`BadSection`, `BadAlpha`, `Overlay`, `Quads`, `TooManyItems`, `BadItem`).
+
 ## Refusals
 
 When `draw_scene` refuses a scene, it draws none of it (but for `TooManyScenes`) and
