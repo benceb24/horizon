@@ -53,8 +53,16 @@ def sneak_place_on(x, y, z, face, stand):
     sneak_interact(x, y, z, face)
 
 
+def face_first(x, y, z, face):
+    """Turn to the face before `interact`: the server places with the look it had before the click
+    (`interact` turns the player in the same tick), so a placement depended on the last check's look."""
+    ctl('look-at-block', x, y, z, face)
+    time.sleep(0.3)
+
+
 def sneak_interact(x, y, z, face):
     """`interact --sneak` still opened a chest: hold shift around the click instead."""
+    face_first(x, y, z, face)
     ctl('key', 'shift', 'down')
     time.sleep(0.4)
     ctl('interact', x, y, z, face)
@@ -65,6 +73,7 @@ def sneak_interact(x, y, z, face):
 def place_on(x, y, z, face, stand):
     ctl('tp', *stand)
     time.sleep(0.4)
+    face_first(x, y, z, face)
     ctl('interact', x, y, z, face)
     wait_ticks(4)
 

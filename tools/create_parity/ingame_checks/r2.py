@@ -31,6 +31,9 @@ def place_against(item, x, y, z, face):
     dx, dz = {'east': (1, 0), 'west': (-1, 0), 'south': (0, 1), 'north': (0, -1)}[face]
     ctl('tp', x + 0.5 + 2.5 * dx, y, z + 0.5 + 2.5 * dz)
     time.sleep(0.5)
+    # Turn first: the server places with the look from before `interact` turns the player.
+    ctl('look-at-block', x, y, z, face)
+    time.sleep(0.3)
     # Sneaking, as players do: a plain click on a chest opens it instead.
     ctl('key', 'shift', 'down')
     time.sleep(0.5)
@@ -129,7 +132,8 @@ def check_nixie():
     hold('minecraft:name_tag[custom_name="Hi!?"]', 1)
     ctl('tp', a[0] + 2.5, Y, a[2] + 0.5)
     time.sleep(0.5)
-    ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 0.5)
+    # A tube block holds two tubes with a gap at z + 0.5: aim at one of them.
+    ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 0.25)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
@@ -146,7 +150,7 @@ def check_nixie():
     hold('minecraft:red_dye', 1)
     ctl('tp', a[0] + 2.5, Y, a[2] + 0.5)
     time.sleep(0.5)
-    ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 0.5)
+    ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 0.25)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
@@ -159,7 +163,7 @@ def check_nixie():
     to_hand_empty()
     ctl('tp', a[0] + 2.5, Y, a[2] + 0.5)
     time.sleep(0.5)
-    ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 0.5)
+    ctl('look-at', a[0] + 0.5, Y + 0.3, a[2] + 0.25)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
