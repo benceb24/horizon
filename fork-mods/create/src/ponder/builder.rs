@@ -1174,3 +1174,226 @@ impl Special<'_, '_> {
         });
     }
 }
+
+// ---- P4a: verbs the arm, deployer, pulley, crafter, filter and fan scenes need ----
+
+/// An `AnimateBlockEntityInstruction`: from the value `get` reads at its first tick, `delta`
+/// more over `ticks`, written each tick by `set`.
+fn animate_be(
+    b: &mut SceneBuilder<'_>,
+    pos: Pos,
+    delta: f32,
+    ticks: i32,
+    get: fn(&Compound) -> f32,
+    set: fn(&dyn ClientHost, &mut Compound, f32),
+) {
+    let start = Rc::new(RefCell::new(0.0f32));
+    b.add_instruction(Instruction::ticking(
+        false,
+        ticks,
+        Rc::new(move |p: &mut Play, host: &dyn ClientHost, step: Step| {
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            if step.first {
+                *start.borrow_mut() = get(nbt);
+            }
+            let done = if step.total == 0 { 1.0 } else { 1.0 - step.remaining as f32 / step.total as f32 };
+            set(host, nbt, *start.borrow() + delta * done);
+        }),
+    ));
+}
+
+/// The deployer's scene offset (`animatedOffset`), kept beside the fields its renderer reads.
+const DEPLOYER_OFFSET: &str = "PonderOffset";
+
+impl World<'_, '_> {
+    /// `moveDeployer`: the hand moves `distance` blocks out (negative: back) over `ticks`. The
+    /// port's renderer draws the hand from `State`/`Reach`, so the offset is written as a fully
+    /// expanded deployer whose reach puts the hand there.
+    pub fn move_deployer(self, pos: Pos, distance: f32, ticks: i32) {
+        use crate::logistics::deployer;
+        animate_be(
+            self.0,
+            pos,
+            distance,
+            ticks,
+            |nbt| crate::kinetics::world::get_f32(nbt, DEPLOYER_OFFSET),
+            |host, nbt, v| {
+                let hand = if deployer::punching(nbt) {
+                    3.0 / 16.0
+                } else if deployer::held(host, nbt).is_none() {
+                    0.0
+                } else {
+                    4.0 / 16.0
+                };
+                nbt.insert(DEPLOYER_OFFSET.into(), crate::kinetics::world::f32_tag(v));
+                let expanded = v > 1e-3;
+                let state = if expanded { "EXPANDING" } else { "WAITING" };
+                nbt.insert(deployer::STATE.into(), mod_api::Tag::String(state.into()));
+                nbt.insert(deployer::TIMER.into(), mod_api::Tag::Int(0));
+                nbt.insert(deployer::REACH.into(), crate::kinetics::world::f32_tag((v - hand).max(0.0)));
+            },
+        );
+    }
+    /// `movePulley`: the rope pulley's `Offset` grows by `distance` over `ticks`.
+    pub fn move_pulley(self, pos: Pos, distance: f32, ticks: i32) {
+        use crate::contraptions::pulley::OFFSET;
+        animate_be(
+            self.0,
+            pos,
+            distance,
+            ticks,
+            |nbt| crate::kinetics::world::get_f32(nbt, OFFSET),
+            |_, nbt, v| {
+                nbt.insert(OFFSET.into(), crate::kinetics::world::f32_tag(v));
+                // The port's renderer draws the rope and magnet only while the pulley runs.
+                nbt.insert(crate::contraptions::pulley::RUNNING.into(), crate::kinetics::world::bool_tag(v > 0.0));
+            },
+        );
+    }
+    /// `instructArm(pos, phase, held, index)`: the arm's renderer animates towards the new target.
+    pub fn instruct_arm_to(self, pos: Pos, phase: &'static str, held: Option<Item>, index: i32) {
+        use crate::logistics::arm;
+        self.0.add_once(move |p, host| {
+            let stack = held.as_ref().and_then(|s| s.stack(host));
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            nbt.insert(arm::PHASE.into(), mod_api::Tag::String(phase.into()));
+            let tag = stack.and_then(|s| s.to_nbt(host)).unwrap_or_default();
+            nbt.insert(arm::HELD.into(), mod_api::Tag::Compound(tag));
+            nbt.insert(arm::INDEX.into(), mod_api::Tag::Int(index));
+            nbt.insert(arm::PROGRESS.into(), crate::kinetics::world::f32_tag(0.0));
+        });
+    }
+    /// `setFilterData`: the block entity's `Filter` stack.
+    pub fn set_filter_data(self, sel: Selection, stack: Item) {
+        self.0.add_once(move |p, host| {
+            let tag = stack.stack(host).and_then(|s| s.to_nbt(host)).unwrap_or_default();
+            for pos in sel.iter() {
+                if let Some(nbt) = p.level.nbt_mut(pos) {
+                    nbt.insert(crate::logistics::filter::FILTER.into(), mod_api::Tag::Compound(tag.clone()));
+                }
+            }
+        });
+    }
+    /// `modifyBlockEntity(pos, MechanicalCrafterBlockEntity.class, c -> c.getInventory().insertItem(0, s, false))`.
+    pub fn crafter_insert(self, pos: Pos, stack: Item) {
+        self.0.add_once(move |p, host| {
+            let Some(c) = stack.stack(host).and_then(|s| s.to_nbt(host)) else { return };
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            let mut c = c;
+            c.insert("Slot".into(), mod_api::Tag::Int(0));
+            let mut inv = Compound::new();
+            inv.insert("Items".into(), mod_api::Tag::List(vec![mod_api::Tag::Compound(c)]));
+            inv.insert("Size".into(), mod_api::Tag::Int(1));
+            nbt.insert(crate::processing::crafter::INVENTORY.into(), mod_api::Tag::Compound(inv));
+        });
+    }
+    /// `setCraftingResult`: the scene's crafters don't run a recipe here, so this does nothing.
+    pub fn set_crafting_result(self, _pos: Pos, _stack: Item) {}
+    /// `connectCrafterInvs`: the port draws no input connections in scenes; does nothing.
+    pub fn connect_crafter_invs(self, _a: Pos, _b: Pos) {}
+    /// `modifyEntity(link, e -> e.setDeltaMovement(v))`.
+    pub fn set_entity_motion(self, link: Link, motion: V3) {
+        self.0.add_once(move |p, _| {
+            if let Some(e) = p.entities.get_mut(&link) {
+                e.vel = motion;
+            }
+        });
+    }
+    /// `modifyEntities(ItemEntity.class, e -> e.setItem(stack))`.
+    pub fn change_item_entities_to(self, stack: Item) {
+        self.0.add_once(move |p, host| {
+            let Some(s) = stack.stack(host) else { return };
+            for e in p.entities.values_mut() {
+                if let EntityKind::Item { stack, .. } = &mut e.kind {
+                    *stack = s.clone();
+                }
+            }
+        });
+    }
+    /// `showIndependentSection(sel, null)`: fades in where it stands.
+    pub fn show_independent_section_in_place(self, sel: Selection) -> Link {
+        let link = self.0.link();
+        self.0.add_instruction(scene::display_section(15, None, sel, None, link));
+        link
+    }
+    /// `hideIndependentSection(link, null)`: fades out where it stands.
+    pub fn hide_independent_section_in_place(self, link: Link) {
+        self.0.add_instruction(scene::fade_out_section(15, None, link));
+    }
+    /// `SidedFilteringBehaviour.setFilter(side, stack)` on a brass tunnel: its `Filters` entry.
+    pub fn set_tunnel_filter(self, pos: Pos, side: Dir, stack: Option<Item>) {
+        self.0.add_once(move |p, host| {
+            let tag = stack.as_ref().and_then(|s| s.stack(host)).and_then(|s| s.to_nbt(host)).unwrap_or_default();
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            let mut list = match nbt.get(&"Filters".into()) {
+                Some(mod_api::Tag::List(l)) => l.clone(),
+                _ => Vec::new(),
+            };
+            let s = side.index() as i32;
+            list.retain(|t| !matches!(t, mod_api::Tag::Compound(c) if crate::kinetics::world::get_i32(c, "Side") == s));
+            let mut entry = Compound::new();
+            entry.insert("Side".into(), mod_api::Tag::Int(s));
+            entry.insert(crate::logistics::filter::FILTER.into(), mod_api::Tag::Compound(tag));
+            list.push(mod_api::Tag::Compound(entry));
+            nbt.insert("Filters".into(), mod_api::Tag::List(list));
+        });
+    }
+    /// `nbt.put("HeldItem", ItemStack.EMPTY...)` on deployers: the hand empties.
+    pub fn clear_deployer_held(self, sel: Selection) {
+        self.0.add_once(move |p, host| {
+            for pos in sel.iter() {
+                if let Some(nbt) = p.level.nbt_mut(pos) {
+                    crate::logistics::deployer::set_held(host, nbt, None);
+                }
+            }
+        });
+    }
+    /// The depot's held stack replaced (`nbt.put("HeldItem", new TransportedItemStack(s))`).
+    pub fn set_depot_item(self, pos: Pos, stack: Item) {
+        self.0.add_once(move |p, host| {
+            let s = stack.stack(host);
+            sim::set_depot_held(p, host, pos, s);
+        });
+    }
+}
+
+impl Special<'_, '_> {
+    /// `rotateParrot`: the port's parrot has no turn of its own; does nothing.
+    pub fn rotate_parrot(self, _link: Link, _x: f64, _y: f64, _z: f64, _ticks: i32) {}
+}
+
+impl Effects<'_, '_> {
+    /// `createRedstoneParticles(pos, color, amount)`: coloured dust in the block.
+    pub fn create_redstone_particles(self, pos: Pos, rgb: u32, amount: i32) {
+        let at = self.0.util.center_of(pos);
+        let e = self.dust_emitter_within_block_space(rgb, [0.0; 3]);
+        Effects(self.0).emit_particles(at, e, amount as f32, 1);
+    }
+}
+
+/// `simpleParticleEmitter(ParticleTypes.<kind>, motion)`, as dust of the particle's colour.
+pub fn simple_particle(kind: &str, motion: V3) -> Emitter {
+    let (argb, size) = match kind {
+        "large_smoke" => (0xFF3A3A3A, 0.3),
+        "smoke" | "campfire_cosy_smoke" => (0xFF5A5A5A, 0.18),
+        "spit" | "cloud" | "poof" => (0xFFF0F0F0, 0.12),
+        "flame" | "lava" => (0xFFFF9020, 0.1),
+        "bubble" | "bubble_pop" | "splash" | "dripping_water" => (0xFF4060E0, 0.08),
+        _ => (0xFFC0C0C0, 0.1),
+    };
+    Emitter::Simple(EmitKind::Dust { argb, size }, motion)
+}
+
+/// An element link used as an outline's slot (Java passes the link object itself).
+impl IntoSlot for Link {
+    fn into_slot(self) -> Slot {
+        hash_slot(&("link", self))
+    }
+}
+
+/// A box used as an outline's slot.
+impl IntoSlot for Aabb {
+    fn into_slot(self) -> Slot {
+        hash_slot(&(self.min.map(f64::to_bits), self.max.map(f64::to_bits)))
+    }
+}
