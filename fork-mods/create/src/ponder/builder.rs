@@ -1452,3 +1452,287 @@ impl IntoSlot for Aabb {
         hash_slot(&(self.min.map(f64::to_bits), self.max.map(f64::to_bits)))
     }
 }
+
+// P4b verbs (fluid, high logistics, redstone and display scenes).
+
+/// `simpleParticleEmitter(FluidFX.getFluidParticle(fluid), motion)`: drops of the fluid's tint.
+pub fn fluid_particle(argb: u32, motion: V3) -> Emitter {
+    Emitter::Simple(EmitKind::Dust { argb, size: 0.08 }, motion)
+}
+
+/// `VecHelper.offsetRandomly(Vec3.ZERO, random, r)`, from the run index (scenes replay the same).
+pub fn jitter(i: i32, r: f64) -> V3 {
+    let h = |k: i32| {
+        let x = (i.wrapping_mul(73_856_093) ^ k.wrapping_mul(19_349_663)) as u32;
+        let x = x.wrapping_mul(0x9E37_79B9) >> 8;
+        (x as f64 / (1u32 << 24) as f64 - 0.5) * 2.0 * r
+    };
+    [h(1), h(2), h(3)]
+}
+
+impl World<'_, '_> {
+    /// A fluid tank's (or spout's, drain's, pipe's) `Fluids` list: the first tank holds `amount`
+    /// mB of `fluid` (empty when the amount is 0). `key` is the block entity's tank key.
+    pub fn set_fluid(self, sel: Selection, key: &'static str, fluid: &'static str, amount: i32) {
+        self.0.add_once(move |p, _| {
+            let mut c = Compound::new();
+            if amount > 0 {
+                c.insert("id".into(), mod_api::Tag::String(fluid.into()));
+                c.insert("amount".into(), mod_api::Tag::Int(amount));
+            }
+            for pos in sel.iter() {
+                if let Some(nbt) = p.level.nbt_mut(pos) {
+                    nbt.insert(key.into(), mod_api::Tag::List(vec![mod_api::Tag::Compound(c.clone())]));
+                }
+            }
+        });
+    }
+    /// The amount in the first tank changes by `delta` mB over `ticks` (`getTankInventory().fill/drain`
+    /// each tick).
+    pub fn animate_fluid(self, pos: Pos, key: &'static str, fluid: &'static str, delta: f32, ticks: i32) {
+        let start = Rc::new(RefCell::new(0.0f32));
+        self.0.add_instruction(Instruction::ticking(
+            false,
+            ticks,
+            Rc::new(move |p: &mut Play, _: &dyn ClientHost, step: Step| {
+                let Some(nbt) = p.level.nbt_mut(pos) else { return };
+                let current = match nbt.get(&key.into()) {
+                    Some(mod_api::Tag::List(l)) => match l.first() {
+                        Some(mod_api::Tag::Compound(c)) => Some(c.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if step.first {
+                    *start.borrow_mut() =
+                        current.as_ref().map_or(0.0, |c| crate::kinetics::world::get_i32(c, "amount") as f32);
+                }
+                let done = if step.total == 0 { 1.0 } else { 1.0 - step.remaining as f32 / step.total as f32 };
+                let v = *start.borrow() + delta * done;
+                let mut c = Compound::new();
+                if v >= 1.0 {
+                    // The fluid already in the tank stays; `fluid` fills an empty one.
+                    let id = current
+                        .as_ref()
+                        .and_then(|c| c.get(&"id".into()).cloned())
+                        .unwrap_or(mod_api::Tag::String(fluid.into()));
+                    c.insert("id".into(), id);
+                    c.insert("amount".into(), mod_api::Tag::Int(v as i32));
+                }
+                nbt.insert(key.into(), mod_api::Tag::List(vec![mod_api::Tag::Compound(c)]));
+            }),
+        ));
+    }
+    /// `modifyBlockEntity(pos, X.class, be -> ...)` for a stack field: `key` holds the stack (empty
+    /// removes it).
+    pub fn set_be_stack(self, pos: Pos, key: &'static str, stack: Option<Item>) {
+        self.0.add_once(move |p, host| {
+            let tag = stack.as_ref().and_then(|s| s.stack(host)).and_then(|s| s.to_nbt(host));
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            match tag {
+                Some(t) => {
+                    nbt.insert(key.into(), mod_api::Tag::Compound(t));
+                }
+                None => {
+                    nbt.remove(&key.into());
+                }
+            }
+        });
+    }
+}
+
+impl World<'_, '_> {
+    /// Create's scene files keep a tank's fluid as `TankContent` (`FluidTankBlockEntity`,
+    /// `SmartFluidTankBehaviour.TankSegment`) and a smart tank list as `<Type>Tanks`; the port's
+    /// blocks read `Fluids`. Copies them over for every block in the scene.
+    pub fn import_create_fluids(self) {
+        self.0.add_once(|p, _| {
+            let found: Vec<(Pos, Vec<mod_api::Tag>)> = p
+                .level
+                .blocks
+                .iter()
+                .filter_map(|(pos, b)| {
+                    let nbt = b.nbt.as_ref()?;
+                    if nbt.get(&"Fluids".into()).is_some() {
+                        return None;
+                    }
+                    if let Some(mod_api::Tag::Compound(c)) = nbt.get(&"TankContent".into()) {
+                        return Some((*pos, vec![mod_api::Tag::Compound(c.clone())]));
+                    }
+                    for key in ["InputTanks", "OutputTanks", "Tanks"] {
+                        if let Some(mod_api::Tag::List(l)) = nbt.get(&key.into()) {
+                            let tanks = l
+                                .iter()
+                                .map(|t| match t {
+                                    mod_api::Tag::Compound(c) => match c.get(&"TankContent".into()) {
+                                        Some(mod_api::Tag::Compound(f)) => mod_api::Tag::Compound(f.clone()),
+                                        _ => mod_api::Tag::Compound(Compound::new()),
+                                    },
+                                    _ => mod_api::Tag::Compound(Compound::new()),
+                                })
+                                .collect();
+                            return Some((*pos, tanks));
+                        }
+                    }
+                    None
+                })
+                .collect();
+            for (pos, tanks) in found {
+                if let Some(nbt) = p.level.nbt_mut(pos) {
+                    nbt.insert("Fluids".into(), mod_api::Tag::List(tanks));
+                }
+            }
+        });
+    }
+    /// `propagatePipeChange`: the port's scene pipes draw no flow, so this does nothing.
+    pub fn propagate_pipe_change(self, _pos: Pos) {}
+    /// The amount in the first tank changes by `delta` mB at once (`fill` / `drain` on its tank).
+    pub fn add_fluid(self, pos: Pos, key: &'static str, fluid: &'static str, delta: f32) {
+        self.animate_fluid(pos, key, fluid, delta, 1);
+    }
+}
+
+impl Aabb {
+    /// `AABB.move(Vec3)`.
+    pub fn move_v(self, v: V3) -> Aabb {
+        self.move_by(v[0], v[1], v[2])
+    }
+}
+
+/// `s.setValue(key, s.getValue(key).getOpposite())` for a direction property.
+pub fn flip_dir(s: &mut State, key: &str) {
+    let flipped = match s.get(key) {
+        Some("north") => "south",
+        Some("south") => "north",
+        Some("east") => "west",
+        Some("west") => "east",
+        Some("up") => "down",
+        Some("down") => "up",
+        _ => return,
+    };
+    s.set(key, flipped);
+}
+
+/// `FluidPipeBlock.getAxisState(axis)`: a straight pipe open along `axis`.
+pub fn pipe_axis_state(axis: &str) -> State {
+    let mut s = State::new("create:fluid_pipe");
+    for (d, a) in [("north", "z"), ("south", "z"), ("east", "x"), ("west", "x"), ("up", "y"), ("down", "y")] {
+        s = s.with(d, if a == axis { "true" } else { "false" });
+    }
+    s
+}
+
+impl World<'_, '_> {
+    /// The hose pulley runs for `ticks` at the scene speed whose `convertToLinear` step is
+    /// `delta / ticks` blocks a tick (`HosePulleyBlockEntity.tick`): `HoseOffset` moves by
+    /// `delta`, held between 0 and `max` (the hose stops above the first solid block). Ponder
+    /// ticks the pulley in its level; the port's scenes don't tick block entities.
+    pub fn move_hose(self, pos: Pos, delta: f32, ticks: i32, max: f32) {
+        use crate::fluids::hose::{MOVING, OFFSET};
+        let start = Rc::new(RefCell::new(None::<f32>));
+        self.0.add_instruction(Instruction::ticking(
+            false,
+            ticks,
+            Rc::new(move |p: &mut Play, _: &dyn ClientHost, step: Step| {
+                let Some(nbt) = p.level.nbt_mut(pos) else { return };
+                if step.first {
+                    let from = match nbt.get(&OFFSET.into()) {
+                        Some(_) => crate::kinetics::world::get_f32(nbt, OFFSET),
+                        // Create's `Offset` (`LerpedFloat.writeNBT`), as the scene file has it.
+                        None => match nbt.get(&"Offset".into()) {
+                            Some(mod_api::Tag::Compound(c)) => crate::kinetics::world::get_f32(c, "Value"),
+                            _ => 0.0,
+                        },
+                    };
+                    *start.borrow_mut() = Some(from);
+                }
+                let done = if step.total == 0 { 1.0 } else { 1.0 - step.remaining as f32 / step.total as f32 };
+                let v = (start.borrow().unwrap_or(0.0) + delta * done).clamp(0.0, max);
+                nbt.insert(OFFSET.into(), crate::kinetics::world::f32_tag(v));
+                nbt.insert(MOVING.into(), crate::kinetics::world::bool_tag(step.remaining > 0));
+            }),
+        ));
+    }
+}
+
+impl World<'_, '_> {
+    /// `toggleControls`: the train controls' lever. The port's controls draw no lever state
+    /// in scenes, so this does nothing.
+    pub fn toggle_controls(self, _pos: Pos) {}
+    /// `animateBogey`: the bogey's wheels turn as it moves `distance`. The port's bogey has no
+    /// wheel angle in its data, so this does nothing.
+    pub fn animate_bogey(self, _pos: Pos, _distance: f32, _ticks: i32) {}
+    /// `animateTrainStation`: the station's flag. Not drawn by the port's station, so nothing.
+    pub fn animate_train_station(self, _pos: Pos, _arriving: bool) {}
+}
+
+impl Special<'_, '_> {
+    /// `conductorBirb`: the parrot wears the conductor's cap. The scene parrot has no cap here.
+    pub fn conductor_birb(self, _link: Link, _cap: bool) {}
+}
+
+impl World<'_, '_> {
+    /// `PonderHilo.packagerCreate` / `packagerUnpack`: the tray runs its 20 tick animation from
+    /// now (`HorizonAnimStart`, the scene time), outward with `box` held, or inward with `box`
+    /// as the package going in (`previouslyUnwrapped`).
+    pub fn packager_animate(self, pos: Pos, stack: Item, inward: bool) {
+        self.0.add_once(move |p, host| {
+            let time = p.time as i64;
+            let tag = crate::packages::boxes::package::save(host, stack.stack(host).as_ref());
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            nbt.insert("AnimationTicks".into(), mod_api::Tag::Int(20));
+            nbt.insert("AnimationInward".into(), mod_api::Tag::Byte(inward as i8));
+            nbt.insert(crate::packages::boxes::packager::ANIM_START.into(), mod_api::Tag::Long(time));
+            nbt.insert(if inward { "InsertedBox" } else { "HeldBox" }.into(), tag);
+        });
+    }
+    /// `PonderHilo.packagerClear`: `heldBox = ItemStack.EMPTY`.
+    pub fn packager_clear(self, pos: Pos) {
+        self.0.add_once(move |p, _| {
+            if let Some(nbt) = p.level.nbt_mut(pos) {
+                nbt.insert("HeldBox".into(), mod_api::Tag::Compound(Compound::new()));
+            }
+        });
+    }
+    /// `FrogportBlockEntity.startAnimation(box, deposit)`, at the scene's time.
+    pub fn frogport_animate(self, pos: Pos, stack: Item, deposit: bool) {
+        use crate::packages::conveyor::port;
+        self.0.add_once(move |p, host| {
+            let time = p.time as i64;
+            let item = stack.stack(host).and_then(|s| s.to_nbt(host)).unwrap_or_default();
+            let Some(nbt) = p.level.nbt_mut(pos) else { return };
+            nbt.insert(port::ANIM.into(), mod_api::Tag::Long(time));
+            nbt.insert(port::ANIMATED.into(), mod_api::Tag::Compound(item));
+            nbt.insert(port::DEPOSIT.into(), crate::kinetics::world::bool_tag(deposit));
+        });
+    }
+    /// `FrogAndConveyorScenes.connection`: both conveyors gain (or lose) the chain between them.
+    pub fn chain_connection(self, a: Pos, b: Pos, connect: bool) {
+        use crate::packages::conveyor::chain;
+        self.0.add_once(move |p, _| {
+            for (from, to) in [(a, b), (b, a)] {
+                let rel = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+                let Some(nbt) = p.level.nbt_mut(from) else { continue };
+                let mut list = chain::connections(nbt);
+                list.retain(|c| *c != rel);
+                if connect {
+                    list.push(rel);
+                }
+                nbt.insert(chain::CONNECTIONS.into(), mod_api::Tag::List(list.into_iter().map(chain::pos_tag).collect()));
+            }
+        });
+    }
+    /// `flashDisplayLink`: the link's glow. The port's display link draws no glow in scenes,
+    /// so this does nothing; `link_effect` adds the WiFi particle.
+    pub fn flash_display_link(self, _pos: Pos) {}
+}
+
+impl Effects<'_, '_> {
+    /// `PonderHilo.linkEffect` / `requesterEffect`: the `WiFiParticle` over the block, drawn as
+    /// a short burst of pale blue specks.
+    pub fn wifi_particle(self, pos: Pos) {
+        let at = self.0.util.center_of(pos);
+        let e = Emitter::WithinBlockSpace(EmitKind::Dust { argb: 0xFF9FD8FF, size: 0.06 }, [0.0, 0.02, 0.0]);
+        Effects(self.0).emit_particles(at, e, 6.0, 1);
+    }
+}
