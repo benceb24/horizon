@@ -2872,6 +2872,26 @@ impl Hooks for Mod {
         features::first_cancel(|f| f.block_drops(level, event))
     }
 
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> mod_api::Flow {
+        features::first_cancel(|f| f.break_block(host, event))
+    }
+
+    fn living_knockback(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingKnockbackEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.living_knockback(level, event))
+    }
+
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingIncomingDamageEvent<'_>,
+    ) -> mod_api::Flow {
+        features::first_cancel(|f| f.living_incoming_damage(level, event))
+    }
+
     /// `SandPaperItem.finishUsingItem`: the polish lands and the paper wears.
     fn living_entity_use_item_finish(
         &self,
