@@ -8,7 +8,8 @@
 //! - [`clock`]: the cuckoo clocks, showing the time of day;
 //! - [`nozzle`]: spreads a fan's air in every direction;
 //! - [`bracket`]: wooden and metal brackets on shafts and pipes;
-//! - [`bell`]: the peculiar and haunted bells (Create's `equipment/bell`), with soul pulses.
+//! - [`bell`]: the peculiar and haunted bells (Create's `equipment/bell`), with soul pulses;
+//! - [`templates`]: Create's rules on the metal scaffolding and ladders.
 
 pub mod bell;
 pub mod bracket;
@@ -17,6 +18,7 @@ pub mod doors;
 pub mod girder;
 pub mod nozzle;
 pub mod placard;
+pub mod templates;
 
 use mod_api::{Registrar, RegistrationContext};
 
@@ -56,6 +58,7 @@ impl Feature for Decoration {
         placard::register(registrar);
         nozzle::register(registrar);
         bell::register(registrar);
+        templates::register(registrar);
         let key = registrar.block_key("create:metal_girder");
         registrar.block_part(key, girder::GirderBlock);
     }

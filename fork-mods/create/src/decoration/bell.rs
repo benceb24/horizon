@@ -166,11 +166,18 @@ fn can_ring_from(attachment: &str, facing: Dir, hit: Dir, height: f64) -> bool {
 
 /// `AbstractBellBlock.ring`: the block entity's `ring` (a haunted bell refuses while recharging,
 /// else pulses), then the bell's sound.
-fn ring(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], direction: Dir) -> bool {
+/// `own`: the block entity's own data when called from its tick (its data is checked out then).
+fn ring(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], direction: Dir, own: Option<&mut Compound>) -> bool {
     let Some(state) = level.block_state(&*host, pos) else { return false };
     let name = block_name(&*host, state);
-    let Some(entity) = host.block_entity(level, pos) else { return false };
-    let nbt = entity.data(&*host).unwrap_or_default();
+    let entity = host.block_entity(level, pos);
+    let nbt = match &own {
+        Some(n) => (**n).clone(),
+        None => match entity.and_then(|e| e.data(&*host)) {
+            Some(n) => n,
+            None => return false,
+        },
+    };
     let now = level.game_time(&*host).unwrap_or(0);
     let haunted = name == HAUNTED;
     if haunted {
@@ -186,7 +193,18 @@ fn ring(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], direction: Di
     if haunted {
         write.insert(EFFECT_TICKS.into(), Tag::Int(HAUNTED_EFFECT_TICKS));
     }
-    let _ = entity.merge_data(host, write);
+    match own {
+        Some(n) => {
+            for (k, v) in write.iter() {
+                n.insert(k.clone(), v.clone());
+            }
+        }
+        None => {
+            if let Some(e) = entity {
+                let _ = e.merge_data(host, write);
+            }
+        }
+    }
     crate::features::shared().kinetics.sync(level.dimension_id(), pos);
     let at = pos.map(|v| f64::from(v) + 0.5);
     // `PECULIAR_BELL_USE` (vanilla's bell) at 2, 0.94; `HAUNTED_BELL_USE` at 4, 1.
@@ -235,7 +253,7 @@ impl BlockPart for BellBlock {
         if !can_ring_from(&attachment(&*host, state), facing(&*host, state), hit, height) {
             return Some(InteractionResult::Pass);
         }
-        Some(if ring(host, level, click.pos, hit) { InteractionResult::Success } else { InteractionResult::Pass })
+        Some(if ring(host, level, click.pos, hit, None) { InteractionResult::Success } else { InteractionResult::Pass })
     }
 }
 
@@ -290,7 +308,8 @@ impl BlockEntityPart for BellEntity {
                 let f = facing(&*host, state);
                 let a = attachment(&*host, state);
                 let dir = if a != "ceiling" && a != "floor" { clockwise(f) } else { f };
-                ring(host, level, pos, dir);
+                ring(host, level, pos, dir, Some(&mut event.entity.nbt));
+                *event.reply = mod_api::BlockEntityTickReply::Changed;
             }
             return;
         }

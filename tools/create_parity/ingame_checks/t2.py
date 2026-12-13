@@ -110,7 +110,9 @@ def clear_railways():
 
 
 def check_track_graph():
-    x, z = 100, 0
+    # Away from every other check's track (T1's girder check uses x 100, z 0): graphs other
+    # checks left behind are never among the report's nearest ones here.
+    x, z = 100, -2600
     arena(x, z)
     before = clear_railways()
     hold(TRACK, 64)
@@ -165,7 +167,8 @@ def check_track_graph():
     n7, _, graphs7, text = report()
     gone = curve_end(x + 2, z + 6, 1, 0) is None
     out.append(('the curve broken at one end: the other end lets go, no network has the curve\'s nodes any more',
-                curved and gone and n7 == before + 4 and not any(g[0] >= 3 for g in graphs7),
+                # The report lists the 5 nearest graphs: the 4 nearest are this check's own.
+                curved and gone and n7 == before + 4 and not any(g[0] >= 3 for g in graphs7[:4]),
                 f"{south} {block(x + 12, Y, south or 0)} " + text[-300:]))
     return out
 
