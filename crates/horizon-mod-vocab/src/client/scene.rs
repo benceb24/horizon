@@ -516,3 +516,135 @@ pub enum SceneWithQuadsError {
         index: u32,
     },
 }
+
+/// An item stack lying in a scene as a dropped item does (Ponder's item entities on belts,
+/// falling into basins): drawn with its model's `ground` display, its centre at `pos`, turned
+/// `yaw` degrees counterclockwise seen from above, lit and clipped with the scene's blocks.
+#[derive(Clone, Debug, PartialEq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub struct SceneItem {
+    /// The stack drawn; an empty stack draws nothing.
+    pub stack: crate::ItemStack,
+    /// Scene-local position of the item's centre, in blocks.
+    pub pos: [f32; 3],
+    /// Turn about the vertical axis, in degrees (`ItemEntityRenderer`'s spin).
+    pub yaw: f32,
+}
+
+impl SceneItem {
+    /// A stack at `pos`, turned `yaw` degrees.
+    pub fn new(stack: crate::ItemStack, pos: [f32; 3], yaw: f32) -> Self {
+        Self { stack, pos, yaw }
+    }
+}
+
+/// Everything [`DrawContext::draw_scene_layered`](crate::DrawContext::draw_scene_layered)
+/// draws with a scene in one depth pass: posed sections and their alpha, overlays, textured
+/// faces and item stacks, and whether the scene's clock drives its block entities.
+#[derive(Clone, Debug, Default, PartialEq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub struct SceneLayers {
+    /// Posed block ranges, as [`DrawContext::draw_scene_with_sections`](crate::DrawContext::draw_scene_with_sections)
+    /// takes them.
+    pub sections: Vec<SceneSection>,
+    /// Opacity per section, `0..=1`, in the order of `sections` (Ponder's
+    /// `WorldSectionElement` fade). A section without an entry is opaque.
+    pub section_alpha: Vec<f32>,
+    /// Lines and flat quads over the blocks, depth-tested against them unless
+    /// [`SceneDepth::ThroughWalls`].
+    pub overlays: Vec<SceneOverlay>,
+    /// Extra textured faces, as [`DrawContext::draw_scene_with_quads`](crate::DrawContext::draw_scene_with_quads)
+    /// takes them.
+    pub quads: Vec<SceneTexturedQuad>,
+    /// Item stacks lying in the scene.
+    pub items: Vec<SceneItem>,
+    /// With a [`Scene::clock`], block entities that have no native scene ticker draw on it
+    /// too: their `game_time` is the clock's tick, `partial` its partial and
+    /// `animation_time` both together, so a paused clock stops a kinetic part's spin and a
+    /// press's cycle follows the scene. False keeps the client clock for them.
+    pub entity_clock: bool,
+}
+
+impl SceneLayers {
+    /// No sections, overlays, faces or items: the same draw as `draw_scene`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// With posed `sections`.
+    pub fn with_sections(mut self, sections: Vec<SceneSection>) -> Self {
+        self.sections = sections;
+        self
+    }
+
+    /// With one opacity per section.
+    pub fn with_section_alpha(mut self, alpha: Vec<f32>) -> Self {
+        self.section_alpha = alpha;
+        self
+    }
+
+    /// With `overlays` drawn over the blocks.
+    pub fn with_overlays(mut self, overlays: Vec<SceneOverlay>) -> Self {
+        self.overlays = overlays;
+        self
+    }
+
+    /// With extra textured faces.
+    pub fn with_quads(mut self, quads: Vec<SceneTexturedQuad>) -> Self {
+        self.quads = quads;
+        self
+    }
+
+    /// With item stacks lying in the scene.
+    pub fn with_items(mut self, items: Vec<SceneItem>) -> Self {
+        self.items = items;
+        self
+    }
+
+    /// Whether the scene's clock drives every block entity (see [`Self::entity_clock`]).
+    pub fn with_entity_clock(mut self, on: bool) -> Self {
+        self.entity_clock = on;
+        self
+    }
+}
+
+/// The most item stacks one layered scene draw takes.
+pub const SCENE_MAX_ITEMS: usize = 256;
+
+/// Why [`DrawContext::draw_scene_layered`](crate::DrawContext::draw_scene_layered) refused a
+/// scene. A refused layer leaves the drawing and the scene's clock unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub enum SceneLayersError {
+    /// The underlying scene draw's result.
+    Scene(SceneError),
+    /// A section as [`SceneSectionError::BadSection`] refuses it.
+    BadSection {
+        /// Index in `sections`.
+        index: u32,
+    },
+    /// A section alpha is not finite or lies outside `0..=1`, or there are more alphas
+    /// than sections.
+    BadAlpha {
+        /// Index in `section_alpha`.
+        index: u32,
+    },
+    /// The overlays as [`SceneOverlayError`] refuses them.
+    Overlay(SceneOverlayError),
+    /// The textured faces as [`SceneWithQuadsError`] refuses them.
+    Quads(SceneWithQuadsError),
+    /// More than [`SCENE_MAX_ITEMS`] items.
+    TooManyItems,
+    /// An item's position or turn isn't finite, lies more than 30 million blocks out, or
+    /// its stack isn't valid.
+    BadItem {
+        /// Index in `items`.
+        index: u32,
+    },
+}
+
+impl From<SceneError> for SceneLayersError {
+    fn from(error: SceneError) -> Self {
+        Self::Scene(error)
+    }
+}

@@ -4,7 +4,7 @@
 //! projected into the GUI with their own depth, as the smithing screen draws
 //! its armour stand.
 use super::Game;
-use super::native_block_entity_draw::{BlockEntityDraw, place_turning};
+use super::native_block_entity_draw::{BlockEntityDraw, is_terrain_model, place_turning};
 use super::native_scene_live::LiveBlockEntity;
 use glam::{Affine3A, EulerRot, Mat4, Quat, Vec3};
 use horizon_client::{
@@ -144,6 +144,13 @@ pub(super) struct SceneFrame {
     matrix: Mat4,
     projected: Vec<ProjectedQuad>,
     overlays: Vec<ProjectedOverlay>,
+    /// Opacity per posed section (`SceneLayers::section_alpha`); missing ones are opaque.
+    section_alpha: Vec<f32>,
+    /// The scene clock's tick and partial for block entities without a ticking copy
+    /// (`SceneLayers::entity_clock`); none keeps the client clock.
+    pub(super) entity_clock: Option<(u64, f32)>,
+    /// Item stacks lying in the scene: stack, position, yaw in degrees.
+    items: Vec<(horizon_client::items::ItemStack, Vec3, f32)>,
 }
 
 impl SceneFrame {
@@ -154,7 +161,44 @@ impl SceneFrame {
             matrix: scene_matrix(rect, view),
             projected: Vec::new(),
             overlays: Vec::new(),
+            section_alpha: Vec::new(),
+            entity_clock: None,
+            items: Vec::new(),
         }
+    }
+
+    /// With one opacity per posed section, each finite and in `0..=1`, no more than
+    /// `sections` of them.
+    pub(super) fn with_section_alpha(
+        mut self,
+        alpha: &[f32],
+        sections: usize,
+    ) -> Result<Self, mod_api::SceneLayersError> {
+        for (index, a) in (0u32..).zip(alpha) {
+            if !a.is_finite() || !(0.0..=1.0).contains(a) || index as usize >= sections {
+                return Err(mod_api::SceneLayersError::BadAlpha { index });
+            }
+        }
+        self.section_alpha = alpha.to_vec();
+        Ok(self)
+    }
+
+    /// With item stacks lying in the scene (stack, position, yaw).
+    pub(super) fn with_items(
+        mut self,
+        items: Vec<(horizon_client::items::ItemStack, [f32; 3], f32)>,
+    ) -> Result<Self, mod_api::SceneLayersError> {
+        if items.len() > mod_api::SCENE_MAX_ITEMS {
+            return Err(mod_api::SceneLayersError::TooManyItems);
+        }
+        self.items.reserve_exact(items.len());
+        for (index, (stack, pos, yaw)) in (0u32..).zip(items) {
+            if !pos.iter().all(|v| v.abs() <= 30_000_000.0) || !yaw.is_finite() {
+                return Err(mod_api::SceneLayersError::BadItem { index });
+            }
+            self.items.push((stack, Vec3::from_array(pos), yaw));
+        }
+        Ok(self)
     }
 
     /// Project the entire overlay list before a living scene advances or any
@@ -324,6 +368,12 @@ pub(super) fn lit(color: u32, lightmap: &[u8; 16 * 16 * 4], [sky, block]: [u8; 2
     (color & 0xFF00_0000) | ch(0, lightmap[i]) | ch(8, lightmap[i + 1]) | ch(16, lightmap[i + 2])
 }
 
+/// `color` (ABGR) with its alpha times `alpha` (0..=1).
+pub(super) fn faded(color: u32, alpha: f32) -> u32 {
+    let a = ((color >> 24) as f32 * alpha).round() as u32;
+    (color & 0x00FF_FFFF) | a.min(255) << 24
+}
+
 /// `color` (ABGR) with its red, green and blue times `shade`.
 pub(super) fn shaded(color: u32, shade: f32) -> u32 {
     let ch = |s: u32| (((color >> s & 255) as f32 * shade) as u32).min(255) << s;
@@ -361,6 +411,9 @@ impl Game<'_> {
             matrix: m,
             projected: mut seen,
             overlays,
+            section_alpha,
+            entity_clock,
+            items,
         } = frame;
         if !self.native_window() {
             return Err(mod_api::SceneError::Unavailable);
@@ -465,12 +518,23 @@ impl Game<'_> {
                     } else {
                         original =
                             mod_api::ModBlockEntity::new(seed.id.to_string(), seed.fields.clone());
-                        (
-                            &original,
-                            self.clock.fraction() as f32,
-                            self.world.game_time,
-                            self.animation_time(),
-                        )
+                        // `SceneLayers::entity_clock`: the scene's clock (the live one when
+                        // the scene animates) instead of the client's.
+                        match entity_clock.map(|clock| animation.map_or(clock, |(t, p, _)| (t, p)))
+                        {
+                            Some((tick, partial)) => (
+                                &original,
+                                partial,
+                                i64::try_from(tick).unwrap_or(i64::MAX),
+                                tick as f64 + f64::from(partial),
+                            ),
+                            None => (
+                                &original,
+                                self.clock.fraction() as f32,
+                                self.world.game_time,
+                                self.animation_time(),
+                            ),
+                        }
                     };
                 let name = &*self.res.facts().get(block.state).name;
                 let mut draw = BlockEntityDraw::posed(
@@ -504,9 +568,31 @@ impl Game<'_> {
                     // `entity.wgsl`: |w| >= 0.5 is shaded by the normal; smaller
                     // keeps the colour baked in (quads, cubes, items, text).
                     let unbaked = w.unsigned_abs() >= 64;
+                    // A terrain model's UVs are within its block sprite layer (`layer >> 16`),
+                    // not the GUI atlas: place them on that sprite's atlas rect (belts, a
+                    // press head, a UV-shifted scroll sprite). A layer with no atlas sprite
+                    // is left out rather than drawn as atlas noise.
+                    let uv = if is_terrain_model(&q[0]) {
+                        let Some(sprite) = self
+                            .pack
+                            .layer_names
+                            .get(&(q[0].layer >> 16))
+                            .and_then(|name| self.gui.atlas.sprites.get(name))
+                        else {
+                            continue;
+                        };
+                        q.each_ref().map(|v| {
+                            [
+                                sprite.u0 + v.uv[0] * (sprite.u1 - sprite.u0),
+                                sprite.v0 + v.uv[1] * (sprite.v1 - sprite.v0),
+                            ]
+                        })
+                    } else {
+                        q.each_ref().map(|v| v.uv)
+                    };
                     quads.push(SceneQuad {
                         corners: corners.map(point),
-                        uv: q.each_ref().map(|v| v.uv),
+                        uv,
                         color: if unbaked {
                             shaded(q[0].color, face_shade(normal))
                         } else {
@@ -521,6 +607,50 @@ impl Game<'_> {
                 for q in &mut quads[first..] {
                     q.color = lit(q.color, lightmap, light);
                 }
+            }
+            if let Some(&alpha) = group.checked_sub(1).and_then(|g| section_alpha.get(g))
+                && alpha < 1.0
+            {
+                for q in &mut quads[first..] {
+                    q.color = faded(q.color, alpha);
+                }
+            }
+        }
+        for (index, (stack, pos, yaw)) in items.iter().enumerate() {
+            let (partial, game_time) = (self.clock.fraction() as f32, self.world.game_time);
+            let pose = Mat4::from_translation(*pos) * Mat4::from_rotation_y(yaw.to_radians());
+            let mut draw = BlockEntityDraw::posed(
+                partial,
+                game_time,
+                240 | 240 << 8,
+                pos.floor().as_ivec3().to_array(),
+                pose,
+                diffuse_lights(false),
+                Vec::new(),
+            );
+            let seed = index as i32;
+            if !self.native_draw_item(
+                &mut draw,
+                stack,
+                horizon_assets::item_model::DisplayContext::Ground,
+                None,
+                seed,
+            ) {
+                continue;
+            }
+            let (drawn, _) = draw.into_turning();
+            for q in drawn.as_chunks::<4>().0 {
+                let corners = q.each_ref().map(|v| Vec3::from_array(v.pos));
+                let normal = (corners[1] - corners[0])
+                    .cross(corners[2] - corners[0])
+                    .normalize_or_zero();
+                quads.push(SceneQuad {
+                    corners,
+                    uv: q.each_ref().map(|v| v.uv),
+                    color: q[0].color,
+                    normal,
+                    cull: horizon_client::mesher::culls_back(q[0].normal),
+                });
             }
         }
         extra(&mut quads);

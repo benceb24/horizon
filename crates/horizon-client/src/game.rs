@@ -2508,7 +2508,9 @@ impl Game<'_> {
         anims: &horizon_client::block_entity_anim::BlockEntityAnims,
     ) -> Option<[f64; 6]> {
         let name = &self.res.facts().get(state).name;
-        if matches!(&**name, "minecraft:light" | "minecraft:scaffolding") {
+        // Scaffolding by its rule, not its name: a mod block declared with
+        // `scaffolding_collision` is a `ScaffoldingBlock` too (Create's metal scaffolding).
+        if &**name == "minecraft:light" || self.res.collision().is_scaffolding(state) {
             return (player_context && self.held().is_some_and(|s| *s.item == **name))
                 .then_some([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
         }

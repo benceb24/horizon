@@ -227,6 +227,77 @@ impl Game<'_> {
             .reserve(instances.len().min(16_384));
         self.draw_validated_model_instances(draw, model, instances)
     }
+    /// `WorldDrawContext::draw_model_ghosts`: copies of `model` baked on the CPU into the
+    /// alpha-blended world quad stream, faded by their tint's alpha, sorted far to near.
+    pub(super) fn native_world_draw_model_ghosts(
+        &self,
+        draw: &mut WorldGeometry,
+        model: ModelRef,
+        instances: &[ModelInstance],
+        depth: mod_api::WorldDepth,
+    ) -> Result<(), InstanceError> {
+        use mod_api::__private::game::Fields;
+        if instances.len() > 16_384 {
+            return Err(InstanceError::CapacityExceeded);
+        }
+        horizon_client::world_geometry::validate_instances(instances)?;
+        let fields = model.fields();
+        if fields.generation != self.standalone_geometry.generation() {
+            return Err(InstanceError::Model(mod_api::ModelError::StaleModel));
+        }
+        let faces = self
+            .standalone_geometry
+            .faces(fields.slot)
+            .ok_or(InstanceError::Model(mod_api::ModelError::UnknownModel))?;
+        let lightmap = self
+            .renderer
+            .as_ref()
+            .map(|r| &r.lightmap_pixels)
+            .filter(|p| p[3] != 0);
+        let camera = DVec3::from(draw.camera());
+        let mut vertices = Vec::with_capacity(faces.len() * 4 * instances.len().min(4096));
+        for copy in instances {
+            let start = vertices.len();
+            super::minecarts::emit_model_faces(
+                faces.iter().copied().map(|face| (face, 0)),
+                world_geometry::row_major_3x4(copy.transform),
+                false,
+                |index| (index >= 0).then_some(copy.tint & 0xFF_FFFF),
+                &mut vertices,
+            );
+            let shift = (DVec3::from(copy.origin) - camera).as_vec3();
+            let alpha = copy.tint >> 24;
+            for vertex in &mut vertices[start..] {
+                vertex.pos = (Vec3::from(vertex.pos) + shift).to_array();
+                let mut color = vertex.color;
+                if let Some(lightmap) = lightmap {
+                    color = super::native_scene::lit(
+                        color,
+                        lightmap,
+                        [copy.light.sky, copy.light.block],
+                    );
+                }
+                let a = (color >> 24) * alpha / 255;
+                vertex.color = a << 24 | color & 0xFF_FFFF;
+            }
+        }
+        if vertices.iter().flat_map(|v| v.pos).any(|c| !c.is_finite()) {
+            return Err(InstanceError::NonFinite);
+        }
+        // Far to near, so nearer ghost faces blend over farther ones.
+        let (quads, _) = vertices.as_chunks_mut::<4>();
+        quads.sort_by(|a, b| {
+            let d = |q: &[Vertex; 4]| {
+                q.iter()
+                    .map(|v| Vec3::from(v.pos))
+                    .sum::<Vec3>()
+                    .length_squared()
+            };
+            d(b).total_cmp(&d(a))
+        });
+        draw.ghost_quads(depth, &vertices)
+            .map_err(|_| InstanceError::CapacityExceeded)
+    }
     pub(super) fn draw_validated_model_instances(
         &self,
         draw: &mut WorldGeometry,

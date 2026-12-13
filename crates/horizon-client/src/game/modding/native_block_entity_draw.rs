@@ -329,7 +329,7 @@ impl Spin {
 
 /// Whether `v` came from `terrain_model::draw_model` (a baked block model drawn by a block
 /// entity), whose normal is packed as floats.
-fn is_terrain_model(v: &Vertex) -> bool {
+pub(super) fn is_terrain_model(v: &Vertex) -> bool {
     use horizon_client::gfx::{
         TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY,
         TERRAIN_MODEL_SOLID_OVERLAY,
