@@ -1,11 +1,12 @@
 //! Holding a schematic (`SchematicHandler`, `SchematicTransformation`, the tools,
 //! `ToolSelectionScreen`, `SchematicHotbarSlotOverlay`).
 //!
-//! The hologram is drawn as coloured, see-through quads (each block's map colour, shaded by
-//! face) on the faces of the schematic that show, where the placement puts them: the engine
-//! has no way yet to draw an arbitrary block state's model from a mod (filed in
-//! ENGINE_REQUESTS). It follows the placement (anchor, rotation, mirror) the print will use, so
-//! what shows is what prints; the move eases in as Create's does, the turn and flip snap.
+//! The hologram draws each block's models (`RenderAssets::block_state_models`) as solid
+//! instances where the placement puts them: Create draws them see-through, but the engine has
+//! no blended instance pipeline. A block without a model the instance draw takes (no model, or
+//! a translucent one such as glass) shows as see-through faces in its map colour instead. It
+//! follows the placement (anchor, rotation, mirror) the print will use, so what shows is what
+//! prints; the move eases in as Create's does, the turn and flip snap.
 //!
 //! Tools: hold left Alt for the tool wheel, scroll to pick, let go to take the tool. Deploy
 //! (use: put the schematic where you look; ctrl picks a point in the air, ctrl-scroll its
@@ -234,10 +235,34 @@ impl Transformation {
 }
 
 /// The faces of a schematic's blocks that show, relative to its anchor at a placement.
+/// The hologram of one file and placement, relative to the anchor: block models drawn as
+/// instances, grouped by model, and see-through faces for the blocks without a model the
+/// instance draw takes (no model, or a translucent one).
 struct Hologram {
     file: String,
     settings: Settings,
+    /// The model generation it was built for (handles go stale with a resource reload).
+    generation: u32,
+    /// Each block state's models and the positions it is at.
+    states: Vec<HoloState>,
+    /// The fallback faces, for the states marked `fallback`.
     faces: Vec<([[f64; 3]; 4], u32)>,
+    /// Every placed position with its state's index and colour (for the fallback faces).
+    at: HashMap<[i32; 3], (usize, u32)>,
+}
+
+struct HoloState {
+    models: Vec<mod_api::ModelRef>,
+    positions: Vec<[i32; 3]>,
+    /// Drawn as faces: no model, or the instance draw refused it.
+    fallback: bool,
+}
+
+/// Bumped by every model bake: hologram model handles from before it are stale.
+static MODEL_GENERATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn models_baked() {
+    MODEL_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 struct Handler {
@@ -648,22 +673,48 @@ fn shade(rgb: u32, f: f32, alpha: u32) -> u32 {
     (alpha << 24) | (c(16) << 16) | (c(8) << 8) | c(0)
 }
 
-/// The faces that show, relative to the anchor, coloured by map colour.
-fn build_hologram(host: &dyn ClientHost, schematic: &Schematic, settings: Settings) -> Vec<([[f64; 3]; 4], u32)> {
+/// The hologram of `schematic` placed with `settings`, relative to the anchor: each state's
+/// models (`RenderAssets::block_state_models`), and the fallback faces of states without one.
+fn build_hologram(host: &dyn ClientHost, file: String, schematic: &Schematic, settings: Settings) -> Hologram {
     let placed = schematic.placed([0, 0, 0], settings, false);
-    let mut colors: HashMap<String, u32> = HashMap::new();
-    let mut at: HashMap<[i32; 3], u32> = HashMap::with_capacity(placed.len());
-    for p in &placed {
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut states: Vec<HoloState> = Vec::new();
+    let mut colors: Vec<u32> = Vec::new();
+    let mut at: HashMap<[i32; 3], (usize, u32)> = HashMap::with_capacity(placed.len());
+    for p in placed.iter().take(MAX_FACES) {
         let key = p.state.to_command();
-        let rgb = *colors.entry(key.clone()).or_insert_with(|| {
-            host.block_state_id(&key)
+        let i = *index.entry(key.clone()).or_insert_with(|| {
+            let id = host.block_state_id(&key);
+            let rgb = id
                 .and_then(|s| mod_api::backend_of(host).and_then(|b| b.block_state_map_color(s)))
                 .and_then(|id| MAP_COLORS.get(id as usize).copied())
                 .filter(|c| *c != 0)
-                .unwrap_or(0x9A9A9A)
+                .unwrap_or(0x9A9A9A);
+            let models = id
+                .and_then(|s| host.render_assets().block_state_models(s, p.pos).ok())
+                .unwrap_or_default();
+            colors.push(rgb);
+            states.push(HoloState { fallback: models.is_empty(), models, positions: Vec::new() });
+            states.len() - 1
         });
-        at.insert(p.pos, rgb);
+        states[i].positions.push(p.pos);
+        at.insert(p.pos, (i, colors[i]));
     }
+    let mut h = Hologram {
+        file,
+        settings,
+        generation: MODEL_GENERATION.load(std::sync::atomic::Ordering::Relaxed),
+        states,
+        faces: Vec::new(),
+        at,
+    };
+    rebuild_faces(&mut h);
+    h
+}
+
+/// The see-through faces of the fallback states that show (each block's map colour, shaded by
+/// face as vanilla shades them).
+fn rebuild_faces(h: &mut Hologram) {
     let mut faces = Vec::new();
     // Up, down, north, south, west, east, with vanilla's face shading.
     const DIRS: [([i32; 3], f32); 6] = [
@@ -674,9 +725,12 @@ fn build_hologram(host: &dyn ClientHost, schematic: &Schematic, settings: Settin
         ([-1, 0, 0], 0.6),
         ([1, 0, 0], 0.6),
     ];
-    for (pos, rgb) in &at {
+    for (pos, (state, rgb)) in &h.at {
+        if !h.states[*state].fallback {
+            continue;
+        }
         for (n, f) in DIRS {
-            if at.contains_key(&[pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]]) {
+            if h.at.contains_key(&[pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]]) {
                 continue;
             }
             let axis = (0..3).find(|i| n[*i] != 0).unwrap_or(1);
@@ -691,11 +745,55 @@ fn build_hologram(host: &dyn ClientHost, schematic: &Schematic, settings: Settin
             };
             faces.push(([corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)], shade(*rgb, f, 0xB0)));
             if faces.len() >= MAX_FACES {
-                return faces;
+                h.faces = faces;
+                return;
             }
         }
     }
-    faces
+    h.faces = faces;
+}
+
+/// Draws the hologram's models at `base` (the eased anchor); a state whose models the
+/// instance draw refuses turns to faces from the next frame on.
+fn draw_models(h: &mut Hologram, base: [f64; 3], draw: &mut dyn WorldDrawContext) {
+    use mod_api::{InstanceError, LightCoords, ModelInstance, Overlay, IDENTITY_TRANSFORM};
+    /// The view's instance budget, less room for others' draws.
+    const BUDGET: usize = 16_000;
+    let mut used = 0usize;
+    let mut refused = false;
+    for state in h.states.iter_mut().filter(|s| !s.fallback) {
+        let n = state.positions.len();
+        if used + n * state.models.len() > BUDGET {
+            break;
+        }
+        let instances: Vec<ModelInstance> = state
+            .positions
+            .iter()
+            .map(|p| {
+                ModelInstance::new(
+                    [base[0] + p[0] as f64, base[1] + p[1] as f64, base[2] + p[2] as f64],
+                    IDENTITY_TRANSFORM,
+                    0xFFFF_FFFF,
+                    LightCoords::FULL_BRIGHT,
+                    Overlay::NONE,
+                )
+            })
+            .collect();
+        for model in &state.models {
+            match draw.draw_model_instances(*model, &instances) {
+                Ok(()) => used += n,
+                Err(InstanceError::CapacityExceeded) => return,
+                Err(_) => {
+                    state.fallback = true;
+                    refused = true;
+                    break;
+                }
+            }
+        }
+    }
+    if refused {
+        rebuild_faces(h);
+    }
 }
 
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
@@ -775,14 +873,15 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let _ = draw.lines(&lines);
     // The hologram.
     let file = h.displayed.clone().unwrap_or_default();
-    if h.hologram.as_ref().is_none_or(|g| g.file != file || g.settings != settings) {
-        let faces = super::files::load(host, &file).map(|s| build_hologram(host, &s, settings)).unwrap_or_default();
-        h.hologram = Some(Hologram { file, settings, faces });
+    let generation = MODEL_GENERATION.load(std::sync::atomic::Ordering::Relaxed);
+    if h.hologram.as_ref().is_none_or(|g| g.file != file || g.settings != settings || g.generation != generation) {
+        h.hologram = super::files::load(host, &file).map(|s| build_hologram(host, file.clone(), &s, settings));
     }
-    if let Some(g) = &h.hologram {
+    if let Some(g) = h.hologram.as_mut() {
+        let base = [anchor[0] as f64 + ease[0], anchor[1] as f64 + ease[1], anchor[2] as f64 + ease[2]];
+        draw_models(g, base, draw);
         let usage = draw.usage();
         let room = usage.quad_capacity.saturating_sub(usage.quads) as usize;
-        let base = [anchor[0] as f64 + ease[0], anchor[1] as f64 + ease[1], anchor[2] as f64 + ease[2]];
         quads.extend(g.faces.iter().take(room.saturating_sub(quads.len() + 64)).map(|(c, color)| {
             WorldQuad::new(c.map(|v| [v[0] + base[0], v[1] + base[1], v[2] + base[2]]), *color, WorldDepth::Tested)
         }));

@@ -225,8 +225,9 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
         click(host);
         return true;
     }
-    // The folder can't be opened from a mod; the button only says where it is.
+    // `Util.getPlatform().openFile(schematics folder)`.
     if b.folder.clicked(m, button) {
+        let _ = host.open_data_folder(super::files::FOLDER);
         return true;
     }
     false
