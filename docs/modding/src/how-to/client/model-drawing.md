@@ -56,7 +56,17 @@ models: `BlockEntityDrawContext::model` or `terrain_model`, `WorldDrawContext::d
 or an instance group. A schematic hologram or a placement preview resolves them once per state
 (per position for weighted blocks) and keeps them until `model_baking_completed`. Biome tints are
 not applied (pass one as the tint), and a model with translucent faces (glass) is refused by the
-instance draws, as any translucent model is: ghost (alpha below 1) instance drawing is not there yet.
+instance draws, as any translucent model is. For a see-through hologram use
+`draw_model_ghosts` (below), which takes glass too.
+
+## See-through ghosts
+
+`WorldDrawContext::draw_model_ghosts(model, &instances, depth)` draws copies of a model
+blended over the world: a placement preview or a schematic hologram. The tint's alpha
+fades every face (`0x80FFFFFF` is half see-through). Faces are shaded by direction and
+lit by each copy's `LightCoords`. Models with glass faces work too. Copies are sorted
+far to near within the call and never write depth. A view takes 65,536 ghost faces in
+all, apart from the `quads` budget.
 
 ## Wrapping already baked geometry
 
