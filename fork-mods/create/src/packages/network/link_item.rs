@@ -24,6 +24,7 @@ pub fn be_type(item: &str) -> Option<&'static str> {
         super::link::STOCK_LINK => Some(super::link::BE_TYPE),
         super::requester::REQUESTER => Some(super::requester::BE_TYPE),
         "create:stock_ticker" => Some("create:stock_ticker"),
+        "create:factory_gauge" => Some("create:factory_panel"),
         _ => None,
     }
 }
