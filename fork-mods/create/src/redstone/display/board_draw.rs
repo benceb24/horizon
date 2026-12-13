@@ -158,7 +158,7 @@ fn sync(host: &dyn ClientHost, anim: &mut BoardAnim, screen: &Screen, transition
         let same_layout = anim.lines.get(i).is_some_and(|l| {
             l.key == layout.key
                 && l.sections.len() == layout.sections.len()
-                && l.sections.iter().zip(&layout.sections).all(|(a, b)| Section { text: None, ..b.clone() } == a.source)
+                && l.sections.iter().zip(&layout.sections).all(|(a, b)| Section { text: None, ..b.clone() } == Section { text: None, ..a.source.clone() })
         });
         if !same_layout {
             // `FlapDisplayLayout.read` with a new key: new sections, refreshed with the transition.

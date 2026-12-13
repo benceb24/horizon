@@ -81,8 +81,13 @@ impl BlockPart for LinkBlock {
     }
 }
 
+struct LinkEntity;
+
 #[mod_api::horizon_part]
-impl BlockEntityPart for LinkBlock {
+impl BlockPart for LinkEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for LinkEntity {
     fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
     }
@@ -329,7 +334,7 @@ impl Feature for Display {
         let key = registrar.block_key(link::BLOCK);
         registrar.block_part(key, LinkBlock);
         let ty = registrar.block_entity_type("display_link").blocks(&["display_link"]).build();
-        let attached = registrar.block_entity_part(&ty, LinkBlock);
+        let attached = registrar.block_entity_part(&ty, LinkEntity);
         debug_assert!(attached.is_ok(), "display_link: {attached:?}");
         let key = registrar.block_key(board::BLOCK);
         registrar.block_part(key, BoardBlock);
