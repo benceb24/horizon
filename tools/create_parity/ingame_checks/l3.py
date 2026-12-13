@@ -223,7 +223,7 @@ def check_stock_link_network():
     time.sleep(0.2)
     ctl('click-at', *slot)
     time.sleep(0.6)
-    out.append(('screenshot of a tuned stock link\'s tooltip (look at it: "Linked to a network" in gold)',
+    out.append(('screenshot of the tuned stock link in the inventory (horizon-ctl cannot hover, so no tooltip shows)',
                 True, raw_shot('tuned_tooltip')))
     ctl('close', check=False)
     time.sleep(0.3)
