@@ -218,6 +218,7 @@ def check_packager_pack():
     out.append(('screenshot of the package tooltip (look at it: "-> Base" in gold, iron x20, gold x5, diamond x3)',
                 True, raw_shot('package_tooltip')))
     ctl('close', check=False)
+    time.sleep(0.3)  # the stack the clicks moved must be back in the slot before the mode switch
     cmd('gamemode creative')
     time.sleep(0.3)
     # Sneak-use opens it.
@@ -256,11 +257,11 @@ def build_line(x, z):
     chest(*b_chest)
     place_packager(a_chest, 'south', (x + 3.5, Y, z + 9.5))
     place_packager(b_chest, 'south', (x + 8.5, Y, z + 9.5))
-    # Funnels on the packagers' fronts, over the belt: A's takes (pushing), B's puts in (pulling). A
-    # player's funnel over a belt doesn't become a belt funnel yet (K2: `state_for_placement` can't
-    # answer another block's state), so these are set.
-    cmd(f'setblock {a[0]} {a[1]} {a[2] + 1} create:andesite_belt_funnel[facing=south,shape=pushing]')
-    cmd(f'setblock {b[0]} {b[1]} {b[2] + 1} create:andesite_belt_funnel[facing=south,shape=pulling]')
+    # Funnels on the packagers' fronts, over the belt, placed by the player: A's takes (pushing),
+    # B's puts in (pulling, placed sneaking). Over a belt they become belt funnels (L2's swap).
+    hold('create:andesite_funnel', 4)
+    place_on(*a, 'south', (x + 3.5, Y, z + 9.5))
+    sneak_place_on(*b, 'south', (x + 8.5, Y, z + 9.5))
     hold('minecraft:lever', 4)
     sneak_place_on(*a, 'west', (x + 0.5, Y, z + 5.5))
     lever = (a[0] - 1, a[1], a[2])
@@ -386,9 +387,13 @@ def check_package_filter():
     c = (x + 5, Y + 1, z + 5)
     cmd(f'setblock {c[0]} {Y} {c[2]} minecraft:stone')
     chest(*c)
-    # Set: a player's funnel over a belt doesn't become a belt funnel yet (K2, see packager_line).
+    # The player sneak-places a brass funnel on the chest's front, over the belt: a pulling belt funnel.
     f = (x + 5, Y + 1, z + 6)
-    cmd(f'setblock {f[0]} {f[1]} {f[2]} create:brass_belt_funnel[facing=south,shape=pulling]')
+    hold('create:brass_funnel', 1)
+    sneak_place_on(*c, 'south', (x + 5.5, Y, z + 9.5))
+    out.append(('a brass funnel placed over the belt becomes a pulling belt funnel',
+                'brass_belt_funnel' in block(*f) and 'shape=pulling' in block(*f) and 'facing=south' in block(*f),
+                block(*f)))
     # Write "A" into a package filter on its screen.
     hold('create:package_filter', 1)
     ctl('tp', x + 5.5, Y, z + 10.5)
@@ -405,10 +410,14 @@ def check_package_filter():
     wait_ticks(4)
     have = inv()
     out.append(('the filter remembers the address "A"', 'package_filter' in have and '"A"' in have, have[:300]))
-    # The belt funnel's outline is a full cube in the port (K2), so its filter slot can't be clicked:
-    # the filter the player wrote goes in by command.
-    cmd(f'data merge block {f[0]} {f[1]} {f[2]} {{Filter:{{id:"create:package_filter",count:1,'
-        f'components:{{"create:package_address":"A"}}}}}}')
+    # The player clicks the written filter onto the funnel's filter slot (its south face, 12 up).
+    ctl('select', 'create:package_filter')
+    ctl('tp', x + 5.5, Y, z + 8.5)
+    time.sleep(0.4)
+    ctl('look-at', f[0] + 0.5, f[1] + 0.75, f[2] + 0.5)
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
     filt = nbt(*f, 'Filter')
     out.append(('the funnel holds the package filter for "A"', 'package_filter' in filt and 'A' in filt, filt[:200]))
     for i, addr in enumerate(('A', 'B')):
