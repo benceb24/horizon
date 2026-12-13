@@ -160,6 +160,7 @@ pub fn belt_funnels(
         if rest.as_ref().is_none_or(|r| r.count() < before) {
             // `funnelBE.flap(true)`.
             crate::fx::machines::funnel_flap(host, level, funnel);
+            crate::redstone::logic::observer::funnel_transfer(&*host, level, funnel, &t.stack);
             super::funnel_flap::flap_at(host, level, funnel, true);
         }
         match rest {
@@ -260,6 +261,7 @@ fn belt_funnel_tick(
     };
     crate::fx::machines::funnel_flap(host, level, pos);
     super::funnel_flap::flap_in_tick(host, level, pos, nbt, false);
+    crate::redstone::logic::observer::funnel_transfer(&*host, level, pos, &stack);
     let rest = match below_id.as_str() {
         "create:belt" => {
             crate::logistics::belt::insert_from_side(host, level, below, facing, stack, 0.0, false)
@@ -340,6 +342,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
     };
     crate::fx::machines::funnel_flap(host, level, pos);
     super::funnel_flap::flap_in_tick(host, level, pos, nbt, false);
+    crate::redstone::logic::observer::funnel_transfer(&*host, level, pos, &stack);
     let (at, motion) = output_at(pos, facing);
     let _ = level.spawn_item_with_motion(host, at[0], at[1], at[2], stack, motion, 10);
     nbt.insert(COOLDOWN.into(), Tag::Int(EXTRACTION_TIMER));
@@ -421,12 +424,14 @@ fn collect(
             continue;
         }
         let before = stack.count();
-        match inventory::insert(host, level, behind, side, stack) {
+        match inventory::insert(host, level, behind, side, stack.clone()) {
             None => {
                 let _ = entity.discard(host);
+                crate::redstone::logic::observer::funnel_transfer(&*host, level, pos, &stack);
                 any = true;
             }
             Some(rest) if rest.count() < before => {
+                crate::redstone::logic::observer::funnel_transfer(&*host, level, pos, &stack);
                 let _ = item.set_stack(host, rest);
                 any = true;
             }
