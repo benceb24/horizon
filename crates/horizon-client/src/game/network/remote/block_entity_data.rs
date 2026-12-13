@@ -63,7 +63,10 @@ impl Game<'_> {
             if m.id() == name
                 && horizon_client::block_entity_types::valid(block_name, name) == Some(true)
             {
-                m.merge_update_tag(fields);
+                // handleBlockEntityData: an empty tag loads nothing.
+                if !fields.is_empty() {
+                    m.merge_update_tag(fields);
+                }
                 if source == BlockEntityDataSource::UpdatePacket || !fields.is_empty() {
                     self.notify_block_entity_data_received(pos, source, fields);
                 }

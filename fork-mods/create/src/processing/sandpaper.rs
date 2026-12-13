@@ -113,6 +113,11 @@ fn start(host: &mut dyn ServerHost, book: &Book, player: u128, hand: mod_api::Ha
     Some(InteractionResult::Fail)
 }
 
+/// What `player` is polishing (`SAND_PAPER_POLISHING`), for the use effects.
+pub fn polishing(player: u128) -> Option<ItemStack> {
+    POLISHING.lock().unwrap().iter().find(|(p, _)| *p == player).map(|(_, s)| s.clone())
+}
+
 fn take(player: u128) -> Option<ItemStack> {
     let mut list = POLISHING.lock().unwrap();
     let i = list.iter().position(|(p, _)| *p == player)?;
@@ -216,6 +221,10 @@ impl ItemPart for SandPaperItem {
 
     fn use_duration(&self, _host: &dyn Host, event: &mut mod_api::UseDurationEvent<'_>) {
         event.duration = 32;
+    }
+
+    fn on_use_tick(&self, host: HostSide<'_>, event: &mut mod_api::OnUseTickEvent<'_>) {
+        crate::fx::machines::sanding_tick(host, event.entity, event.remaining);
     }
 
     fn use_animation(&self, _host: &dyn mod_api::ClientHost, event: &mut mod_api::UseAnimationEvent<'_>) {

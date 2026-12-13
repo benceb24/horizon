@@ -37,9 +37,10 @@ def set_slot(x, z, first, item):
 
 def sneak_click(x, y, z, aim):
     to_hand_empty()
-    ctl('look-at', *aim)
-    time.sleep(0.3)
+    # Crouch first: the eye drops 0.35, so aiming before it would hit the floor in front of the thin link.
     ctl('key', 'shift', 'down')
+    time.sleep(0.5)
+    ctl('look-at', *aim)
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     time.sleep(0.3)

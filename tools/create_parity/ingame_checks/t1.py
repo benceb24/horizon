@@ -24,6 +24,23 @@ def shot(name):
     return str(path)
 
 
+def clear_chat():
+    """F3+D: vanilla clears the chat, so a HUD screenshot shows the world."""
+    ctl('key', 'f3', 'down')
+    ctl('key', 'd', 'tap')
+    ctl('key', 'f3', 'up')
+    time.sleep(0.2)
+
+
+def hud_shot(name):
+    """A screenshot with the HUD: F1 also hides the block outline."""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    path = SHOTS / f'{name}.png'
+    clear_chat()
+    ctl('screenshot', str(path))
+    return str(path)
+
+
 def shape(x, y, z):
     m = re.search(r'shape=(\w+)', block(x, y, z))
     return m.group(1) if m else block(x, y, z)
@@ -164,11 +181,33 @@ def check_track_curve():
     ctl('look-at', x + 10.3, Y + 0.15, z + 4.7)
     time.sleep(0.5)
     looking = ctl('looking-at', check=False)
+    # `pickCurves` makes the block pick a miss while a curve is under the view: no vanilla outline
+    # on the floor behind it, and a use with a block in hand places nothing there.
+    out.append(('screenshot: the curve\'s own segment outline, no block outline behind it (look at it)', True,
+                hud_shot('curve_pick')))
+    floor = [(x + i, Y - 1, z + k) for i in range(9, 13) for k in range(2, 7)]
+    floor_before = [block(*f) for f in floor]
+    above = [(f[0], Y, f[2]) for f in floor]
+    cmd('item replace entity @s hotbar.1 with minecraft:dirt 4')
+    ctl('select', 2)
+    time.sleep(0.5)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(4)
+    placed = [a for a in above if 'dirt' in block(*a)]
+    out.append(('a use with dirt aimed at the curve places nothing on the floor behind it', not placed,
+                f'{placed} {count_of("minecraft:dirt")} dirt'))
+    ctl('select', 1)
+    time.sleep(0.5)
     ctl('mouse', 'left', 'down')
+    time.sleep(3.0)
+    out.append(('screenshot: the vanilla crack on the curve\'s track block while breaking (look at it)', True,
+                hud_shot('curve_crack')))
     end = time.time() + 20
     while time.time() < end and joined(*ends):
         time.sleep(0.5)
     ctl('mouse', 'left', 'up')
+    out.append(('holding attack on the curve leaves the floor behind it alone', [block(*f) for f in floor] == floor_before,
+                ' '.join(sorted(set(block(*f) for f in floor)))))
     # The tracks drop where the curve broke: walk there to pick them up.
     cmd(f'tp @s {x + 10.3} {Y} {z + 4.7}')
     wait_ticks(40)

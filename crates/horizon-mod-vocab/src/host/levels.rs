@@ -986,7 +986,10 @@ pub trait LevelsBackendMut {
     /// - `Living`: a mob, as [`level_spawn_mob`](Self::level_spawn_mob) makes it
     ///   with the body's reason; a velocity or rotation is then set on it, as a
     ///   mod's own `setDeltaMovement` and `setYRot` after the spawn would.
-    /// - `Thrown`: not backed by Horizon yet; always None with nothing spawned.
+    /// - `Thrown`: a thrown item projectile (`minecraft:snowball`, `egg`, `ender_pearl`,
+    ///   `experience_bottle`, `splash_potion`, `lingering_potion`, or a mod's thrown
+    ///   type) carrying one of `item`, with the spawn's velocity and rotation and no
+    ///   owner; `projectile_spawned` effects do not run. An empty stack answers None.
     ///
     /// The new entity as a handle. None, with nothing spawned, for a kind not
     /// of the body's family (a vanilla kind or a mob for `General`), an owner

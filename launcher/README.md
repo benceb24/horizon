@@ -408,66 +408,16 @@ and PowerShell don't wait for a windowed program: they show the prompt again bef
 and don't set `%ERRORLEVEL%` / `$LASTEXITCODE`. Scripts that need the exit code use
 `start /wait horizon-launcher …` or `Start-Process -Wait`, or read its output through a pipe.
 
-    horizon-launcher versions [--installed]       releases on GitHub, or what is installed (* = selected)
-    horizon-launcher install <tag|latest>
-    horizon-launcher remove <tag>
-    horizon-launcher import-build <path> [--version <tag>] --trust-unsigned   a game program you have, as its own version
-    horizon-launcher prepare [--minecraft <dir>] [--version <tag>]
-    horizon-launcher play [--version <tag>] [--instance <name>] [--arg <ARG>]...   start the client; --arg passes an extra argument through (repeatable)
-    horizon-launcher server [--dir <dir>] [--version <tag>] [--accept-eula]
-    horizon-launcher notes [<tag>]                  patch notes as plain text
-    horizon-launcher links                          the Discord, sponsor and website links
-    horizon-launcher game-args [<line>]             show or set the extra arguments the game starts with
-    horizon-launcher update [--check]               Horizon and the launcher
-    horizon-launcher logs [--lines N] [--crash]     the end of the game's log, or its newest crash report
-    horizon-launcher account [list]                 the Microsoft accounts signed in (* = plays)
-    horizon-launcher account sign-in                sign in in your browser with a code
-    horizon-launcher account sign-out <name>
-    horizon-launcher account select <name>          play as this account
-    horizon-launcher instance [list]                the instances and their game folders (* = Play starts it)
-    horizon-launcher instance create <name> [--copy <instance>]   empty, or a copy of one's worlds, options and packs
-    horizon-launcher instance create <name> --minecraft <1.21.4|latest|latest-snapshot>   a Minecraft: Java Edition instance
-    horizon-launcher instance versions [--snapshots] [--old]   the Java Edition versions, from Mojang's list (kept for offline)
-    horizon-launcher instance java <instance> [--home <dir>|--auto] [--memory <MiB>] [--args "<jvm args>"]
-    horizon-launcher instance rename|icon|group <instance> <value>  icon: a block or item name, #rrggbb or none
-    horizon-launcher instance select <instance>     make Play start it
-    horizon-launcher instance version <instance> <tag|latest>   keep it on one installed version, or follow updates
-    horizon-launcher worlds [list] [--instance <name>]        an instance's worlds
-    horizon-launcher worlds backup|copy|delete <world> [--instance <name>]   delete moves it to the trash
-    horizon-launcher packs [list] [--kind resource|shader] [--instance <name>]   resource and shader packs, on or off
-    horizon-launcher packs add <file> | on|off|remove <pack> [--kind shader]
-    horizon-launcher screenshots [list] [--instance <name>]   an instance's screenshots, the newest first
-    horizon-launcher screenshots delete <name> [--instance <name>]   moves it to the trash
-    horizon-launcher java [list]          Java runtimes: Mojang's (downloaded by Horizon) and installed ones
-    horizon-launcher java install <21|java-runtime-delta>   downloads Mojang's runtime, each file sha1-checked
-    horizon-launcher multiplayer [list] [--instance <name>]   the servers in an instance's Multiplayer list
-    horizon-launcher multiplayer add <address> [--name <name>] | remove <server>
-    horizon-launcher modpack [list]                 the imported packs and their coverage
-    horizon-launcher modpack import <pack>          a .mrpack, CurseForge zip or instance folder
-    horizon-launcher modpack port <pack> [--from <dir>] [--version <tag>]   get the jars and carry them over
-    horizon-launcher modpack play <pack> [--version <tag>]                 play it as its own profile
-    horizon-launcher modpack remove <pack>
-    horizon-launcher mods [list]                    what the mod browser installed (docs/mod-browser.md)
-    horizon-launcher mods search <text> [--kind resource|shader|modpack] [--everything] [--source modrinth]
-    horizon-launcher mods install <id or slug>      checksum checked, with what it needs; a modpack is imported
-    horizon-launcher mods update [<pack>] [--check]
-    horizon-launcher mods remove <pack>
-    horizon-launcher servers [list]                 the servers hosted from the launcher, and whether they run
-    horizon-launcher servers create [--name N] [--seed S | --copy-world DIR] [--mode M] [--difficulty D]
-                     [--max-players N] [--open] [--offline] [--player NAME]... --accept-eula
-    horizon-launcher servers set-up [--version <tag>]   copy a prepared version's programs and game files for servers
-    horizon-launcher servers run <server> -- <horizon-server command>   for example: servers run "My server" -- start
-    horizon-launcher servers forget <server>        take it off the list (its folder stays)
-    horizon-launcher benchmark [--repeats N]        measure the launcher (see Performance log)
-    horizon-launcher data [status]                  what data collection is allowed, the install ID, what waits
-    horizon-launcher data allow|deny <kinds|all>    performance, crashes, bugs, benchmarks
-    horizon-launcher data show                      exactly what would be sent
-    horizon-launcher data delete                    delete what was sent and what waits; new install ID
-    horizon-launcher data bug "<text>" [--log]      a bug report, printed for you to confirm first
-    horizon-launcher data benchmark <report.json>   upload a benchmark report, printed first
+See the [generated command reference](../docs/launcher-commands.md) for flags, defaults
+and MCP names. It follows [the CLI definition](src/cli.rs). For the installed version,
+run `horizon-launcher --help` or add `--help` after a subcommand.
 
-`--json` prints JSON where there is something to report (`versions`, `install`, `notes`,
-`next`, `links`, `game-args`, `update --check`, `logs`, `account`, `benchmark`, `data`, `modpack`). Errors go to stderr with exit code 1. `server` runs in the terminal,
+    horizon-launcher versions --installed
+    horizon-launcher instance list
+    horizon-launcher play --instance "Survival"
+    horizon-launcher logs --crash
+
+Use `--json` for machine-readable output where supported. Errors go to stderr with exit code 1. `server` runs in the terminal,
 so lines you type reach its console. `HORIZON_LAUNCHER_HOME` replaces the data folder (for
 scripts and tests). Test runs also set `HORIZON_LAUNCHER_TRASH=<folder>` and
 `HORIZON_LAUNCHER_CLIPBOARD=<file>` inside their scratch folders: what Delete would move to the
@@ -490,12 +440,11 @@ command that adds it; for Claude Code:
 
     claude mcp add --scope user horizon -- horizon-launcher mcp
 
-(with the full path to the binary if it is not on your `PATH`). Every CLI command is a tool of the
-same name and arguments, generated from the CLI's definition (`src/cli_tools.rs`): `versions`,
-`install`, `remove`, `prepare`, `settings`, `mods_search`, `mods_install`, `modpack_import`,
-`servers_create`, `data_status`... A call runs that command with `--json` and returns its
-output. Tools that delete something (`remove`, `mods_remove`, `modpack_remove`,
-`servers_forget`, `account_sign_out`, `data_delete`) need `confirm: true`. The session runs a few
+(with the full path to the binary if it is not on your `PATH`). [Tool generation](src/cli_tools.rs) maps eligible commands
+to tools (`mods search` becomes `mods_search`) and returns their `--json` output.
+The player controls No AI and trust in unsigned builds. Pass `confirm: true` only after
+the player agrees to the specific action, including deletions, extra game arguments
+and server console commands. The session runs a few
 itself, under the CLI's names: `play`, `server` with `server_command`, `server_log` and
 `server_stop`, `account_list` and `account_sign_in` (returns the link and code for the player;
 the sign-in finishes in the background). A server started through MCP stops (cleanly, with
@@ -503,12 +452,10 @@ the sign-in finishes in the background). A server started through MCP stops (cle
 with the player's consent.
 
 The same server also plays the game: `play` starts it with a local control socket (`world`,
-`creative`, `join` and `offscreen` are optional), and every `horizon-ctl` tool of the selected
-version is offered as `game_<name>`: `game_state`, `game_ui` (every widget of the open screen),
-`game_click`, `game_goto`, `game_break`, `game_inventory`, `game_screenshot` (an image) and the
-rest of [horizon-ctl's commands](../docs/horizon-ctl-commands.md). The launcher runs that
-version's `horizon-ctl mcp` and passes the calls through; while no game runs, they answer with an
-error saying to call `play`.
+`creative`, `join` and `offscreen` are optional), and exposes the selected version's [game tools](../docs/horizon-ctl-commands.md)
+as `game_<name>` except for `launch`. Use `game_hello` to identify the running game.
+If no game answers, use `play` or enable Agent Control in the existing game.
+See [how the launcher chooses a game](../docs/agent-control.md#one-mcp-server-for-everything).
 
 `horizon-launcher no-ai on` (the Settings page's No AI switch) hides and turns off every AI
 feature: `mcp` and `agent-config` refuse, the game opens no control socket and `horizon-ctl`

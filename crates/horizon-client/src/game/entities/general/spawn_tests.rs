@@ -305,7 +305,7 @@ fn a_living_spawn_makes_a_mob_with_its_motion() {
 /// Every refusal spawns nothing and tells no mod: for `General` a kind no mod declared as a
 /// general entity (a vanilla kind and a mob among them), a position that isn't finite, out of
 /// bounds or in an unloaded chunk, and a stale level; for every body an owner and a velocity or
-/// rotation that isn't finite; and `Thrown`, which Horizon does not back yet.
+/// rotation that isn't finite; and `Thrown` with a kind that isn't a thrown item projectile.
 #[test]
 #[ignore = "daily"]
 fn an_entity_spawn_refuses_wrong_kinds_and_bad_input() {
@@ -346,7 +346,7 @@ fn an_entity_spawn_refuses_wrong_kinds_and_bad_input() {
             ("velocity, mob", level, "minecraft:cow", at, &fast_mob),
             ("rotation", level, "mymod:hull", at, &turned),
             ("rotation, mob", level, "minecraft:cow", at, &turned_mob),
-            ("thrown", level, "minecraft:snowball", at, &thrown),
+            ("thrown, mob", level, "minecraft:cow", at, &thrown),
         ];
         let next = game.next_entity;
         for (why, level, kind, pos, spawn) in refused {
@@ -371,5 +371,38 @@ fn a_general_spawn_a_mod_keeps_out_answers_none() {
         );
         assert!(game.resident_entities.general.rows.is_empty());
         assert_eq!(heard.joins.lock().unwrap().len(), 1);
+    });
+}
+
+/// `SpawnBody::Thrown`: a snowball with the spawn's motion, one of the stack, no owner.
+#[test]
+#[ignore = "daily"]
+fn a_thrown_spawn_makes_an_ownerless_snowball_with_its_motion() {
+    with_hulls(|game, level, _| {
+        let snowball = mod_api::__private::item_key("minecraft:snowball").unwrap();
+        let mut spawn = mod_api::EntitySpawn::new(mod_api::SpawnBody::Thrown {
+            item: mod_api::ItemStack::new(snowball, 16).unwrap(),
+        });
+        spawn.velocity = [0.5, 0.25, -1.0];
+        let made = game
+            .level_spawn_entity(level, "minecraft:snowball", [0.5, 64.0, 0.5], &spawn)
+            .unwrap();
+        let shot = game
+            .creatures
+            .projectiles
+            .iter()
+            .find(|p| p.id == made.id())
+            .unwrap();
+        assert_eq!(
+            shot.velocity,
+            horizon_core::geometry::Vec3::new(0.5, 0.25, -1.0)
+        );
+        assert_eq!(
+            shot.position,
+            horizon_core::geometry::Vec3::new(0.5, 64.0, 0.5)
+        );
+        assert_eq!(shot.owner, None);
+        let item = shot.item.as_ref().unwrap();
+        assert_eq!((&*item.item, item.count), ("minecraft:snowball", 1));
     });
 }

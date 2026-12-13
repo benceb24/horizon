@@ -73,7 +73,13 @@ fn destroy(host: &mut dyn ServerHost, player: mod_api::PlayerRef, pos: [i32; 3],
     {
         return;
     }
+    let shape_before = level.block_property(&*host, pos, "shape");
     let Some(curve) = block::remove_curve(host, level, pos, target) else { return };
+    // `TrackPropagator.onRailRemoved(level, pos, blockState)`.
+    if let Some(shape) = shape_before {
+        let here = if curve.be_positions[0] == pos { curve.clone() } else { curve.secondary() };
+        crate::trains::graph::rail_removed(level.dimension_id(), pos, &shape, vec![std::sync::Arc::new(here)]);
+    }
     let creative = player.is_creative(&*host).unwrap_or(false);
     let state = level.block_state(&*host, pos);
     if !creative {
@@ -293,6 +299,22 @@ fn send_destroy(host: &mut dyn ClientHost, s: &Selection, wrench: bool) {
     }
 }
 
+/// `level.destroyBlockProgress(player.getId(), breakPos, stage)` on this client.
+fn crack(host: &mut dyn ClientHost, pos: [i32; 3], stage: i32) {
+    let Some(id) = host.local_player().map(|p| p.entity().id() as i32) else { return };
+    if let Some(level) = level(&*host) {
+        let _ = level.set_client_break_progress(host, id, pos, stage);
+    }
+}
+
+/// `resetBreakProgress`: clears the crack too.
+fn reset_break_crack(host: &mut dyn ClientHost, s: &mut Client) {
+    if let Some(pos) = s.break_pos {
+        crack(host, pos, -1);
+    }
+    reset_break(s);
+}
+
 fn reset_break(s: &mut Client) {
     s.progress = 0.0;
     s.break_ticks = 0;
@@ -304,8 +326,12 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     s.tick += 1;
     let tick = s.tick;
     s.selection = pick(&*host, tick);
-    // `CurvedTrackInteraction.clientTick`.
-    let attacking = s.attack > 0;
+    // `pickCurves` sets `mc.hitResult` to a miss while a curve is under the view: no outline,
+    // break or use of the block behind it.
+    let _ = host.set_block_pick_miss(s.selection.is_some());
+    // `CurvedTrackInteraction.clientTick`: `keyAttack.isDown()`.
+    let held = host.mapping("key.attack").ok().flatten().is_some_and(|m| m.down);
+    let attacking = held || s.attack > 0;
     s.attack = s.attack.saturating_sub(1);
     let may_build = host.local_player().is_some_and(|p| !p.is_spectator(&*host).unwrap_or(false));
     if may_build {
@@ -314,9 +340,12 @@ pub fn client_tick(host: &mut dyn ClientHost) {
             let lvl = level(&*host);
             let state = lvl.and_then(|l| l.block_state(&*host, sel.pos));
             let is_air = state.and_then(|st| host.block_state_string(st)).is_none_or(|s| s.starts_with("minecraft:air"));
+            if s.break_pos.is_some_and(|p| p != sel.pos) {
+                reset_break_crack(host, &mut s);
+            }
             s.break_pos = Some(sel.pos);
             if is_air {
-                reset_break(&mut s);
+                reset_break_crack(host, &mut s);
             } else {
                 if s.break_ticks % 4 == 0 {
                     // The iron block sound type's hit sound: (1 + 1) / 8, pitch 1 * 0.5.
@@ -327,15 +356,16 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                 // `getDestroyProgress` for 0.8 hardness, no tool needed: 1 / 0.8 / 30.
                 let step = if creative { 0.125 } else { 1.0 / 0.8 / 30.0 / 8.0 };
                 s.progress += step;
+                crack(host, sel.pos, (s.progress * 10.0) as i32 - 1);
                 if s.progress >= 1.0 {
                     send_destroy(host, &sel, false);
-                    reset_break(&mut s);
+                    reset_break_crack(host, &mut s);
                 }
             }
         } else if s.timeout != 0 {
             s.timeout -= 1;
             if s.timeout == 0 {
-                reset_break(&mut s);
+                reset_break_crack(host, &mut s);
             }
         }
     }
@@ -496,14 +526,6 @@ pub fn world_draw(host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeomet
             }
         }
     }
-    // The break progress, as a shrinking cross where the curve cracks.
-    if let (Some(sel), true) = (&s.selection, s.progress > 0.0) {
-        let k = 0.5 * f64::from(s.progress);
-        let at = mth::add(sel.anchor, [0.0, 0.2, 0.0]);
-        for d in [[k, 0.0, 0.0], [0.0, 0.0, k]] {
-            lines.push(WorldLine::new(mth::sub(at, d), mth::add(at, d), 0xCC00_0000, 2.0, WorldDepth::Tested));
-        }
-    }
     if !lines.is_empty() {
         let _ = event.draw.lines(&lines);
     }
@@ -536,7 +558,7 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
             let sneaking = host.local_player().and_then(|p| p.entity().is_shift_key_down(&*host)).unwrap_or(false);
             if wrench && sneaking {
                 send_destroy(host, &sel, true);
-                reset_break(&mut s);
+                reset_break_crack(host, &mut s);
                 return Flow::Cancel;
             }
             Flow::Continue

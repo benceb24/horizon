@@ -256,6 +256,14 @@ setter return `false` without changing the controls. The setter requires a logge
 client world. An override is rechecked for reach, held-item range and occlusion when
 used and disappears from reads after its level is replaced.
 
+`set_block_pick_miss(true)` makes the window's block pick a miss until it is set back to
+`false` or the world closes, as a Java mod's `mc.hitResult = BlockHitResult.miss(...)`: no block
+outline, and attack, use and pick-block see no block. A mod that picks its own geometry (Create's
+track curves) sets it each tick its pick wins. `crosshair_target()` still reports the block the
+ray meets, so the mod can compare distances while the miss is on. For a held attack over air, read
+`host.mapping("key.attack")` (`KeyMapping.isDown`); `level.set_client_break_progress` draws the
+crack on this client only.
+
 Reach remains attribute-backed: use the server player's living handle and
 `set_attribute_base(host, "minecraft:block_interaction_range", value)` or
 `"minecraft:entity_interaction_range"`. The client's cached reach follows the server's

@@ -1,0 +1,82 @@
+//! The scene groups (`AllCreatePonderScenes`), one file each. A group registers its own story
+//! boards; the order here is the order items list their scenes in.
+
+use super::registry::Registry;
+
+pub mod kinetics;
+pub mod belt;
+pub mod processing;
+pub mod arm;
+pub mod bearing;
+pub mod chain_drive;
+pub mod chassis;
+pub mod chute;
+pub mod crafter;
+pub mod deployer;
+pub mod fan;
+pub mod funnel;
+pub mod gantry;
+pub mod mechanical_drill;
+pub mod mechanical_saw;
+pub mod piston;
+pub mod pulley;
+pub mod tunnel;
+pub mod steam;
+pub mod fluid_pipe;
+pub mod pump;
+pub mod spout;
+pub mod drain;
+pub mod fluid_tank;
+pub mod hose_pulley;
+pub mod fluid_movement_actor;
+pub mod track;
+pub mod track_observer;
+pub mod packager;
+pub mod frog_and_conveyor;
+pub mod stock_link;
+pub mod stock_ticker;
+pub mod redstone;
+pub mod detector;
+pub mod display;
+pub mod ejector;
+pub mod elevator;
+
+pub fn register_all(r: &mut Registry) {
+    kinetics::register(r);
+    belt::register(r);
+    processing::register(r);
+    arm::register(r);
+    bearing::register(r);
+    chain_drive::register(r);
+    chassis::register(r);
+    chute::register(r);
+    crafter::register(r);
+    deployer::register(r);
+    fan::register(r);
+    funnel::register(r);
+    gantry::register(r);
+    mechanical_drill::register(r);
+    mechanical_saw::register(r);
+    piston::register(r);
+    pulley::register(r);
+    tunnel::register(r);
+    steam::register(r);
+    fluid_pipe::register(r);
+    pump::register(r);
+    spout::register(r);
+    drain::register(r);
+    fluid_tank::register(r);
+    hose_pulley::register(r);
+    fluid_movement_actor::register(r);
+    track::register(r);
+    track_observer::register(r);
+    packager::register(r);
+    frog_and_conveyor::register(r);
+    stock_link::register(r);
+    stock_ticker::register(r);
+    redstone::register(r);
+    detector::register(r);
+    display::register(r);
+    ejector::register(r);
+    elevator::register(r);
+}

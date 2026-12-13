@@ -191,6 +191,24 @@ pub trait DrawContext {
     ) -> Result<(), SceneSectionError> {
         Err(SceneError::Unavailable.into())
     }
+    /// Draw one scene with everything Ponder layers on it, in one depth pass
+    /// (`PonderScene.renderScene`): posed sections, as
+    /// [`draw_scene_with_sections`](Self::draw_scene_with_sections), each faded by its
+    /// `section_alpha`; overlays, as [`draw_scene_with_overlays`](Self::draw_scene_with_overlays),
+    /// tested against the posed blocks; textured faces, as
+    /// [`draw_scene_with_quads`](Self::draw_scene_with_quads); item stacks lying in the scene
+    /// ([`SceneItem`]); and, with `entity_clock`, the scene's clock driving every block
+    /// entity. Empty layers make the same draw as [`draw_scene`](Self::draw_scene). Every
+    /// layer is checked before anything is drawn or the clock advances.
+    fn draw_scene_layered(
+        &mut self,
+        rect: [f32; 4],
+        scene: &Scene,
+        view: SceneView,
+        layers: &SceneLayers,
+    ) -> Result<(), SceneLayersError> {
+        Err(SceneError::Unavailable.into())
+    }
     /// `GuiGraphics.enableScissor`: what this hook call draws from now on, until the matching
     /// [`pop_clip`](Self::pop_clip), is cut to `rect` (`[x, y, w, h]` in GUI pixels, as
     /// [`fill`](Self::fill) takes it), the visible part of a sprite, glyph or item kept.
@@ -685,5 +703,26 @@ pub trait WorldDrawContext {
     ) -> Result<(), InstanceError> {
         let _ = (model, instances);
         unimplemented!("WorldDrawContext::draw_model_instances")
+    }
+    /// Draw every copy in `instances` of the resolved `model` as a see-through ghost: a
+    /// placement preview or a schematic hologram (Create's `SchematicRenderer`,
+    /// `GhostBlockRenderer`). The tint's alpha fades every face, not only tinted ones, and
+    /// its colour multiplies the tinted faces; faces are shaded by direction and lit by the
+    /// copy's [`LightCoords`] through this frame's lightmap. Copies blend over the world in
+    /// the same stream as [`quads`](Self::quads), sorted far to near within the call,
+    /// tested against the world's depth unless `depth` is [`WorldDepth::ThroughWalls`],
+    /// never writing it. Models with translucent faces (glass) are drawn too. Each view
+    /// takes up to 65,536 ghost faces across all calls, apart from the quad budget; a call
+    /// past that is refused with [`InstanceError::CapacityExceeded`], as are more than
+    /// 16,384 copies. A copy's [`Overlay`] is ignored. Shader packs draw ghosts as they draw
+    /// [`quads`](Self::quads). On `Err`, nothing from this call is drawn.
+    fn draw_model_ghosts(
+        &mut self,
+        model: ModelRef,
+        instances: &[ModelInstance],
+        depth: WorldDepth,
+    ) -> Result<(), InstanceError> {
+        let _ = (model, instances, depth);
+        Err(InstanceError::CapacityExceeded)
     }
 }

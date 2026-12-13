@@ -1,37 +1,25 @@
 # Frozen fieldless Wire enum layout pins
 
-The regression is deliberately frozen to the 151 affected derives existing at
-`5c6c41f19f64c26231e0e49be505c5e2b1439be9`. It is not a registry that new enums
-must join. New enums, including a new enum sharing an old leaf name in another
-module, require no central manifest or generated-test edit. Discovery uses
-qualified module identities and checks that every active frozen pin still exists.
-Deleting a required guard fails against the separate frozen identity inventory.
-Removing a type or its fieldless Wire derive is not a hash regression: remove its
-matching entries from both fixture files in the SAME PR as the source change and
-record the identity in the manifest's `retired_identities`. Retiring an enum that
-still derives fieldless Wire is rejected. The retirement list is not a type
-registry and is never extended for new enums. The two keyframe animation enums
-intentionally became non-Wire in arismoko/horizon#2983; their obsolete pins are now retired.
-There are 148 absolute hash pins plus a same-source equivalence guard for HookId.
-HookId is the only fieldless enum among these 151 defined in generator output;
-the other generated provider/host enums have payloads and are not in this set.
+The baseline freezes 151 fieldless derives at
+`5c6c41f19f64c26231e0e49be505c5e2b1439be9` (native, default features, opt0).
+New enums need no pins, even if they share a leaf name. The
+[generator](../../tools/generate_wire_enum_goldens.py) checks qualified identities.
 
-HookId grows whenever hooks are added. Its captured `baseline_hash` is historical,
-not an assertion about future builds. The vocabulary build script emits a private
-OUT_DIR array from that build's generated variant names. The ordinary test compares
-the const-folded actual layout with a runtime loop over those names, using the
-existing layout_name/layout_mix functions in the original order. A black-box slice
-keeps the reference loop from becoming another huge compile-time expression.
-No changing variant list is checked in, and the reference is cfg(test)-only.
+When removing a type or its fieldless Wire derive, remove its entries from
+the [manifest](../../tools/fixtures/wire_enum_layouts.json) and the
+[identity inventory](../../tools/fixtures/wire_enum_baseline_identities.json)
+in the same PR. Add its identity to the manifest's `retired_identities`.
+Never retire a live derive. The two keyframe animation enums became non-Wire
+in arismoko/horizon#2983. The manifest also records compiler-guided path
+corrections for EditKey and ProvidedBy (rustc E0603).
 
-`tools/fixtures/wire_enum_layouts.json` contains hashes captured from the actual
-pre-fold library at that base, normal native/default-feature opt0.
-`wire_enum_baseline_identities.json` freezes those canonical identities. Neither
-file is extended for future enum additions. The generated ordinary Rust test
-calls each actual old type without unsafe code. Two fixture paths were corrected
-using rustc E0603 suggestions (EditKey and ProvidedBy); the manifest retains their
-canonical identities and correction provenance. This is not an automatic alias
-resolver.
+There are 148 absolute pins. HookId alone came from generator output among
+the 151. Generated provider and host enums carry payloads. HookId grows with
+each hook, so its captured hash is historical. Compare its folded layout with
+a [runtime reference](../../crates/horizon-mod-vocab/src/wire/mod.rs) over
+[this build's names](../../crates/horizon-mod-vocab/build.rs). Keep the names
+out of version control and use a test-only black box to avoid another large
+compile-time expression.
 
 ## Reproduce the original capture
 
@@ -57,16 +45,11 @@ python3 tools/capture_wire_enum_layouts.py \
   --identities-output target/wire-layout-capture/identities.json
 ```
 
-The producer discovers all local affected enums, requires exact raw/demangled
-symbol coverage, links their actual layout functions, and saves the command and
-hash output under `target/wire-layout-capture/`. It generates an unsafe Rust-ABI
-probe only in that private diagnostic directory, never in runtime or golden-test
-source. It invokes rustc directly, not Cargo, using the recorded runtime dependency
-artifacts; proc-macro metadata is not substituted. Inspect generated data before
-copying it into the frozen fixtures. Preserve the two compiler-guided alias
-corrections if regenerating the original capture. Intentional changes to an OLD
-enum's encoding require an independently reviewed contract change, not blind
-replacement of expected values.
+Keep the [capture tool](../../tools/capture_wire_enum_layouts.py)'s unsafe
+Rust-ABI probe in the private diagnostic directory. Use matching compiled
+runtime dependencies, never proc-macro metadata. Inspect the results and
+preserve both alias corrections. Changing an old encoding requires independent
+contract review before replacing expected values.
 
 ## Check after the fold
 
@@ -79,15 +62,11 @@ python3 tools/generate_wire_enum_goldens.py --expanded target/wire-goldens/expan
 cargo test --locked -p horizon-mod-vocab --lib existing_fieldless_enum_layouts_match_baseline
 ```
 
-Omit `--check` only to regenerate the ordinary Rust file from the frozen pins.
-CI runs this discovery/generated-file check and the Rust test in the existing
-wasm-mods fixture job. These verify the 148 pins and same-source HookId guard,
-not the capture producer's compiler invocation. Expansion alone supplies no rlib;
-the fixture does not add an extra library build solely for a producer check.
-Producer invocation on a new source revision requires matching compiled artifacts
-and must not be claimed from expansion-only or old-base evidence. Expansion alone does not emit an rlib: its wrapper must be
-unset because sccache expects that artifact and otherwise fails. Bootstrap enables
-diagnostics only; neither flag changes production compilation.
+Omit `--check` only to regenerate the Rust test from frozen pins. The
+wasm-mods fixture job verifies discovery and layouts. It does not run the
+capture tool. Expansion emits no rlib, so unset the wrapper to avoid sccache
+failure. A new capture needs matching compiled artifacts from that revision.
+Bootstrap enables diagnostics only. Production builds are unchanged.
 
 Coverage is native/default-feature affected derives, not inactive target/feature
 branches or manual codecs. Explicit unchanged manual exclusions: external

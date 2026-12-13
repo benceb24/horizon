@@ -915,6 +915,21 @@ pub trait PlayersBackendMut {
     /// Refuses text deeper than 512 component nodes before applying any changes.
     fn player_action_bar(&mut self, player: PlayerRef, line: Text) -> Result<bool, TextFormError>;
     /// Side: server.
+    /// A title and subtitle on that player's screen (`/title`; the packets Create's
+    /// `BacktankUtil` sends): `times` are fade in, stay and fade out in ticks (-1 keeps what the
+    /// client has), then the subtitle and the title go out in that order; the title's arrival
+    /// shows both, so an empty title with a subtitle shows only the subtitle line. Also inside
+    /// a player's hook for the acting player; false when they aren't on.
+    #[access(WorldOnly)]
+    /// Refuses text deeper than 512 component nodes before applying any changes.
+    fn player_title(
+        &mut self,
+        player: PlayerRef,
+        title: &Text,
+        subtitle: &Text,
+        times: [i32; 3],
+    ) -> Result<bool, TextFormError>;
+    /// Side: server.
     /// The lines over and under that player's list of players (Tab):
     /// `ClientboundTabListPacket`, an empty text for none. False when they
     /// aren't on.

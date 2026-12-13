@@ -124,6 +124,25 @@ impl RenderAssets {
             .ok_or(mod_api::ModelError::UnknownModel)?;
         Ok(mod_api::__private::built::model_ref(self.generation, slot))
     }
+    /// The models block state `state` draws at `position` in this published store, as
+    /// handles a mod draws like a standalone model's.
+    pub fn block_state_models(
+        &self,
+        state: horizon_world::registry::BlockStateId,
+        position: [i32; 3],
+    ) -> std::result::Result<Vec<mod_api::ModelRef>, mod_api::ModelError> {
+        let slots = self
+            .model_catalog
+            .state_model_slots(
+                state,
+                horizon_core::position::BlockPos::new(position[0], position[1], position[2]),
+            )
+            .ok_or(mod_api::ModelError::UnknownModel)?;
+        Ok(slots
+            .into_iter()
+            .map(|slot| mod_api::__private::built::model_ref(self.generation, slot))
+            .collect())
+    }
     /// The keyframe animation `id` of this published store
     /// (`assets/<namespace>/neoforge/animations/entity/<path>.json`).
     pub fn animation(&self, id: &mod_api::Identifier) -> Option<mod_api::AnimationHolder> {

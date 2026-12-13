@@ -15,6 +15,13 @@ pub trait DiagnosticsHost {
     /// a chunk's biome palette indexes. 0 before the game's tables are loaded.
     #[access(WorldOnly)]
     fn biome_registry_size(&self) -> u32;
+    /// Side: both.
+    /// Writes `message` into the game's log (`latest.log` and the console) at `level`, marked
+    /// with the calling mod's id: what a WebAssembly mod prints for its author (it has no
+    /// stdout). Lines past 4096 bytes are cut; a mod writing more than 200 lines a second
+    /// has the rest dropped, with one line saying how many.
+    #[access(Metadata)]
+    fn log(&self, level: ModLogLevel, message: &str);
 }
 /// The server host's methods of the `diagnostics` area, implemented by the game and reached through [`ServerHost`].
 #[horizon_mod_api_macros::host_area]

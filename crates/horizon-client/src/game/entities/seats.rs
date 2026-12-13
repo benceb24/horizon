@@ -153,6 +153,8 @@ impl Game<'_> {
             let Some(seat) = self.seat(vehicle) else {
                 continue;
             };
+            // A seat kept on a moving structure is drawn moving over the tick: so is its rider.
+            let from = self.attached_drawn(vehicle).map(|(from, _)| from);
             for &j in js {
                 let m = &mut self.mobs[j];
                 let offset = horizon_client::mobs::riders::vehicle_attachment(m, seat.width);
@@ -162,7 +164,7 @@ impl Game<'_> {
                     seat.position.z,
                 );
                 m.position = at;
-                m.previous = at;
+                m.previous = from.map_or(at, |f| Vec3::new(f.x, f.y + seat.height - offset, f.z));
                 m.velocity = Vec3::ZERO;
                 m.fall_distance = 0.0;
                 m.on_ground = false;

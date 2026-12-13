@@ -151,10 +151,21 @@ impl ModBlockEntity {
         self.revision
     }
     /// A client's copy loads the tag the server sent (`loadWithComponents`
-    /// in `ClientPacketListener.handleBlockEntityData`): `tag`'s fields
-    /// replace its own of the same names. One it already has as sent is
-    /// left alone, so a tag sent again unchanged keeps its revision.
+    /// in `ClientPacketListener.handleBlockEntityData`, which reads every
+    /// field again): afterwards it holds exactly `tag`'s fields, so a field the
+    /// server's tag no longer has is gone here too. One it already has as sent
+    /// is left alone, so a tag sent again unchanged keeps its revision. The
+    /// caller skips an empty tag, as vanilla's handler does.
     pub fn merge_update_tag(&mut self, tag: &Compound) {
+        let gone: Vec<_> = self
+            .nbt
+            .keys()
+            .filter(|k| !tag.contains_key(*k))
+            .cloned()
+            .collect();
+        for k in gone {
+            self.nbt.remove(&k);
+        }
         for (k, v) in tag {
             if self.nbt.get(k) != Some(v) {
                 self.nbt.insert(k.clone(), v.clone());
@@ -387,15 +398,12 @@ mod tests {
         let merged = machine.revision();
         machine.merge_update_tag(&tag);
         assert_eq!(machine.revision(), merged);
-        // One field changed: replaced, the other kept, the revision moved.
+        // A tag without `fuel`: the server removed it, so the copy loses it too.
         machine.merge_update_tag(&Compound::from([("progress".into(), Tag::Int(4))]));
         assert_ne!(machine.revision(), merged);
         assert_eq!(
             machine.nbt,
-            Compound::from([
-                ("progress".into(), Tag::Int(4)),
-                ("fuel".into(), Tag::Int(9)),
-            ])
+            Compound::from([("progress".into(), Tag::Int(4))])
         );
     }
 

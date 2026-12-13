@@ -744,6 +744,7 @@ fn put_down(
     }
     super::actors::stop(host, level, state);
     if let Ok(report) = host.disassemble_structure(id) {
+        crate::fx::machines::contraption_disassembled(host, level, &report);
         crate::GLUE.restore(&*host, level.dimension_id(), state, &report);
     }
 }

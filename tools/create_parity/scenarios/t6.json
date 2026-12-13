@@ -1,0 +1,312 @@
+{
+ "feature": "t6",
+ "scenarios": [
+  {
+   "name": "t6_one_signal",
+   "what": "One signal on a row: green, it draws the overlay.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(10,0,2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "signal state",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "overlay",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "Overlay"
+    }
+   ]
+  },
+  {
+   "name": "t6_no_track",
+   "what": "A signal whose track is missing: invalid.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "setblock @(10,0,2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "signal state",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "State"
+    }
+   ]
+  },
+  {
+   "name": "t6_powered",
+   "what": "A signal beside a redstone block: powered, red; a comparator reads 15.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(10,0,2) create:track_signal[type=entry_signal,powered=true]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(11,0,2) minecraft:redstone_block",
+    "setblock @(10,0,3) minecraft:comparator[facing=north]"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "signal state",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "comparator",
+     "nbt": [
+      10,
+      0,
+      3
+     ],
+     "key": "OutputSignal"
+    }
+   ]
+  },
+  {
+   "name": "t6_two_signals",
+   "what": "Two signals the same way: both green, three groups.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(6,0,2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(14,0,2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "first",
+     "nbt": [
+      6,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "second",
+     "nbt": [
+      14,
+      0,
+      2
+     ],
+     "key": "State"
+    }
+   ]
+  },
+  {
+   "name": "t6_cross_then_red",
+   "what": "A cross signal, then a powered signal: the cross signal is red too.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(6,0,2) create:track_signal[type=cross_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(14,0,2) create:track_signal[type=entry_signal,powered=true]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(15,0,2) minecraft:redstone_block"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "cross",
+     "nbt": [
+      6,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "powered",
+     "nbt": [
+      14,
+      0,
+      2
+     ],
+     "key": "State"
+    }
+   ]
+  },
+  {
+   "name": "t6_cross_then_green",
+   "what": "A cross signal, then a free signal: green.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(6,0,2) create:track_signal[type=cross_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(14,0,2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "cross",
+     "nbt": [
+      6,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "second",
+     "nbt": [
+      14,
+      0,
+      2
+     ],
+     "key": "State"
+    }
+   ]
+  },
+  {
+   "name": "t6_dual",
+   "what": "Two signal blocks on the same spot, facing both ways: one boundary, the overlay dual.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(10,0,2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(10,0,-2) create:track_signal[type=entry_signal,powered=false]{TargetTrack:[I;0,0,2],TargetDirection:0b}"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "north state",
+     "nbt": [
+      10,
+      0,
+      -2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "south state",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "north overlay",
+     "nbt": [
+      10,
+      0,
+      -2
+     ],
+     "key": "Overlay"
+    },
+    {
+     "probe": "south overlay",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "Overlay"
+    }
+   ]
+  },
+  {
+   "name": "t6_cross_then_cross",
+   "what": "Three signals, the first two cross signals, the last powered: red passes back.",
+   "setup": [
+    "fill @(-8,0,-8) @(44,4,16) minecraft:air",
+    "fill @(0,0,0) @(20,0,0) create:track[shape=xo]",
+    "setblock @(4,0,2) create:track_signal[type=cross_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(10,0,2) create:track_signal[type=cross_signal,powered=false]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(16,0,2) create:track_signal[type=entry_signal,powered=true]{TargetTrack:[I;0,0,-2],TargetDirection:1b}",
+    "setblock @(17,0,2) minecraft:redstone_block"
+   ],
+   "steps": [
+    {
+     "tick": 40
+    },
+    {
+     "cmd": "create trains"
+    },
+    {
+     "probe": "first",
+     "nbt": [
+      4,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "second",
+     "nbt": [
+      10,
+      0,
+      2
+     ],
+     "key": "State"
+    },
+    {
+     "probe": "third",
+     "nbt": [
+      16,
+      0,
+      2
+     ],
+     "key": "State"
+    }
+   ]
+  }
+ ]
+}

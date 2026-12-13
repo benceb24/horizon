@@ -30,6 +30,7 @@ use super::tracks::{self, TrackWorld};
 use crate::fx;
 use crate::kinetics::geometry::Dir;
 use crate::trains::track::mth::{self, V3};
+use crate::trains::track::shape::Bezier;
 
 /// The block items that target, and the point each makes.
 pub const ITEMS: [(&str, PointType); 3] = [
@@ -38,8 +39,9 @@ pub const ITEMS: [(&str, PointType); 3] = [
     ("create:track_observer", PointType::Observer),
 ];
 
-/// The blocks given a plain targeting block entity until their packages give them their own.
-pub const TEMP_ENTITIES: [&str; 3] = ["track_station", "track_signal", "track_observer"];
+/// The blocks given a plain targeting block entity until their packages give them their own
+/// (T3's station has its own: `trains::station::station`).
+pub const TEMP_ENTITIES: [&str; 0] = [];
 
 pub const SELECTED_POS: &str = "create:track_targeting_item_selected_pos";
 pub const SELECTED_DIRECTION: &str = "create:track_targeting_item_selected_direction";
@@ -151,6 +153,16 @@ pub fn selection(host: &dyn Host, stack: &ItemStack) -> Option<([i32; 3], bool, 
 
 /// Writes (Some) or clears (None) the selection of the stack in `hand`.
 fn set_selection(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, sel: Option<([i32; 3], bool)>) {
+    set_selection_on_curve(host, player, hand, sel.map(|(p, f)| (p, f, None)));
+}
+
+/// [`set_selection`] with the curve point (`TRACK_TARGETING_ITEM_BEZIER`) when on a curve.
+fn set_selection_on_curve(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    hand: Hand,
+    sel: Option<([i32; 3], bool, Option<BezierPoint>)>,
+) {
     let living = LivingRef::new(player.entity());
     let Some(held) = living.hand_item(&*host, hand) else { return };
     if kind_of_item(&held.item().id(&*host)).is_none() {
@@ -161,9 +173,15 @@ fn set_selection(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, sel: 
     for k in COMPONENTS {
         c.remove(&k.into());
     }
-    if let Some((pos, front)) = sel {
+    if let Some((pos, front, bezier)) = sel {
         c.insert(SELECTED_POS.into(), block_pos_tag(pos));
         c.insert(SELECTED_DIRECTION.into(), Tag::Byte(i8::from(front)));
+        if let Some(b) = bezier {
+            c.insert(
+                SELECTED_BEZIER.into(),
+                Tag::compound([("curve_target", block_pos_tag(b.key)), ("segment", Tag::Int(b.segment))]),
+            );
+        }
     }
     if c.is_empty() {
         nbt.remove(&"components".into());
@@ -337,6 +355,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
     }
     PENDING.lock().unwrap().extend(keep);
+    apply_curve_clicks(host, level);
     let removed = std::mem::take(&mut *REMOVED.lock().unwrap());
     let (mine, others): (Vec<_>, Vec<_>) = removed.into_iter().partition(|(d, _)| d == level.dimension_id());
     REMOVED.lock().unwrap().extend(others);
@@ -389,6 +408,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
         _ => None,
     };
     let block_dim = Arc::clone(&d);
+    // A signal's block state `type` and reported power (`SignalBlockEntity.getReportedPower`).
+    let signal_type = if kind == PointType::Signal { level.block_property(&*host, pos, "type") } else { None };
+    let power = bool_of(nbt, "Power");
     let out = super::with_mut(&*host, |rw| {
         let loc = match bezier {
             Some(b) => helper::bezier_location_at(rw, &world, &d, track_pos, front, b.key, b.segment),
@@ -432,7 +454,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
         if let Some(oid) = merge_into {
             let graph = loc.graph;
             if let Some(p) = rw.graph_mut(graph).and_then(|g| g.points.get_mut(&oid)) {
-                p.block_added(&block_dim, pos, front);
+                p.block_added(&block_dim, pos, front, signal_type.as_deref(), power);
             }
             rw.version += 1;
             writes.push(("Id", Some(model::uuid_tag(oid))));
@@ -450,7 +472,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
         let reverse = front || kind.single_block();
         point.edge = if reverse { loc.edge.clone() } else { [loc.edge[1].clone(), loc.edge[0].clone()] };
         point.position = if reverse { loc.position } else { length - loc.position };
-        point.block_added(&block_dim, pos, front);
+        point.block_added(&block_dim, pos, front, signal_type.as_deref(), power);
         let graph = loc.graph;
         rw.add_point(graph, point).then_some((Some(id), writes))
     });
@@ -560,11 +582,17 @@ struct Hovered {
     pos: [i32; 3],
     front: bool,
     kind: PointType,
+    bezier: Option<BezierPoint>,
 }
 
 impl Hovered {
     fn encode(&self) -> String {
-        format!("{} {} {} {} {} {}", self.dim, self.pos[0], self.pos[1], self.pos[2], u8::from(self.front), self.kind.id())
+        let mut s =
+            format!("{} {} {} {} {} {}", self.dim, self.pos[0], self.pos[1], self.pos[2], u8::from(self.front), self.kind.id());
+        if let Some(b) = self.bezier {
+            s.push_str(&format!(" {} {} {} {}", b.key[0], b.key[1], b.key[2], b.segment));
+        }
+        s
     }
 
     fn decode(s: &str) -> Option<Hovered> {
@@ -576,7 +604,9 @@ impl Hovered {
         }
         let front = it.next()? == "1";
         let kind = PointType::parse(it.next()?)?;
-        Some(Hovered { dim, pos: n, front, kind })
+        let rest: Vec<i32> = it.filter_map(|w| w.parse().ok()).collect();
+        let bezier = (rest.len() == 4).then(|| BezierPoint { key: [rest[0], rest[1], rest[2]], segment: rest[3] });
+        Some(Hovered { dim, pos: n, front, kind, bezier })
     }
 }
 
@@ -584,13 +614,15 @@ impl Hovered {
 static CLIENT: Mutex<(Option<Hovered>, Option<bool>)> = Mutex::new((None, None));
 
 pub fn register(registrar: &mut dyn Registrar, _context: &RegistrationContext) {
-    for block in TEMP_ENTITIES {
-        let key = registrar.block_key(&format!("create:{block}"));
+    for (block, _) in ITEMS {
+        let key = registrar.block_key(block);
         registrar.block_part(key, TargetBlock);
     }
-    let types = registrar.block_entity_type("track_target").blocks(&TEMP_ENTITIES).build();
-    let attached = registrar.block_entity_part(&types, TargetEntity);
-    debug_assert!(attached.is_ok(), "the track target part attaches once: {attached:?}");
+    if !TEMP_ENTITIES.is_empty() {
+        let types = registrar.block_entity_type("track_target").blocks(&TEMP_ENTITIES).build();
+        let attached = registrar.block_entity_part(&types, TargetEntity);
+        debug_assert!(attached.is_ok(), "the track target part attaches once: {attached:?}");
+    }
     let mut payloads = registrar.payload_handlers();
     let mut view = payloads.registrar("1");
     let token = view.play_to_server_typed::<Query>(PayloadId("create:track_target_query".into()), |packet, cx| {
@@ -599,7 +631,7 @@ pub fn register(registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         let Some(h) = Hovered::decode(&packet.spot) else { return Ok(()) };
         let d = dim(&h.dim);
         let world = tracks::HostWorld::new(&*host);
-        let (result, _) = super::with(&*host, |rw| overlap(rw, &world, &d, h.pos, h.front, None, h.kind));
+        let (result, _) = super::with(&*host, |rw| overlap(rw, &world, &d, h.pos, h.front, h.bezier, h.kind));
         if let Some(tell) = TELL.get() {
             let spot = format!("{} {}", packet.spot, if result == Overlap::Valid { "valid" } else { "invalid" });
             let _ = tell.send(host, player, &Answer { spot });
@@ -616,6 +648,15 @@ pub fn register(registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         Ok(())
     });
     let _ = TELL.set(token);
+    let token = view.play_to_server_typed::<CurveSelect>(PayloadId("create:curved_track_select".into()), |packet, cx| {
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        let n: Vec<i32> = packet.spot.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        if let Ok(n) = <[i32; 9]>::try_from(n) {
+            CURVE_CLICKS.lock().unwrap().push((player.uuid(), n));
+        }
+        Ok(())
+    });
+    let _ = SELECT_CURVE.set(token);
 }
 
 /// `TrackTargetingClient.clientTick`: what the held target item points at.
@@ -638,16 +679,112 @@ fn hovered(host: &dyn ClientHost) -> Option<Hovered> {
     let stack = LivingRef::new(player.entity()).hand_item(host, Hand::Main)?;
     let kind = kind_of_item(&stack.item().id(host))?;
     let dimension = host.dimension().to_owned();
-    if let Some((pos, front, _)) = selection(host, &stack) {
-        return Some(Hovered { dim: dimension, pos, front, kind });
+    if let Some((pos, front, bezier)) = selection(host, &stack) {
+        return Some(Hovered { dim: dimension, pos, front, kind, bezier });
+    }
+    let look = player.entity().view_vector(host)?;
+    // A curve under the view (T1's `TrackBlockOutline.result`).
+    if let Some(sel) = crate::trains::track::outline::selection() {
+        let front = mth::dot(look, sel.direction) < 0.0;
+        let bezier = Some(BezierPoint { key: sel.target, segment: sel.segment });
+        return Some(Hovered { dim: dimension, pos: sel.pos, front, kind, bezier });
     }
     let Some(mod_api::CrosshairTarget::Block { pos, .. }) = host.crosshair_target() else { return None };
     let pos = [pos.x, pos.y, pos.z];
     let level = host.level(&dimension)?;
     let track = tracks::read_track(host, level, pos)?;
-    let look = player.entity().view_vector(host)?;
     let (_, front) = tracks::nearest_axis(&track, look);
-    Some(Hovered { dim: dimension, pos, front, kind })
+    Some(Hovered { dim: dimension, pos, front, kind, bezier: None })
+}
+
+// --- Curves (`TrackTargetingBlockItem.useOnCurve`, `CurvedTrackSelectionPacket`). ---
+
+#[derive(Debug, Clone, PayloadCodec)]
+pub struct CurveSelect {
+    /// `x y z tx ty tz front segment slot`: the curve's track block, its other end, the side,
+    /// the segment and the selected hotbar slot.
+    pub spot: String,
+}
+
+static SELECT_CURVE: OnceLock<ToServer<CurveSelect>> = OnceLock::new();
+
+/// Curve clicks waiting for the server's level tick: player and the packet's numbers.
+static CURVE_CLICKS: Mutex<Vec<(u128, [i32; 9])>> = Mutex::new(Vec::new());
+
+/// `CurvedTrackInteraction.onClickInput` for a target item: a use with a curve under the view
+/// selects the curve point (`useOnCurve`) instead of the block behind it.
+pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent) -> Flow {
+    if event.key != mod_api::InteractionKey::Use || event.hand != Hand::Main {
+        return Flow::Continue;
+    }
+    let Some(sel) = crate::trains::track::outline::selection() else { return Flow::Continue };
+    let Some(player) = host.local_player() else { return Flow::Continue };
+    let Some(stack) = LivingRef::new(player.entity()).hand_item(&*host, Hand::Main) else { return Flow::Continue };
+    if kind_of_item(&stack.item().id(&*host)).is_none() {
+        return Flow::Continue;
+    }
+    let look = player.entity().view_vector(&*host).unwrap_or([0.0, 0.0, 1.0]);
+    let front = mth::dot(look, sel.direction) < 0.0;
+    let slot = player.selected_slot(&*host).unwrap_or(0);
+    let n = [sel.pos[0], sel.pos[1], sel.pos[2], sel.target[0], sel.target[1], sel.target[2], i32::from(front), sel.segment, slot as i32];
+    if let Some(token) = SELECT_CURVE.get() {
+        let spot = n.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" ");
+        let _ = token.send(host, &CurveSelect { spot });
+    }
+    Flow::Cancel
+}
+
+/// `CurvedTrackSelectionPacket.applySettings`.
+fn apply_curve_clicks(host: &mut dyn ServerHost, level: LevelRef) {
+    let clicks = std::mem::take(&mut *CURVE_CLICKS.lock().unwrap());
+    for (uuid, n) in clicks {
+        let Some(player) = host.player(uuid) else { continue };
+        if player.level(&*host).map(|l| l.dimension_id().to_owned()).as_deref() != Some(level.dimension_id()) {
+            continue;
+        }
+        let pos = [n[0], n[1], n[2]];
+        let target = [n[3], n[4], n[5]];
+        let front = n[6] != 0;
+        let bezier = BezierPoint { key: target, segment: n[7] };
+        // `maxRange`: `maxTrackPlacementLength + 16`.
+        let reach = MAX_TRACK_PLACEMENT_LENGTH + 16.0;
+        if let Some(at) = player.entity().position(&*host)
+            && mth::distance_sqr(at, mth::center(pos)) > reach * reach
+        {
+            continue;
+        }
+        if host.block_entity(level, pos).is_none() {
+            continue;
+        }
+        if player.selected_slot(&*host).is_some_and(|s| s as i32 != n[8]) {
+            continue;
+        }
+        let living = LivingRef::new(player.entity());
+        let Some(stack) = living.hand_item(&*host, Hand::Main) else { continue };
+        let item = stack.item().id(&*host);
+        if kind_of_item(&item).is_none() {
+            continue;
+        }
+        if sneaking(&*host, player) && selection(&*host, &stack).is_some() {
+            status(host, player, "track_target.clear", None);
+            set_selection(host, player, Hand::Main, None);
+            fx::play_at_block(host, level, fx::sounds::CONTROLLER_CLICK, pos, 1.0, 0.5);
+            continue;
+        }
+        // Create asks as a signal for signal items and as a station for the others.
+        let kind = if item == "create:track_signal" { PointType::Signal } else { PointType::Station };
+        let d = dim(level.dimension_id());
+        let world = tracks::HostWorld::new(&*host);
+        let (result, _) = super::with(&*host, |rw| overlap(rw, &world, &d, pos, front, Some(bezier), kind));
+        if let Some(feedback) = result.feedback() {
+            status(host, player, feedback, Some("red"));
+            fx::play_at_block(host, level, fx::sounds::DENY, pos, 0.5, 1.0);
+            continue;
+        }
+        set_selection_on_curve(host, player, Hand::Main, Some((pos, front, Some(bezier))));
+        status(host, player, "track_target.set", None);
+        fx::play_at_block(host, level, fx::sounds::CONTROLLER_CLICK, pos, 1.0, 1.0);
+    }
 }
 
 /// The overlay models (`AllPartialModels.TRACK_*_OVERLAY`).
@@ -660,7 +797,7 @@ pub static PARTS: &[crate::features::Part] = &[
 
 /// A 3×4 affine transform, row-major, as `PoseStack` builds it.
 #[derive(Clone, Copy)]
-struct Pose([[f64; 4]; 3]);
+pub struct Pose([[f64; 4]; 3]);
 
 impl Pose {
     const IDENTITY: Pose = Pose([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
@@ -708,22 +845,139 @@ fn model_angles(diff: V3) -> (f64, f64) {
     (pitch, yaw)
 }
 
-/// `TrackBlock.prepareTrackOverlay` for a straight track, then `TrackTargetingBehaviour.render`'s
-/// scale: the overlay's transform in the block's frame.
-fn overlay_pose(axis: V3, front: bool) -> Pose {
+/// The steps of a `PoseStack`, so one overlay transform serves a [`Pose`] (the hover overlay) and
+/// a block entity's draw context (placed signals and observers).
+pub trait Affine {
+    fn translate_by(&mut self, t: V3);
+    fn rotate_y_rad(&mut self, a: f64);
+    fn rotate_x_rad(&mut self, a: f64);
+    fn scale_by(&mut self, s: f64);
+}
+
+impl Affine for Pose {
+    fn translate_by(&mut self, t: V3) {
+        *self = self.translate(t);
+    }
+    fn rotate_y_rad(&mut self, a: f64) {
+        *self = self.rotate_y(a);
+    }
+    fn rotate_x_rad(&mut self, a: f64) {
+        *self = self.rotate_x(a);
+    }
+    fn scale_by(&mut self, s: f64) {
+        *self = self.scale(s);
+    }
+}
+
+impl Affine for &mut dyn mod_api::BlockEntityDrawContext {
+    fn translate_by(&mut self, t: V3) {
+        self.translate(t.map(|v| v as f32));
+    }
+    fn rotate_y_rad(&mut self, a: f64) {
+        self.rotate_about([0.0, 1.0, 0.0], a.to_degrees() as f32, [0.0; 3]);
+    }
+    fn rotate_x_rad(&mut self, a: f64) {
+        self.rotate_about([1.0, 0.0, 0.0], a.to_degrees() as f32, [0.0; 3]);
+    }
+    fn scale_by(&mut self, s: f64) {
+        self.scale([s as f32; 3]);
+    }
+}
+
+/// `TrackBlock.prepareTrackOverlay`, then `TrackTargetingBehaviour.render`'s scale: the overlay's
+/// transform in the track block's frame. `curve`: the curve held by the track block (to the
+/// point's `curveTarget`) and the segment; None on a straight track (`axis`, the track's first).
+pub fn prepare_overlay(a: &mut dyn Affine, track_pos: [i32; 3], axis: V3, front: bool, curve: Option<(&Bezier, i32)>, scale: f64) {
     let step = if front { 1.0 } else { -1.0 };
-    let diff = mth::normalize(mth::scale(axis, step));
+    let diff = match curve {
+        Some((bc, segment)) => {
+            let length = (bc.runtime().length * 2.0).floor();
+            let seg = f64::from(segment + 1);
+            let (t, tpre, tpost) = (seg / length, (seg - 1.0) / length, (seg + 1.0) / length);
+            let offset = bc.position(t);
+            a.translate_by(mth::sub(offset, mth::bottom_center(track_pos)));
+            a.translate_by([0.0, -0.25, 0.0]);
+            mth::normalize(mth::sub(bc.position(tpost), bc.position(tpre)))
+        }
+        None => mth::normalize(mth::scale(axis, step)),
+    };
     let (pitch, yaw) = model_angles(diff);
-    let slope = axis[1] != 0.0;
-    Pose::IDENTITY
-        .translate([0.5, 0.5, 0.5])
-        .rotate_y(yaw)
-        .rotate_x(pitch)
-        .translate([-0.5, -0.5, -0.5])
-        .translate([0.0, if slope { 0.4375 } else { 0.0 }, if slope { step * 2.5 / 16.0 } else { 0.0 }])
-        .translate([0.5, 0.0, 0.5])
-        .scale(f64::from(1.0625_f32))
-        .translate([-0.5, 0.0, -0.5])
+    a.translate_by([0.5, 0.5, 0.5]);
+    a.rotate_y_rad(yaw);
+    a.rotate_x_rad(pitch);
+    a.translate_by([-0.5, -0.5, -0.5]);
+    if curve.is_none() {
+        let slope = axis[1] != 0.0;
+        a.translate_by([0.0, if slope { 0.4375 } else { 0.0 }, if slope { step * 2.5 / 16.0 } else { 0.0 }]);
+    } else {
+        a.translate_by([0.0, 0.25, 0.0]);
+        if !front {
+            a.translate_by([0.5, 0.5, 0.5]);
+            a.rotate_y_rad(std::f64::consts::PI);
+            a.translate_by([-0.5, -0.5, -0.5]);
+        }
+    }
+    a.translate_by([0.5, 0.0, 0.5]);
+    a.scale_by(scale);
+    a.translate_by([-0.5, 0.0, -0.5]);
+}
+
+/// The curve a track block holds towards `key`, from its block entity's data.
+pub fn curve_at(host: &dyn Host, level: LevelRef, pos: [i32; 3], key: [i32; 3]) -> Option<Bezier> {
+    let nbt = host.block_entity(level, pos)?.data(host)?;
+    crate::trains::track::shape::connections(&nbt, pos).into_iter().find(|c| c.key() == key)
+}
+
+/// `TrackTargetingBehaviour.render` from a target block entity at `pos`: the overlay model
+/// `part` on its track (`track_pos`, side `front`, curve point `bezier`), at scale 1.
+pub fn draw_overlay(
+    host: &dyn ClientHost,
+    draw: &mut dyn mod_api::BlockEntityDrawContext,
+    pos: [i32; 3],
+    track_pos: [i32; 3],
+    front: bool,
+    bezier: Option<BezierPoint>,
+    part: &str,
+) {
+    let Some(level) = host.level(&host.dimension()) else { return };
+    let Some(track) = tracks::read_track(host, level, track_pos) else { return };
+    let curve = match bezier {
+        Some(b) => match curve_at(host, level, track_pos, b.key) {
+            Some(c) => Some((c, b.segment)),
+            None => return,
+        },
+        None => None,
+    };
+    let Some(model) = crate::features::shared().models.get(part, Dir::North) else { return };
+    draw.push();
+    draw.translate([track_pos[0] - pos[0], track_pos[1] - pos[1], track_pos[2] - pos[2]].map(|v| v as f32));
+    {
+        let mut a: &mut dyn mod_api::BlockEntityDrawContext = &mut *draw;
+        prepare_overlay(&mut a, track_pos, track.axes()[0], front, curve.as_ref().map(|(c, s)| (c, *s)), 1.0);
+    }
+    let _ = draw.terrain_model(model, mod_api::TerrainModelOptions::default());
+    draw.pop();
+}
+
+/// The target a block entity's data names: track position (absolute), side and curve point.
+pub fn target_of(nbt: &Compound, pos: [i32; 3]) -> Option<([i32; 3], bool, Option<BezierPoint>)> {
+    let t = nbt.get(&"TargetTrack".into()).and_then(read_block_pos)?;
+    let track_pos = [pos[0] + t[0], pos[1] + t[1], pos[2] + t[2]];
+    let front = bool_of(nbt, "TargetDirection");
+    let bezier = match nbt.get(&"Bezier".into()) {
+        Some(Tag::Compound(b)) => {
+            let key = b.get(&"Key".into()).and_then(read_block_pos).unwrap_or([0; 3]);
+            Some(BezierPoint {
+                key: [key[0] + pos[0], key[1] + pos[1], key[2] + pos[2]],
+                segment: match b.get(&"Segment".into()) {
+                    Some(Tag::Int(i)) => *i,
+                    _ => 0,
+                },
+            })
+        }
+        _ => None,
+    };
+    Some((track_pos, front, bezier))
 }
 
 /// `TrackTargetingClient.render`.
@@ -737,6 +991,13 @@ pub fn world_draw(host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeomet
         PointType::Observer => "track_overlay_observer",
         PointType::Station => "track_overlay_station",
     };
+    let curve = match h.bezier {
+        Some(b) => match curve_at(host, level, h.pos, b.key) {
+            Some(c) => Some((c, b.segment)),
+            None => return,
+        },
+        None => None,
+    };
     let Some(model) = crate::features::shared().models.get(part, Dir::North) else { return };
     let light = |layer| level.brightness(host, layer, h.pos).unwrap_or(0).clamp(0, 15) as u8;
     let (Some(lights), Some(overlay)) = (
@@ -745,8 +1006,9 @@ pub fn world_draw(host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeomet
     ) else {
         return;
     };
-    let instance =
-        ModelInstance::new(h.pos.map(f64::from), overlay_pose(track.axes()[0], h.front).flat(), 0xFFFF_FFFF, lights, overlay);
+    let mut pose = Pose::IDENTITY;
+    prepare_overlay(&mut pose, h.pos, track.axes()[0], h.front, curve.as_ref().map(|(c, s)| (c, *s)), f64::from(1.0625_f32));
+    let instance = ModelInstance::new(h.pos.map(f64::from), pose.flat(), 0xFFFF_FFFF, lights, overlay);
     let _ = event.draw.draw_model_instances(model, &[instance]);
 }
 

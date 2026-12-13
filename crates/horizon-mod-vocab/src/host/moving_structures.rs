@@ -120,6 +120,40 @@ pub trait MovingStructuresServerHost {
         vehicle: Option<EntityRef>,
     ) -> Result<(), MovingStructureError>;
     /// Side: server.
+    /// Keeps `entity` at local point `local` of structure `id` (anchor-relative, in blocks):
+    /// Create's seats on a contraption or a train carriage. After poses are set each tick (by
+    /// the structure's motion and again after the level's `level_tick_post`), the server puts
+    /// the entity at `pose × local`, turning nothing; what rides it rides along, and a mob
+    /// riding it turns with the structure. Clients are told, and draw the entity and its riders
+    /// (the window's own player too) at the structure's drawn pose each frame, so a seat never
+    /// lags its structure; a player riding it turns their view with the structure
+    /// (`ContraptionPlayerPassengerRotation`). The attachment is saved with the structure (by
+    /// the entity's UUID) and found again when the entity loads. An entity attached elsewhere
+    /// moves to this structure. It ends with `structure_detach_entity` or when the structure is
+    /// disassembled or removed; the entity stays where it is then. While the entity is gone
+    /// (unloaded, killed or discarded) nothing is placed and the attachment waits for its UUID,
+    /// so a mod detaches an entity it killed. `Unknown` for an unknown structure, a stale or unknown
+    /// entity or a player (players ride a seat instead), `NotFinite` for a local point that
+    /// isn't finite, `Unavailable` off a server.
+    #[access(WorldOnly)]
+    fn structure_attach_entity(
+        &mut self,
+        id: MovingStructureId,
+        entity: EntityRef,
+        local: [f64; 3],
+    ) -> Result<(), MovingStructureError>;
+    /// Side: server.
+    /// Lets `entity` go from the structure it is attached to (`structure_attach_entity`): it
+    /// stays where it is. The structure it was attached to, or None when it was attached to
+    /// none (and off a server).
+    #[access(WorldOnly)]
+    fn structure_detach_entity(&mut self, entity: EntityRef) -> Option<MovingStructureId>;
+    /// Side: server.
+    /// The entities attached to structure `id`, oldest first; an attached entity whose chunk
+    /// isn't loaded yet is left out until it loads. Empty for an unknown id and off a server.
+    #[access(WorldOnly)]
+    fn structure_attached(&self, id: MovingStructureId) -> Vec<AttachedEntity>;
+    /// Side: server.
     /// What the server knows of structure `id`, or None for an unknown id and off a server.
     #[access(WorldOnly)]
     fn structure_info(&self, id: MovingStructureId) -> Option<MovingStructureInfo>;
@@ -145,4 +179,10 @@ pub trait MovingStructuresClientHost {
     /// `set_structure_data`. Empty off a client and while none is near.
     #[access(WorldOnly)]
     fn client_structures(&self) -> Vec<MovingStructureInfo>;
+    /// Side: client.
+    /// The entities the server attached to structure `id` (`structure_attach_entity`), with
+    /// where the window draws each this frame. A client mod draws or picks a seat from it.
+    /// Empty for a structure this client doesn't hold, and off a client.
+    #[access(WorldOnly)]
+    fn client_structure_attached(&self, id: MovingStructureId) -> Vec<ClientAttachedEntity>;
 }

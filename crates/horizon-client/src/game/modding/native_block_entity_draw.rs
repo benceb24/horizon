@@ -66,7 +66,9 @@ impl StandaloneGeometry {
         let mut slots = Vec::new();
         let mut translucent = Vec::new();
         let mut bounds = Vec::new();
-        for slot in catalog.standalone_slots() {
+        // Every baked slot, not only the registered standalone models: a block state's
+        // models are drawn the same way (`RenderAssets::block_state_models`).
+        for slot in 0..catalog.baked_slot_count() {
             let index = slot as usize;
             if slots.len() <= index {
                 slots.resize_with(index + 1, || None);
@@ -74,7 +76,7 @@ impl StandaloneGeometry {
                 bounds.resize(index + 1, [[0.0; 3], [0.0; 3]]);
             }
 
-            let model = catalog.model_by_slot(slot).expect("standalone slot exists");
+            let model = catalog.model_by_slot(slot).expect("baked slot exists");
             let prepared: Vec<_> = model
                 .faces
                 .iter()
@@ -327,7 +329,7 @@ impl Spin {
 
 /// Whether `v` came from `terrain_model::draw_model` (a baked block model drawn by a block
 /// entity), whose normal is packed as floats.
-fn is_terrain_model(v: &Vertex) -> bool {
+pub(super) fn is_terrain_model(v: &Vertex) -> bool {
     use horizon_client::gfx::{
         TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY,
         TERRAIN_MODEL_SOLID_OVERLAY,

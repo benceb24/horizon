@@ -365,6 +365,8 @@ fn rotations(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str, side: Di
             let y = if along { 90.0 } else { 0.0 } + if flipped { 0.0 } else { 180.0 };
             vec![(Y, y), (X, 90.0)]
         }
+        // `CreativeCrateBlockEntity.createFilter`: flat on the top.
+        "create:creative_crate" => vec![(X, 90.0)],
         _ => sided(side),
     }
 }
@@ -446,7 +448,7 @@ fn filter_max(host: &dyn Host, filter: Option<&Compound>) -> u32 {
 
 /// `showCountWhen`: whether a filter also takes an amount (`supportsAmountOnFilter`,
 /// `SmartChuteBlockEntity.isExtracting`).
-fn shows_count(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> bool {
+pub(crate) fn shows_count(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> bool {
     match id {
         "create:brass_belt_funnel" => {
             prop(host, level, pos, "shape").as_deref() == Some("pushing")

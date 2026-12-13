@@ -91,6 +91,21 @@ struct Removed {
 
 static REMOVED: Mutex<Vec<Removed>> = Mutex::new(Vec::new());
 
+/// A track holding `curves` went without its block entity's side effects (`/setblock`, `/fill`
+/// skip `preRemoveSideEffects` on 26.3, while Create's `onRemove` always runs
+/// `removeInboundConnections(true)`): its curves' other ends let go on the next level tick, as
+/// for a broken track. Nothing happens for a position already pending or ends that let go.
+pub fn removed_without_side_effects(pos: [i32; 3], curves: Vec<Bezier>) {
+    if curves.is_empty() {
+        return;
+    }
+    let mut r = REMOVED.lock().unwrap();
+    if r.iter().any(|x| x.pos == pos) {
+        return;
+    }
+    r.push(Removed { pos, curves, ticks: 4, drops: true });
+}
+
 pub struct TrackEntity;
 
 #[mod_api::horizon_part]
@@ -293,6 +308,8 @@ pub fn add_connection(host: &mut dyn ServerHost, level: LevelRef, curve: Bezier)
     if curve.primary {
         fake_tracks(host, level, &curve, false);
     }
+    // `addConnection` schedules the block's tick: `TrackPropagator.onRailAdded`.
+    crate::trains::graph::schedule(level.dimension_id(), pos);
 }
 
 /// `TrackBlockEntity.removeConnection`: the curve to `to` leaves the track at `pos`; with none

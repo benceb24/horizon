@@ -523,6 +523,25 @@ pub trait RenderAssets {
     }
     /// Side: client.
     /// Published asset/data read: available in Setup, Reloading and World.
+    /// The models block state `state` draws at `pos` (`BlockRenderDispatcher`'s pick): one for a
+    /// plain variant, one per matching part of a multipart (a fence's post and arms), the pick
+    /// among weighted variants that the position's seed makes. Each handle draws as a standalone
+    /// model does (`BlockEntityDrawContext::model`, `terrain_model`,
+    /// `WorldDrawContext::draw_model_instances`, instance groups), from the block's lower
+    /// north-west corner: a schematic hologram or a placement preview of any block. Tints are
+    /// the model's, without the biome's grass or foliage colour (pass one as the tint). A model
+    /// with translucent faces (glass, ice) is refused by the instance draws as any translucent
+    /// model is. Handles go stale with the next resource reload, as a standalone model's.
+    /// `UnknownModel` for a state with no model (air, an unknown state).
+    fn block_state_models(&self, state: BlockState, pos: [i32; 3]) -> Result<Vec<ModelRef>, ModelError> {
+        crate::world::phase::unprovided(
+            "RenderAssets::block_state_models",
+            "block_state_models",
+            crate::world::phase::LoadAccess::PublishedResources,
+        )
+    }
+    /// Side: client.
+    /// Published asset/data read: available in Setup, Reloading and World.
     /// Resolve a pipeline registered in `register_render_pipelines` once in `client_setup` and
     /// again in `client_resources_reloaded`, not each frame. `Unknown` for an id no mod
     /// registered, `Invalid` for one whose shader the current resources don't give or that

@@ -31,6 +31,38 @@ impl Game<'_> {
         self.clipboard.set_text(text);
         true
     }
+    /// `ClientHost::open_data_folder`: folder `path` of the calling mod's
+    /// `horizon-mod-data/<mod id>/` in the system's file browser, made when missing, on the
+    /// clipboard's terms (the window, during the player's own input).
+    pub(super) fn open_data_folder(&self, path: &str) -> bool {
+        if !self.native_window() || !self.user_input.get() {
+            return false;
+        }
+        let Some(mod_id) = mod_api::content::crash::current_native_mod() else {
+            return false;
+        };
+        let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        if path.starts_with('/')
+            || parts
+                .iter()
+                .any(|p| matches!(*p, "." | "..") || p.contains(['\\', ':', '\0']))
+        {
+            return false;
+        }
+        let base = Self::game_dir().join("horizon-mod-data").join(mod_id);
+        let dir = parts.iter().fold(base.clone(), |dir, part| dir.join(part));
+        if std::fs::create_dir_all(&dir).is_err() {
+            return false;
+        }
+        // A link anywhere below the mod's folder could lead out of it.
+        let (Ok(base), Ok(real)) = (base.canonicalize(), dir.canonicalize()) else {
+            return false;
+        };
+        if !real.starts_with(&base) {
+            return false;
+        }
+        horizon_client::desktop::open_path(&real).is_ok()
+    }
     /// `InputWithModifiers.isSelectAll`/`isCopy`/`isPaste`/`isCut` of a key
     /// press (or repeat): the keyboard's modifier state, or a modifier key an
     /// agent holds.
