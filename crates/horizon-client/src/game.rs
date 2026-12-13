@@ -6184,7 +6184,14 @@ impl Game<'_> {
                 {
                     return false;
                 }
-                let name = &*self.res.facts().get(BlockStateId(state)).name;
+                let facts = self.res.facts().get(BlockStateId(state));
+                let name = &*facts.name;
+                // A block entity draws inside its own block's cell (a basin's fluid and items,
+                // below its rim). The culler counts an occluding cell as hiding everything in
+                // it, so a block it calls opaque would always hide its own block entity.
+                if horizon_client_gameplay::occlusion_culling::opaque(facts) {
+                    return true;
+                }
                 if self.entity_culling_mode() == EntityCullingMode::Off
                     || self.occlusion.shadow_casters.0
                     || name == "minecraft:end_portal"
