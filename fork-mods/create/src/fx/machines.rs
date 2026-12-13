@@ -515,3 +515,79 @@ pub fn deny_at(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3]) {
     let pos = at.map(|v| v.floor() as i32);
     super::play_at_block(host, level, sounds::DENY, pos, 1.0, 1.0);
 }
+
+// ---- Thrown eggs and sand paper ----
+
+/// `BlazeBurnerHandler.thrownEggsGetEatenByBurner`: an egg thrown at a blaze burner is eaten
+/// instead of breaking: the egg is gone, a burner not on special fuel burns 80 ticks longer on
+/// normal fuel, and the blaze munches. True when it was eaten (the impact is cancelled).
+pub fn egg_impact(host: &mut dyn ServerHost, event: &mod_api::ProjectileImpactEvent<'_>) -> bool {
+    use crate::processing::burner::{BURN_TIME, FUEL_LEVEL, Fuel, HeatLevel, heat_level};
+    if event.kind != "minecraft:egg" || event.entity.is_some() {
+        return false;
+    }
+    let Some(level) = host.level(event.dimension) else { return false };
+    // `BlockPos.containing(hitResult.getLocation())`.
+    let pos = event.at.map(|v| v.floor() as i32);
+    if level.block(&*host, pos).is_none_or(|b| b.id(&*host) != "create:blaze_burner") {
+        return false;
+    }
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let lo = event.at.map(|v| v - 1.0);
+    let hi = event.at.map(|v| v + 1.0);
+    if let Some(egg) = level.entities_in(&*host, lo, hi).unwrap_or_default().into_iter().find(|e| e.id() == event.projectile) {
+        let _ = egg.discard(host);
+    }
+    let data = entity.data(&*host).unwrap_or_default();
+    let fuel = crate::kinetics::world::get_i32(&data, FUEL_LEVEL);
+    if fuel != Fuel::Special as i32 {
+        let burn = (crate::kinetics::world::get_i32(&data, BURN_TIME) + 80).clamp(0, 10_000);
+        let mut out = mod_api::Compound::new();
+        out.insert(FUEL_LEVEL.into(), mod_api::Tag::Int(Fuel::Normal as i32));
+        out.insert(BURN_TIME.into(), mod_api::Tag::Int(burn));
+        let _ = entity.merge_data(host, out);
+        // `updateBlockState`.
+        let heat: HeatLevel = heat_level(Fuel::Normal, burn);
+        if level.block_property(&*host, pos, "blaze").as_deref() != Some(heat.name()) {
+            crate::features::shared().kinetics.set_property_later(level.dimension_id(), pos, "blaze", heat.name());
+        }
+        crate::features::shared().kinetics.sync(level.dimension_id(), pos);
+    }
+    super::play_at_block(host, level, sounds::BLAZE_MUNCH, pos, 1.0, 1.0);
+    true
+}
+
+/// `SandPaperItem.triggerUseEffects`, each tick of a player's polish (`remaining` ticks left of
+/// 32): a crumb of the item being polished at the mouth (`spawnItemParticles`), and every 7 ticks
+/// from the 6th the sanding sound (`getEatingSound`, played by the player for everyone).
+pub fn sanding_tick(host: mod_api::HostSide<'_>, entity: Option<i32>, remaining: i32) {
+    let mod_api::HostSide::Server(host) = host else { return };
+    if entity.is_some() {
+        return;
+    }
+    let Some(player) = host.players().acting_player() else { return };
+    let Some(polishing) = crate::processing::sandpaper::polishing(player.uuid()) else { return };
+    let Some(level) = player.level(&*host) else { return };
+    let e = player.entity();
+    let (Some(at), Some([yaw, pitch])) = (e.position(&*host), e.rotation(&*host)) else { return };
+    let ticks_using = 32 - remaining;
+    if (ticks_using - 6) % 7 == 0 {
+        let volume = 0.9 + 0.2 * rand::f32();
+        let pitch = rand::f32() * 0.2 + 0.9;
+        if level.play_sound(host, "create:sanding_short", at, SoundSource::Players, volume, pitch) {
+            probe::server_sound("create:sanding_short");
+        }
+    }
+    // `LivingEntity.spawnItemParticles(stack, 1)`: turned by the look, from the eyes.
+    let turn = |v: [f64; 3]| {
+        let (sx, cx) = f64::from(-pitch).to_radians().sin_cos();
+        let v = [v[0], v[1] * cx + v[2] * sx, v[2] * cx - v[1] * sx];
+        let (sy, cy) = f64::from(-yaw).to_radians().sin_cos();
+        [v[0] * cy + v[2] * sy, v[1], v[2] * cy - v[0] * sy]
+    };
+    let m = turn([(f64::from(rand::f32()) - 0.5) * 0.1, rand::f64() * 0.1 + 0.1, 0.0]);
+    let o = turn([(f64::from(rand::f32()) - 0.5) * 0.3, -f64::from(rand::f32()) * 0.6 - 0.3, 0.6]);
+    if let Some(p) = item(&polishing) {
+        send(host, level, &p, [at[0] + o[0], at[1] + 1.62 + o[1], at[2] + o[2]], [m[0], m[1] + 0.05, m[2]]);
+    }
+}

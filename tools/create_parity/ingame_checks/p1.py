@@ -477,7 +477,10 @@ def p1_indicators():
     cmd('item replace entity @s armor.head with minecraft:air')
     out = [('the player placed a shaft against the motor', 'shaft' in st, st)]
     n = cparts.get('create:rotation_indicator', 0)
-    out.append(('twenty rotation indicators on the client', n == 20, str(n)))
+    # A second click (the first not seen yet) puts another shaft on through the placement helper,
+    # which sparks too (P1b): twenty per shaft placed.
+    shafts = sum('shaft' in block(x + dx, Y, z + 4) for dx in (4, 5))
+    out.append(('twenty rotation indicators per shaft placed', n == 20 * shafts, f'{n} for {shafts} shaft(s)'))
     out.append(('indicators screenshot (look at it)', path.exists(), str(path)))
     return out
 

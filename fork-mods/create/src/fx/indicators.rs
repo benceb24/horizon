@@ -47,11 +47,36 @@ pub fn placed(host: &mut dyn ServerHost, event: &mod_api::EntityPlaceEvent) {
     let Some(player) = host.players().acting_player() else { return };
     let Some(level) = player.level(&*host) else { return };
     // The block may not be in the level yet: the spawn checks it is a turning kinetic one.
-    let pos = [event.pos.x, event.pos.y, event.pos.z];
-    let due = level.game_time(&*host).unwrap_or(0) + 2;
+    queue(host, level, [event.pos.x, event.pos.y, event.pos.z]);
+}
+
+/// `KineticEffectHandler.queueRotationIndicators`: the sparks in two ticks (a block queued again
+/// before then waits from now, as Create's countdown restarts).
+pub fn queue(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) {
+    let due = level.game_time(host).unwrap_or(0) + 2;
+    let dim = level.dimension_id();
     let mut pending = PENDING.lock().unwrap();
+    pending.retain(|(d, p, _)| !(d == dim && *p == pos));
     if pending.len() < 256 {
-        pending.push((level.dimension_id().to_owned(), pos, due));
+        pending.push((dim.to_owned(), pos, due));
+    }
+}
+
+/// A block's speed is written (`kinetics::world`): a generator turning on its own whose speed
+/// changes level (`GeneratingKineticBlockEntity.updateGeneratedRotation`: `!hasSource()` and the
+/// `SpeedLevel` differs) queues its sparks.
+pub fn speed_written(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3], before: f32, after: f32, own_source: bool) {
+    if !own_source || before == after || speed_level(before) == speed_level(after) {
+        return;
+    }
+    // Only a generator's own speed (`GeneratingKineticBlockEntity`): a block just put down is
+    // written once without a source before the network reaches it.
+    let generator = level
+        .block_state(host, pos)
+        .and_then(|s| crate::kinetics::world::describe_state(host, s))
+        .is_some_and(|d| d.generator != crate::kinetics::kinds::Generator::None);
+    if generator {
+        queue(host, level, pos);
     }
 }
 
@@ -185,19 +210,26 @@ impl ParticleProvider for Indicator {
     fn tick(&self, p: &mut ModParticle) {
         if p.age == 1 {
             if !GOGGLES.load(Ordering::Relaxed) {
-                    // `isVisible`: drawn only for a player wearing goggles.
+                // `isVisible`: drawn only for a player wearing goggles.
+                super::probe::client_particle("create:rotation_indicator.hidden");
                 p.removed = true;
                 return;
             }
             let found = SPAWNED.lock().unwrap().iter().rev().find(|e| e.0 == p.position).map(|e| e.1);
             let Some((speed, r1, target, axis)) = found else {
+                super::probe::client_particle("create:rotation_indicator.lost");
                 p.removed = true;
                 return;
             };
+            super::probe::client_particle("create:rotation_indicator.ticked");
             let b = p.position.map(|c| c.floor());
             p.state = [b[0] * 256.0 + axis * 64.0 + speed + 30.0, b[1] * 4.0 + target, b[2], r1];
-            // `quadSize *= 0.75` (SimpleAnimatedParticle's 0.1 to 0.2), lifetime 10 + 0..31.
-            let r = |k: f64| ((p.position[0] * 12.9898 + p.position[2] * 78.233 + k).sin() * 43758.5453).fract().abs();
+            // `quadSize *= 0.75` (SimpleAnimatedParticle's 0.1 to 0.2), lifetime 10 + 0..31. Each
+            // spark draws its own: the lifetime is what spreads the twenty along the arc (the
+            // angle slows by `age * age / lifetime`), so they are seeded from the random start
+            // the engine gave each one (velocity and lifetime), not from the shared spawn point.
+            let seed = p.velocity[0] * 12.9898 + p.velocity[1] * 78.233 + p.velocity[2] * 37.719 + f64::from(p.lifetime) * 0.618;
+            let r = |k: f64| ((seed * 1000.0 + k).sin() * 43758.5453).fract().abs();
             p.size = 0.1 * (r(1.0) as f32 * 0.5 + 0.5) * 2.0 * 0.75;
             p.lifetime = 10 + (r(2.0) * 32.0) as i32;
         }
@@ -227,6 +259,10 @@ impl ParticleProvider for Indicator {
         p.position = [origin[0] + v[0], origin[1] + v[1], origin[2] + v[2]];
         if p.age == 1 {
             p.previous = p.position;
+        }
+        if p.age == 5 {
+            let d = (0..3).map(|i| (p.position[i] - origin[i]).powi(2)).sum::<f64>().sqrt();
+            super::probe::client_particle(if d < 1.5 { "create:rotation_indicator.near" } else { "create:rotation_indicator.far" });
         }
         // `tick`: the radius eases to the target.
         p.state[3] = radius + (r2 - radius) * 0.1;

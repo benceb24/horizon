@@ -463,6 +463,7 @@ impl Kinetics {
         if same {
             return;
         }
+        crate::fx::indicators::speed_written(&*host, level, pos, get_f32(&old, SPEED), speed, entry.is_none());
         let mut data = Compound::new();
         data.insert(SPEED.into(), f32_tag(speed));
         data.insert(THEORETICAL.into(), f32_tag(theoretical));
