@@ -27,6 +27,8 @@ pub struct Packet {
 }
 
 static SEND: OnceLock<ToServer<Packet>> = OnceLock::new();
+/// Each player's last carried-block click: structure, local position, game time.
+static LAST_CLICK: std::sync::Mutex<Vec<(u128, i64, [i32; 3], i64)>> = std::sync::Mutex::new(Vec::new());
 
 /// Menus open on carried inventories, by player: window, structure, local position.
 static OPEN: Mutex<Vec<(u128, i32, MovingStructureId, [i32; 3])>> = Mutex::new(Vec::new());
@@ -133,6 +135,26 @@ fn receive(host: &mut dyn ServerHost, player: PlayerRef, packet: &Packet) {
     let Some(info) = host.structure_info(sid) else {
         return;
     };
+    // One click, once: an empty-handed use reaches the client once per hand
+    // (`right_click_empty`), and a second packet would undo a toggle.
+    let now = info
+        .level
+        .id(&*host)
+        .and_then(|d| host.level(&d))
+        .and_then(|l| l.game_time(&*host))
+        .unwrap_or(0);
+    {
+        let uuid = player.uuid();
+        let mut last = LAST_CLICK.lock().unwrap();
+        if last
+            .iter()
+            .any(|e| e.0 == uuid && e.1 == packet.structure && e.2 == local && now - e.3 <= 1)
+        {
+            return;
+        }
+        last.retain(|e| e.0 != uuid);
+        last.push((uuid, packet.structure, local, now));
+    }
     let storage = storage::locals_of(&info.data).contains(&local);
     let feature = (!storage)
         .then(|| {

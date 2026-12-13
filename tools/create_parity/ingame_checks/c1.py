@@ -120,7 +120,7 @@ def check_seat_carried():
     out = []
     # A piston pushing the seat east.
     r = z + 4
-    for i in (1, 2, 3):
+    for i in range(-2, 4):
         cmd(f'setblock {x + i} {Y} {r} create:piston_extension_pole[facing=east]')
     cmd(f'setblock {x + 4} {Y} {r} create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
     cmd(f'setblock {x + 5} {Y} {r} create:red_seat')
@@ -128,7 +128,7 @@ def check_seat_carried():
     sat, said = riding()
     out.append(('piston: seated on the seat before it moves', sat, said))
     cmd(f'setblock {x + 4} {Y} {r + 1} create:shaft[axis=z]')
-    cmd(f'setblock {x + 4} {Y} {r + 2} create:creative_motor[facing=north]{{ScrollValue:16}}')
+    cmd(f'setblock {x + 4} {Y} {r + 2} create:creative_motor[facing=north]{{ScrollValue:8}}')
     wait_ticks(40)
     p1 = player_pos()
     wait_ticks(20)
@@ -147,7 +147,7 @@ def check_seat_carried():
                 and p4[0] > p3[0] + 0.1, f'{said} {p3} -> {p4}'))
     cmd(f'setblock {x + 4} {Y} {r + 2} minecraft:air')
     wait_ticks(20)
-    seat_x = [i for i in range(5, 14) if 'seat' in block(x + i, Y, r)]
+    seat_x = [i for i in range(5, 16) if 'seat' in block(x + i, Y, r)]
     sat, said = riding()
     out.append(('piston: put down, the seat block is back further east and the player still sits on it',
                 sat and seat_x and seat_x[0] > 5, f'{said} seat at x+{seat_x} {player_pos()}'))
