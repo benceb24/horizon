@@ -162,10 +162,16 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
     let name = |p: PanelPos| {
         level_panels(&*host, p.pos)
             .and_then(|ps| ps.get(p.slot).filter_stack(&*host))
-            .and_then(|s| s.display_name_plain(&*host))
-            .unwrap_or_default()
+            .map(|s| {
+                s.display_name(&*host).unwrap_or_else(|| {
+                    let id = s.item().id(&*host);
+                    let kind = if host.block_key(&id).is_some() { "block" } else { "item" };
+                    Text::translate(format!("{kind}.{}", id.replace(':', ".")), Vec::new())
+                })
+            })
+            .unwrap_or_else(|| Text::literal(""))
     };
-    let text = Text::translate("create.factory_panel.panels_connected".to_owned(), vec![Text::literal(name(clicked)), Text::literal(name(from))]);
+    let text = Text::translate("create.factory_panel.panels_connected".to_owned(), vec![name(clicked), name(from)]);
     say(host, green(text));
     if let Some(p) = host.local_player().and_then(|p| p.entity().position(&*host)) {
         let play = mod_api::SoundPlay::at("minecraft:block.amethyst_block.place", mod_api::SoundSource::Blocks, p).with_volume(0.5).with_pitch(0.5);

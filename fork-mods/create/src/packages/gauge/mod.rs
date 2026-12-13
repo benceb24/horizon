@@ -486,6 +486,21 @@ impl Feature for Gauge {
         Flow::Cancel
     }
 
+    /// A gauge item on a gauge adds a panel there (the server's `useItemOn`): no block is
+    /// predicted beside it.
+    fn client_use(&self, host: &dyn ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -> Option<InteractionResult> {
+        if event.phase != mod_api::UsePhase::Block {
+            return None;
+        }
+        let click = event.click;
+        let stack = click.stack?;
+        if stack.item().id(host) != panel::GAUGE {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        (level.block(host, click.pos)?.id(host) == panel::GAUGE).then_some(InteractionResult::Success)
+    }
+
     fn parts(&self) -> &'static [Part] {
         PARTS
     }
