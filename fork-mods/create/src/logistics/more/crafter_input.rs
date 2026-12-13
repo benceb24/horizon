@@ -149,29 +149,55 @@ pub fn activated_direction(host: &dyn Host, level: LevelRef, pos: [i32; 3], face
     None
 }
 
+/// Where `toggle` reads and writes the crafters' `ConnectedInput`: the world, or a ponder scene.
+pub trait Inputs {
+    /// The crafter's input at `pos` (`None`: no crafter there).
+    fn input(&self, pos: [i32; 3]) -> Option<Input>;
+    fn store(&mut self, pos: [i32; 3], input: &Input);
+}
+
+struct World<'a> {
+    host: &'a mut dyn ServerHost,
+    level: LevelRef,
+}
+
+impl Inputs for World<'_> {
+    fn input(&self, pos: [i32; 3]) -> Option<Input> {
+        input_at(&*self.host, self.level, pos)
+    }
+    fn store(&mut self, pos: [i32; 3], input: &Input) {
+        store(self.host, self.level, pos, input);
+    }
+}
+
 /// `toggleConnection`: join the groups of `pos` and `pos2`, or split them where they meet.
 pub fn toggle(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], pos2: [i32; 3]) {
-    let (Some(i1), Some(i2)) = (input_at(&*host, level, pos), input_at(&*host, level, pos2)) else { return };
+    toggle_in(&mut World { host, level }, pos, pos2);
+}
+
+/// [`toggle`] on any [`Inputs`].
+pub fn toggle_in(w: &mut dyn Inputs, pos: [i32; 3], pos2: [i32; 3]) {
+    let (Some(i1), Some(i2)) = (w.input(pos), w.input(pos2)) else { return };
     let c1 = add(pos, i1.data[0]);
     let c2 = add(pos2, i2.data[0]);
     if c1 != c2 {
         let k1 = if i1.controller { pos } else { c1 };
         let k2 = if i2.controller { pos2 } else { c2 };
-        let (Some(mut in1), Some(in2)) = (input_at(&*host, level, k1), input_at(&*host, level, k2)) else { return };
+        let (Some(mut in1), Some(in2)) = (w.input(k1), w.input(k2)) else { return };
         // `connectControllers`.
         for off in in2.data.iter().filter(|o| **o != [0, 0, 0]) {
             let member = add(k2, *off);
-            if input_at(&*host, level, member).is_some() {
-                store(host, level, member, &Input::attached(k1, member));
+            if w.input(member).is_some() {
+                w.store(member, &Input::attached(k1, member));
                 in1.data.push(sub(member, k1));
             }
         }
-        store(host, level, k2, &Input::attached(k1, k2));
+        w.store(k2, &Input::attached(k1, k2));
         in1.data.push(sub(k2, k1));
-        store(host, level, k1, &in1);
+        w.store(k1, &in1);
         return;
     }
-    let Some(controller) = input_at(&*host, level, c1) else { return };
+    let Some(controller) = w.input(c1) else { return };
     let mut positions: Vec<[i32; 3]> = controller.data.iter().map(|o| add(c1, *o)).collect();
     positions.retain(|p| *p != pos && *p != pos2);
     let mut frontier = vec![pos2];
@@ -186,20 +212,20 @@ pub fn toggle(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], pos2: [
             }
         }
     }
-    init_and_add_all(host, level, pos, &positions);
-    init_and_add_all(host, level, pos2, &split);
+    init_and_add_all(w, pos, &positions);
+    init_and_add_all(w, pos2, &split);
 }
 
 /// `initAndAddAll`: `at` becomes the controller of `positions`.
-fn init_and_add_all(host: &mut dyn ServerHost, level: LevelRef, at: [i32; 3], positions: &[[i32; 3]]) {
+fn init_and_add_all(w: &mut dyn Inputs, at: [i32; 3], positions: &[[i32; 3]]) {
     let mut own = Input::alone();
     for p in positions {
-        if input_at(&*host, level, *p).is_some() {
-            store(host, level, *p, &Input::attached(at, *p));
+        if w.input(*p).is_some() {
+            w.store(*p, &Input::attached(at, *p));
             own.data.push(sub(*p, at));
         }
     }
-    store(host, level, at, &own);
+    w.store(at, &own);
 }
 
 /// The group's members in `invOrdering`, as the item handler of any crafter of it fills them.

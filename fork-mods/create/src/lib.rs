@@ -661,7 +661,9 @@ impl BlockEntityPart for ChuteEntity {
 }
 
 /// The funnel's block entity: extracting from or collecting into the inventory behind it.
-struct FunnelEntity;
+struct FunnelEntity {
+    models: Arc<render::Models>,
+}
 
 #[mod_api::horizon_part]
 impl BlockPart for FunnelEntity {}
@@ -687,13 +689,23 @@ impl BlockEntityPart for FunnelEntity {
     ) -> Option<Compound> {
         Some(copy_keys(
             &event.entity.nbt,
-            &[logistics::filter::FILTER, logistics::filter::AMOUNT, logistics::filter::UP_TO],
+            &[
+                logistics::filter::FILTER,
+                logistics::filter::AMOUNT,
+                logistics::filter::UP_TO,
+                logistics::funnel_flap::FLAP,
+                logistics::funnel_flap::INWARD,
+            ],
         ))
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         render_logistics::draw_filters(host, event);
-        event.draw.keep();
+        let flap =
+            logistics::funnel_flap::draw(host, &self.models, event.state, &event.entity.nbt, &mut *event.draw);
+        if !flap {
+            event.draw.keep();
+        }
     }
 }
 
@@ -1809,6 +1821,7 @@ impl BlockEntityPart for KineticEntity {
             processing::crafter::GROUPED,
             processing::crafter::PHASE,
             processing::crafter::COVER,
+            logistics::more::crafter_ct::KEY,
             contraptions::clockwork::HOUR_ANGLE,
             contraptions::clockwork::HOUR_RATE,
             contraptions::clockwork::MINUTE_STRUCTURE,
@@ -1916,6 +1929,7 @@ impl BlockEntityPart for KineticEntity {
         render_logistics::draw_saw_items(host, event);
         render_logistics::draw_crafter_items(host, event);
         render_logistics::draw_crafter_parts(host, &self.models, event);
+        logistics::more::crafter_ct::draw(host, &self.models, event.pos, event.state, &event.entity.nbt, &mut *event.draw);
         if let Some(draw) = kw::create_path(event.block)
             .and_then(features::kinetic_block)
             .and_then(|k| k.draw)
@@ -2631,7 +2645,12 @@ impl Hooks for Mod {
                 "brass_belt_funnel",
             ])
             .build();
-        let attached = registrar.block_entity_part(&funnels, FunnelEntity);
+        let attached = registrar.block_entity_part(
+            &funnels,
+            FunnelEntity {
+                models: Arc::clone(&self.models),
+            },
+        );
         debug_assert!(
             attached.is_ok(),
             "the funnel part attaches once: {attached:?}"

@@ -46,6 +46,7 @@ impl SceneLevel {
             }
             blocks.insert(b.pos, Block { state, nbt: b.nbt.clone() });
         }
+        crate::logistics::more::crafter_ct::update_scene(&mut blocks);
         let entities = s
             .entities
             .iter()

@@ -539,6 +539,7 @@ fn has_target_inventory(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut Compound, game_time: i64) -> bool {
     let before = nbt.clone();
     crate::logistics::more::crafter_input::repair(host, level, pos, nbt);
+    crate::logistics::more::crafter_ct::update(host, level, pos, nbt, game_time);
     let rpm = get_f32(nbt, SPEED);
     let mut ch = Chain { me: pos, mine: nbt };
     let phase = Phase::of(ch.mine);
