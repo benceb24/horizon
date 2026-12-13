@@ -218,6 +218,7 @@ def check_packager_pack():
     out.append(('screenshot of the package tooltip (look at it: "-> Base" in gold, iron x20, gold x5, diamond x3)',
                 True, raw_shot('package_tooltip')))
     ctl('close', check=False)
+    time.sleep(0.3)  # the stack the clicks moved must be back in the slot before the mode switch
     cmd('gamemode creative')
     time.sleep(0.3)
     # Sneak-use opens it.
