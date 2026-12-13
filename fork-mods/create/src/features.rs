@@ -274,6 +274,18 @@ pub trait Feature: Sync {
         Flow::Continue
     }
 
+    /// A player starts breaking a block (`LeftClickBlock`, server); the player is
+    /// `host.players().acting_player()`.
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> Flow {
+        Flow::Continue
+    }
+    /// A container click before the game runs it; [`Flow::Cancel`] vetoes it.
+    fn container_click(&self, host: &mut dyn ServerHost, event: &mut mod_api::ContainerClickEvent<'_>) -> Flow {
+        Flow::Continue
+    }
+    /// `PlayerLoggedInEvent`.
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut mod_api::PlayerLoggedInEvent<'_>) {}
+
     // Combat.
 
     /// `LivingKnockBackEvent`.

@@ -448,7 +448,7 @@ fn filter_max(host: &dyn Host, filter: Option<&Compound>) -> u32 {
 
 /// `showCountWhen`: whether a filter also takes an amount (`supportsAmountOnFilter`,
 /// `SmartChuteBlockEntity.isExtracting`).
-fn shows_count(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> bool {
+pub(crate) fn shows_count(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> bool {
     match id {
         "create:brass_belt_funnel" => {
             prop(host, level, pos, "shape").as_deref() == Some("pushing")
