@@ -30,6 +30,8 @@ struct Ui {
     undo: Option<(Vec<Entry>, i32, usize)>,
     /// Where the last frame drew the window.
     origin: [f32; 2],
+    /// The lines' heights on the page, as the last frame laid them out.
+    heights: Vec<f32>,
 }
 
 static UI: Mutex<Option<Ui>> = Mutex::new(None);
@@ -74,6 +76,7 @@ fn new_ui(slot: usize, content: Content, block: Option<[i32; 3]>) -> Ui {
         read_only,
         undo: None,
         origin: [0.0, 0.0],
+        heights: Vec::new(),
     }
 }
 
@@ -287,24 +290,11 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
         ui.editing = undo.1;
         ui.cursor = undo.2;
     }
-    // `tick`'s hover.
-    let mx = mouse[0].floor() - (o[0] + 35.0);
-    let my = mouse[1].floor() - (o[1] + 41.0);
-    ui.hovered_check = false;
-    ui.hovered_entry = -1;
-    if mx > 0.0 && mx < 183.0 && my > 0.0 && my < 190.0 {
-        ui.hovered_check = mx < 20.0;
-        let mut total = 0.0;
-        ui.hovered_entry = ui.pages[ui.page].len() as i32;
-        for (i, e) in ui.pages[ui.page].iter().enumerate() {
-            let w = if e.icon.is_none() { 150.0 } else { 130.0 };
-            total += text_height(&*draw, &shown(host, e), w);
-            if total > my {
-                ui.hovered_entry = i as i32;
-                break;
-            }
-        }
-    }
+    ui.heights = ui.pages[ui.page]
+        .iter()
+        .map(|e| text_height(&*draw, &shown(host, e), if e.icon.is_none() { 150.0 } else { 130.0 }))
+        .collect();
+    hover(ui, mouse);
     draw.fill_gradient([0.0, 0.0, size[0], size[1]], 0x5010_1010, 0x5010_1010);
     let x = o[0];
     let mut y = o[1] - 8.0;
@@ -400,6 +390,27 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
 
 // --- Input. ---
 
+/// `tick`'s hover: the line under the mouse (one past the last: a new line), and whether over its
+/// check box.
+fn hover(ui: &mut Ui, mouse: [f32; 2]) {
+    let mx = mouse[0].floor() - (ui.origin[0] + 35.0);
+    let my = mouse[1].floor() - (ui.origin[1] + 41.0);
+    ui.hovered_check = false;
+    ui.hovered_entry = -1;
+    if mx > 0.0 && mx < 183.0 && my > 0.0 && my < 190.0 {
+        ui.hovered_check = mx < 20.0;
+        let mut total = 0.0;
+        ui.hovered_entry = ui.pages[ui.page].len() as i32;
+        for (i, h) in ui.heights.iter().enumerate() {
+            total += h;
+            if total > my {
+                ui.hovered_entry = i as i32;
+                break;
+            }
+        }
+    }
+}
+
 /// `changePage`.
 fn change_page(ui: &mut Ui, next: bool) {
     let previously = ui.page;
@@ -464,6 +475,9 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
     }
     if event.button != 0 {
         return Flow::Cancel;
+    }
+    if ui.heights.len() == ui.pages[ui.page].len() {
+        hover(ui, m);
     }
     if ui.hovered_entry != -1 {
         let hovered = ui.hovered_entry as usize;

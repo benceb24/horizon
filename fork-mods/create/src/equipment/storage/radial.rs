@@ -304,6 +304,35 @@ fn toolbox_stack(host: &dyn ClientHost, colour: &str) -> Option<ItemStack> {
     ItemStack::new(key, 1)
 }
 
+/// `renderWindow`'s hover: the slot under the mouse (-1 none, `DEPOSIT`, `UNEQUIP`), from the
+/// mouse's offset from the centre, which it returns.
+fn hover(r: &mut Radial, mouse: [f32; 2]) -> (f32, f32) {
+    let cx = (r.size[0] / 2.0).floor();
+    let cy = (r.size[1] / 2.0).floor();
+    let hx = mouse[0].floor() - cx;
+    let hy = mouse[1].floor() - cy;
+    let distance = hx * hx + hy * hy;
+    r.hovered = -1;
+    if distance > 25.0 && distance < 10000.0 {
+        let deg = hy.atan2(hx).to_degrees();
+        r.hovered = ((deg + 360.0 + 180.0 - 22.5).floor() as i32).rem_euclid(360) / 45;
+    }
+    if r.scroll_mode && distance > 150.0 {
+        r.scroll_mode = false;
+    }
+    if r.state == State::SelectItemUnequip && distance <= 150.0 {
+        r.hovered = UNEQUIP;
+    }
+    if r.state == State::Detach {
+        if hx > -20.0 && hx < 20.0 && hy > -80.0 && hy < -20.0 {
+            r.hovered = UNEQUIP;
+        }
+    } else if hx > 60.0 && hx < 100.0 && hy > -20.0 && hy < 20.0 {
+        r.hovered = DEPOSIT;
+    }
+    (hx, hy)
+}
+
 /// `RadialToolboxMenu.renderWindow` and `renderBackground`.
 pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
     let mut guard = RADIAL.lock().unwrap();
@@ -319,24 +348,11 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     let bg = ((((BACKGROUND >> 24) as f32) * bg_alpha) as u32) << 24 | (BACKGROUND & 0x00FF_FFFF);
     draw.fill_gradient([0.0, 0.0, size[0], size[1]], bg, bg);
     let fade = ((r.ticks_open as f32 + partial) / 10.0).clamp(1.0 / 512.0, 1.0);
-    r.hovered = -1;
     let mouse = event.screen.mouse;
     let cx = (size[0] / 2.0).floor();
     let cy = (size[1] / 2.0).floor();
-    let hx = mouse[0].floor() - cx;
-    let hy = mouse[1].floor() - cy;
-    let distance = hx * hx + hy * hy;
-    if distance > 25.0 && distance < 10000.0 {
-        let deg = hy.atan2(hx).to_degrees();
-        r.hovered = ((deg + 360.0 + 180.0 - 22.5).floor() as i32).rem_euclid(360) / 45;
-    }
+    hover(r, mouse);
     let center_slot = r.state == State::SelectItemUnequip;
-    if r.scroll_mode && distance > 150.0 {
-        r.scroll_mode = false;
-    }
-    if center_slot && distance <= 150.0 {
-        r.hovered = UNEQUIP;
-    }
     let ease = 10.0 * (1.0 - fade) * (1.0 - fade);
     let mut tip: Option<String> = None;
     let gold = 0xFFAA00;
@@ -344,9 +360,6 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     let at = |x: f32, y: f32| [cx + x, cy + y];
     if r.state == State::Detach {
         tip = Some(ui::plain(host, &ui::lang("toolbox.outOfRange")));
-        if hx > -20.0 && hx < 20.0 && hy > -80.0 && hy < -20.0 {
-            r.hovered = UNEQUIP;
-        }
         textures::TOOLBELT_INACTIVE_SLOT.draw(draw, at(-12.0, -12.0));
         if let Some(s) = toolbox_stack(host, "brown") {
             draw.item_stack(&s, at(-9.0, -9.0), 16.0);
@@ -360,9 +373,6 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
             tip_rgb = gold;
         }
     } else {
-        if hx > 60.0 && hx < 100.0 && hy > -20.0 && hy < 20.0 {
-            r.hovered = DEPOSIT;
-        }
         let x = 80.0 - 5.0 * (1.0 - fade) * (1.0 - fade);
         textures::TOOLBELT_SLOT.draw(draw, at(x - 12.0, -12.0));
         icons::I_TOOLBOX.draw(draw, at(x - 9.5, -8.5));
@@ -493,6 +503,9 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
     let Some(r) = guard.as_mut() else { return toolbox_screen_clicked(host, event) };
     if host.mod_screen() != Some("create") {
         return Flow::Continue;
+    }
+    if r.size[0] > 0.0 {
+        hover(r, event.screen.mouse);
     }
     clicked(r, host, event.button);
     Flow::Cancel

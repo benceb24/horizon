@@ -409,7 +409,34 @@ pub fn break_and_collect(host: &mut dyn ServerHost, player: PlayerRef, level: Le
 pub struct ClipboardEntity;
 
 #[mod_api::horizon_part]
-impl BlockPart for ClipboardEntity {}
+impl BlockPart for ClipboardEntity {
+    /// `ClipboardBlock.getStateForPlacement`: `FaceAttachedHorizontalDirectionalBlock`'s (the
+    /// first of the nearest looking directions with a block to hang on), then facing turned
+    /// round unless on a wall; `written` from the item's content (set when placed).
+    fn state_for_placement(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+        let ctx = event.context;
+        let horizontal = crate::placement::horizontal_looking(ctx.yaw);
+        let looking = Dir::nearest_looking(ctx.yaw, ctx.pitch);
+        let clicked = Dir::from_offset(crate::fluids::dir_vec(ctx.face))
+            .map(|d| d.opposite())
+            .filter(|_| !ctx.replace_clicked);
+        let pos = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
+        let holds = |d: Dir| {
+            let n = d.normal();
+            level
+                .block_state([pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]])
+                .and_then(|s| level.state_block(s).map(|b| !matches!(b, "minecraft:air" | "minecraft:cave_air" | "minecraft:water")))
+                .unwrap_or(false)
+        };
+        let order = clicked.into_iter().chain([looking]).chain(Dir::ALL);
+        let Some(pick) = order.clone().find(|&d| holds(d)) else { return Some(None) };
+        let (face, facing) = crate::redstone::logic::lever::placement(pick, horizontal);
+        let facing = if face == "wall" { facing } else { facing.opposite() };
+        let s = level.state_with_property(event.state, "face", face)?;
+        let s = level.state_with_property(s, "facing", facing.name())?;
+        Some(Some(s))
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for ClipboardEntity {

@@ -176,7 +176,7 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         // The basin's facing is its output side: down unless a funnel or chute sets it.
         "basin" => return None,
         // `FaceAttachedHorizontalDirectionalBlock`: `redstone::logic` places it (face and facing).
-        "analog_lever" => return None,
+        "analog_lever" | "clipboard" => return None,
         _ => Rule::Generic(declared?),
     })
 }

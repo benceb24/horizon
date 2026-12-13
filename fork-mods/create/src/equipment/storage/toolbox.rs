@@ -269,7 +269,7 @@ impl BlockEntityPart for ToolboxEntity {
     }
 
     /// `ToolboxMenu.addSlots` and `ToolboxScreen.init`: the first slot of each compartment
-    /// around the box, the other three hidden; the player inventory at (8, 165) of the menu,
+    /// around the box, the other three off screen; the player inventory at (8, 165) of the menu,
     /// which sits 30 + 11 in from the screen's left (`setWindowSize(30 + BG.w, ...)`,
     /// `setWindowOffset(-11, 0)`).
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
@@ -281,8 +281,10 @@ impl BlockEntityPart for ToolboxEntity {
         let mut slots = Vec::with_capacity(SLOTS);
         for c in 0..COMPARTMENTS {
             slots.push(Some([xs[c], ys[c]]));
+            // Create's hidden slots sit at (-10000, -10000): off screen but still in the menu,
+            // so shift-clicks fill them (a `None` slot would leave the menu).
             for _ in 1..STACKS_PER_COMPARTMENT {
-                slots.push(None);
+                slots.push(Some([-10000.0, -10000.0]));
             }
         }
         Some(Screen {
