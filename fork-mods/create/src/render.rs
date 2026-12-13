@@ -1215,7 +1215,11 @@ pub fn draw_basin(
         count -= 1;
     }
     draw.pop();
-    draw.keep();
+    // Redrawn every frame while it holds fluid (the surface's sprite animates; a kept draw's
+    // fluid boxes aren't known to follow it).
+    if fluid_level == 0.0 {
+        draw.keep();
+    }
 }
 
 /// `BasinRenderer.renderFluids`: the input then the output tanks' fluids side by side along x,
@@ -1226,10 +1230,12 @@ fn draw_basin_fluids(
     nbt: &Compound,
     draw: &mut dyn BlockEntityDrawContext,
 ) -> f32 {
-    use crate::processing::basin::{FLUIDS, TANKS};
-    let fluids: Vec<mod_api::FluidStack> = crate::fluids::tanks::read_from(host, nbt, FLUIDS, TANKS)
-        .into_iter()
-        .flatten()
+    use crate::processing::basin::{FLUIDS, FLUID_INPUTS, FLUID_OUTPUTS, TANKS};
+    // Create's input tank first, then its output tank (the port keeps the outputs in 0..2).
+    let all = crate::fluids::tanks::read_from(host, nbt, FLUIDS, TANKS);
+    let fluids: Vec<mod_api::FluidStack> = FLUID_INPUTS
+        .chain(FLUID_OUTPUTS)
+        .filter_map(|i| all.get(i).cloned().flatten())
         .filter(|f| f.amount >= 1)
         .collect();
     let total: f32 = fluids.iter().map(|f| f.amount as f32).sum();
