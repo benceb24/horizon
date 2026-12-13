@@ -122,6 +122,9 @@ fn label(host: &dyn ClientHost, id: &str, found: Found, nbt: Option<&Compound>) 
 
 /// The lines of the tip for the box `found`.
 fn tip(host: &dyn ClientHost, t: &Target, found: Found) -> Vec<String> {
+    if t.id == crate::packages::gauge::panel::GAUGE {
+        return crate::packages::gauge::hover::tip(host, t.nbt.as_ref(), found.index);
+    }
     let mut out = vec![label(host, &t.id, found, t.nbt.as_ref())];
     match found.kind {
         Kind::Filter | Kind::SidedFilter => {
@@ -274,13 +277,18 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
         if hit && !sneaking {
             square(&mut lines, c, t.face, 0.1875, OUTLINE);
         }
-        let value = shown_value(host, &t, found);
+        let (value, colour) = if t.id == crate::packages::gauge::panel::GAUGE {
+            let (v, rgb) = crate::packages::gauge::hover::count_label(host, t.nbt.as_ref(), found.index);
+            (v, 0xFF00_0000 | rgb)
+        } else {
+            (shown_value(host, &t, found), VALUE)
+        };
         if !value.is_empty() {
             texts.push(
                 WorldText::new(
                     [c[0] + n[0] * 0.02, c[1] + n[1] * 0.02, c[2] + n[2] * 0.02],
                     value,
-                    VALUE,
+                    colour,
                     WorldDepth::Tested,
                 )
                 .scale(0.45),

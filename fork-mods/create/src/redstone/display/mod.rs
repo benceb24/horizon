@@ -39,6 +39,12 @@ pub fn notify_gatherers(dim: &str, pos: [i32; 3]) {
     link::queue_notify(dim, pos);
 }
 
+/// `DisplayLinkBlockEntity.updateGatheredData` for the link at `pos`, on the next level tick (a
+/// factory gauge wired to it changed: `FactoryPanelSupportBehaviour.notifyLink`).
+pub fn refresh_link(dim: &str, pos: [i32; 3]) {
+    link::queue_update(dim, pos);
+}
+
 /// `ItemThroughputDisplaySource.itemReceived` (from a brass tunnel's `onItemTransferred`): the
 /// links reading the block at `pos` count `amount` items.
 pub fn item_received(_host: &dyn Host, level: LevelRef, pos: [i32; 3], amount: i32) {
@@ -98,7 +104,7 @@ impl BlockEntityPart for LinkEntity {
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut tag = Compound::new();
-        for key in [link::TARGET_OFFSET, link::TARGET_LINE, link::SOURCE, link::TARGET_TYPE, link::PULSE] {
+        for key in [link::TARGET_OFFSET, link::TARGET_LINE, link::SOURCE, link::TARGET_TYPE, link::PULSE, crate::packages::gauge::support::LINKED_GAUGES] {
             if let Some(v) = event.entity.nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
             }

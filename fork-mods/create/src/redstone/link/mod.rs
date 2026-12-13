@@ -42,6 +42,8 @@ const TRANSMITTER: &str = "Transmitter";
 const RECEIVE: &str = "Receive";
 const RECEIVED_CHANGED: &str = "ReceivedChanged";
 const TRANSMIT: &str = "Transmit";
+/// What a transmitter reads around it, apart from its gauges (F6: `Transmit` is the larger).
+const INPUT: &str = "HorizonInput";
 
 /// Per dimension, per position.
 type ByPos<T> = HashMap<String, HashMap<[i32; 3], T>>;
@@ -344,14 +346,30 @@ impl BlockEntityPart for LinkEntity {
         } else {
             let read = with(&TRANSMITTED, |t| t.get_mut(&dim).and_then(|m| m.remove(&pos)));
             let dirty = with(&DIRTY, |d| d.remove(&(dim.clone(), pos)));
-            let transmit = match read {
+            let input = match read {
                 Some(p) => p,
                 None if dirty || nbt.get(&TRANSMIT.into()).is_none() => {
                     // `onPlace` / `toggleMode` → `updateTransmittedSignal`.
                     input_power(|p, d| level.signal(&*host, p, api(d)).unwrap_or(0), pos, facing)
                 }
+                None if nbt.contains_key(&INPUT.into()) => kw::get_i32(nbt, INPUT),
                 None => kw::get_i32(nbt, TRANSMIT),
             };
+            nbt.insert(INPUT.into(), Tag::Int(input));
+            // `updateTransmittedSignal`: gauges wired to it add 15 while satisfied (F6); while one
+            // isn't loaded it keeps what it sent.
+            let gauges = !crate::packages::gauge::support::linked_gauges(nbt).is_empty();
+            let transmit = if gauges {
+                match crate::packages::gauge::support::panel_power(&*host, level, nbt) {
+                    Some(p) => input.max(p),
+                    None => kw::get_i32(nbt, TRANSMIT),
+                }
+            } else {
+                input
+            };
+            if gauges && (prop(&*host, state, "powered").as_deref() == Some("true")) != (transmit > 0) {
+                kw::set_property(host, level, pos, "powered", if transmit > 0 { "true" } else { "false" });
+            }
             nbt.insert(TRANSMIT.into(), Tag::Int(transmit));
             strength = transmit;
         }
@@ -534,6 +552,8 @@ fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let _ = level.update_neighbors(host, pos, state, NeighbourUpdate::Neighbours);
         let behind = offset(pos, facing.opposite());
         let _ = level.update_neighbors(host, behind, state, NeighbourUpdate::Neighbours);
+        // `panelSupport.notifyPanels()` (F6).
+        crate::packages::gauge::support::notify_panels(host, level, pos);
     }
     let pending: Vec<_> = {
         let mut n = NEIGHBOURS.lock().unwrap();

@@ -104,8 +104,12 @@ pub fn facing(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<Dir> {
     level.block_property(host, pos, "facing").and_then(|f| Dir::parse(&f))
 }
 
-/// `getSourcePosition`: the block behind the link.
+/// `getSourcePosition`: the first gauge wired to the link (F6), else the block behind it.
 pub fn source_pos(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> [i32; 3] {
+    let gauges = host.block_entity(level, pos).and_then(|e| e.data(host)).map(|d| crate::packages::gauge::support::linked_gauges(&d));
+    if let Some(first) = gauges.and_then(|g| g.into_iter().next()) {
+        return first.pos;
+    }
     offset(pos, facing(host, level, pos).unwrap_or(Dir::Up).opposite())
 }
 

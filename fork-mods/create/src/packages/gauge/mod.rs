@@ -12,6 +12,7 @@
 
 pub mod behaviour;
 pub mod connect;
+pub mod hover;
 pub mod panel;
 pub mod render;
 pub mod screen;
