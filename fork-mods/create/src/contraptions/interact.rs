@@ -27,8 +27,6 @@ pub struct Packet {
 }
 
 static SEND: OnceLock<ToServer<Packet>> = OnceLock::new();
-/// Each player's last carried-block click: structure, local position, game time.
-static LAST_CLICK: std::sync::Mutex<Vec<(u128, i64, [i32; 3], i64)>> = std::sync::Mutex::new(Vec::new());
 
 /// Menus open on carried inventories, by player: window, structure, local position.
 static OPEN: Mutex<Vec<(u128, i32, MovingStructureId, [i32; 3])>> = Mutex::new(Vec::new());
@@ -105,13 +103,33 @@ pub fn aimed(host: &dyn ClientHost, reach: f64) -> Option<(MovingStructureId, [i
     best
 }
 
-/// A use on the client: true when it went to a carried inventory nearer than `block` (the
-/// distance to the block the click is on, if any).
-pub fn client_use(host: &mut dyn ClientHost, block: Option<f64>) -> bool {
+/// The use key on the client (`InteractionKeyMappingTriggered`, main hand first): true when the
+/// view ray reaches a carried inventory or carried block before the block or entity under the
+/// crosshair. Then one `create:contraption_interact` goes to the server and the event is to be
+/// cancelled without a swing, which ends the whole click (the off hand gets no turn), as
+/// `ContraptionHandlerClient.rightClickingOnContraptionsGetsHandledLocally` does.
+///
+/// The per-hand hooks (`right_click_empty`, `right_click_item`, `right_click_block`) are the
+/// wrong place for this: an empty-handed click fires `right_click_empty` once for each hand, and
+/// the two packets can reach the server ticks apart, so a toggle (contraption controls, a
+/// conductor's schedule) ran twice.
+pub fn key_use(host: &mut dyn ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent) -> bool {
+    if event.key != mod_api::InteractionKey::Use {
+        return false;
+    }
     let Some((sid, p, t)) = aimed(&*host, 5.0) else {
         return false;
     };
-    if block.is_some_and(|b| b < t) {
+    // A block or entity nearer than the carried one keeps the click.
+    let target = match host.crosshair_target() {
+        Some(mod_api::CrosshairTarget::Block { hit, .. }) => Some(hit.point),
+        Some(mod_api::CrosshairTarget::Entity { point, .. }) => Some(point),
+        _ => None,
+    };
+    let nearer = target.zip(host.camera()).map(|(at, c)| {
+        (0..3).map(|i| (at[i] - c.position[i]).powi(2)).sum::<f64>().sqrt()
+    });
+    if nearer.is_some_and(|d| d < t) {
         return false;
     }
     if let Some(token) = SEND.get() {
@@ -123,6 +141,7 @@ pub fn client_use(host: &mut dyn ClientHost, block: Option<f64>) -> bool {
         };
         let _ = token.send(host, &packet);
     }
+    event.swing_hand = false;
     true
 }
 
@@ -135,26 +154,6 @@ fn receive(host: &mut dyn ServerHost, player: PlayerRef, packet: &Packet) {
     let Some(info) = host.structure_info(sid) else {
         return;
     };
-    // One click, once: an empty-handed use reaches the client once per hand
-    // (`right_click_empty`), and a second packet would undo a toggle.
-    let now = info
-        .level
-        .id(&*host)
-        .and_then(|d| host.level(&d))
-        .and_then(|l| l.game_time(&*host))
-        .unwrap_or(0);
-    {
-        let uuid = player.uuid();
-        let mut last = LAST_CLICK.lock().unwrap();
-        if last
-            .iter()
-            .any(|e| e.0 == uuid && e.1 == packet.structure && e.2 == local && now - e.3 <= 1)
-        {
-            return;
-        }
-        last.retain(|e| e.0 != uuid);
-        last.push((uuid, packet.structure, local, now));
-    }
     let storage = storage::locals_of(&info.data).contains(&local);
     let feature = (!storage)
         .then(|| {
