@@ -83,7 +83,7 @@ def check_gauge_links():
     l3.arena(x, z)
     cmd(f'forceload add {x - 2} {z - 2} {x + 30} {z + 22}')
     cmd(f'fill {x - 2} {Y - 1} {z - 2} {x + 30} {Y - 1} {z + 22} minecraft:stone')
-    cmd(f'fill {x - 2} {Y} {z - 2} {x + 30} {Y + 8} {z + 22} minecraft:air')
+    cmd(f'fill {x - 2} {Y} {z - 2} {x + 30} {Y + 40} {z + 22} minecraft:air')
     out = []
     pa, link = l5.iron_line(x + 4, '[{Slot:0b,id:"minecraft:iron_ingot",count:64}]')
     chest = (pa[0], Y, pa[2] - 1)
