@@ -15,7 +15,7 @@ A survival player tunes gauges from a stock link and hangs them up with real cli
   that address, and the shovel gauge counts 1 shovel promised. Breaking one of the four panels takes
   only that one (and drops a gauge).
 
-Everything happens at x 1500..1640, z 7600. Screenshots go to .local/create-95/shots/l5
+Everything happens at x 1500..1640, z 8000 (L4 uses z 7600). Screenshots go to .local/create-95/shots/l5
 (CREATE_SHOTS overrides): look at them.
 """
 import math
@@ -29,7 +29,7 @@ from ingame_checks import l3
 
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/l5'))
 GAUGE = 'create:factory_gauge'
-Z = 7600
+Z = 8000
 SLOTS = {'top_left': (1, 1), 'top_right': (0, 1), 'bottom_left': (1, 0), 'bottom_right': (0, 0)}
 
 # The gauge's screens at GUI scale 3 (427 x 240), centred.
