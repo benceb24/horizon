@@ -1,11 +1,12 @@
 """In-game checks of package E3 (engine batch D; see ingame.py, helpers in ingame_lib.py): what E3 changed
 in the engine, seen by a real player in single player (x 7400, z 6000).
 
-- `e3_water_crumbs`: P1-1. Water's terrain particles take the biome's water colour
-  (`BlockTintSources.waterParticles`): a burst of water block crumbs over a stone floor shows blue
-  specks; stone crumbs beside them stay grey.
-- `e3_basin_water`: F5-1. A survival player pours a water bucket into a basin; the fluid surface shows
-  inside the basin 10 ticks later and still 60 ticks later (the screenshot's basin opening turns blue).
+- `e3_water_crumbs`: P1-1. Water's terrain particles use water's particle sprite and the biome's water
+  colour (`BlockTintSources.waterParticles`): a burst of water block crumbs over a stone floor shows
+  blue specks; stone crumbs beside them stay grey.
+- `e3_basin_water`: F5-1. A survival player pours a water bucket into a basin and, standing on the
+  block beside it, sees the fluid surface 10 ticks later and still 60 ticks later. (From f5's lower
+  camera spot the rim hides a half-full basin's surface at 11/16, in vanilla too.)
 
 Screenshots go to .local/create-95/shots/e3.
 """
@@ -47,13 +48,19 @@ def e3_water_crumbs():
     time.sleep(0.4)
     ctl('look-at', X0 + 6.5, Y, Z0 + 6.5)
     time.sleep(0.8)
-    # Water crumbs on the left, stone crumbs on the right, both over the grey stone floor.
+    # Water crumbs on the left, stone crumbs on the right, both over the grey stone floor. The HUD
+    # goes first: crumbs live 4 to 20 ticks.
+    ctl('key', 'f1', 'tap')
+    time.sleep(0.5)
     for _ in range(3):
-        cmd(f'particle minecraft:block{{block_state:{{Name:"minecraft:water"}}}} {X0 + 5.5} {Y + 0.5} {Z0 + 6.5} '
+        cmd(f'particle minecraft:block{{block_state:"minecraft:water"}} {X0 + 5.5} {Y + 0.5} {Z0 + 6.5} '
             f'0.4 0.2 0.4 0 400 force')
-        cmd(f'particle minecraft:block{{block_state:{{Name:"minecraft:stone"}}}} {X0 + 7.5} {Y + 0.5} {Z0 + 6.5} '
+        cmd(f'particle minecraft:block{{block_state:"minecraft:stone"}} {X0 + 7.5} {Y + 0.5} {Z0 + 6.5} '
             f'0.4 0.2 0.4 0 400 force')
-    p = shot('water_crumbs')
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    p = str(SHOTS / 'water_crumbs.png')
+    ctl('screenshot', p)
+    ctl('key', 'f1', 'tap')
     left, right = blue(rgb(p, (240, 120, 400, 480))), blue(rgb(p, (640, 120, 400, 480)))
     cmd('gamemode creative')
     return [('water crumbs are blue (biome water colour)', left >= 200, f'blue pixels {left}'),
@@ -68,7 +75,9 @@ def e3_basin_water():
     f5.survival()
     f5.pour(bx, Y, bz, 'minecraft:water_bucket')
     data = nbt(bx, Y, bz, 'Fluids')
-    ctl('tp', bx + 0.5, Y + 0.6, bz - 1.2)
+    # Standing on the stone north of the basin (where the pour left the player), looking into it.
+    cmd(f'tp @s {bx + 0.5} {Y + 1} {bz - 0.5}')
+    time.sleep(0.4)
     ctl('look-at', bx + 0.5, Y + 0.5, bz + 0.5)
     time.sleep(0.5)
     wait_ticks(10)
@@ -76,8 +85,8 @@ def e3_basin_water():
     wait_ticks(50)
     later = shot('basin_water_60t')
     cmd('gamemode creative')
-    # The basin's opening is the top middle of the screen from this spot (f5's basin_water shot).
-    crop = (500, 30, 280, 110)
+    # The basin's opening fills the middle of the screen from this spot.
+    crop = (340, 160, 600, 400)
     a, b = blue(rgb(soon, crop)), blue(rgb(later, crop))
     return [('a bucket of water went in', 'water' in data, data[:120]),
             ('the water shows in the basin 10 ticks after the pour', a >= 1500, f'blue pixels {a} ({soon})'),
