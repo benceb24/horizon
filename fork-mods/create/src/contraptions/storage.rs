@@ -4,10 +4,13 @@
 //! them as one handler (`getAllItems`, a combined handler in their order), what a portable
 //! storage interface hands out; `open` shows one of them to a player as Create's mounted
 //! storage menu does.
+//!
+//! A cart contraption riding a chest minecart also has the cart's chest, after its own
+//! inventories (`MountedContraption.addExtraInventories`, `MountedStorageManager.attachExternal`).
 
 use mod_api::{
-    Compound, ItemResource, ItemStack, MovingStructureId, ResourceHandler, ServerHost, Tag,
-    Transaction,
+    Compound, EntityRef, EntityUuid, ItemResource, ItemStack, MovingStructureId, MovingStructureInfo, ResourceHandler,
+    ServerHost, Tag, Transaction,
 };
 
 use crate::kinetics::world::get_i32;
@@ -106,13 +109,50 @@ pub fn locals_of(data: &Compound) -> Vec<[i32; 3]> {
     }
 }
 
-/// `MountedStorageManager.getAllItems`: every carried inventory as one handler.
+/// `MountedStorageManager.getAllItems`: every carried inventory as one handler, then the chest
+/// of the cart a cart contraption rides (`cart`), if it has one.
 pub struct ContraptionItems {
     pub sid: MovingStructureId,
     pub locals: Vec<[i32; 3]>,
+    pub cart: Option<EntityRef>,
+}
+
+/// The cart a cart contraption rides (its items are asked for when used: only a container cart,
+/// a chest minecart, has any).
+pub fn cart_of(host: &dyn ServerHost, info: &MovingStructureInfo) -> Option<EntityRef> {
+    if info.kind != super::cart::KIND {
+        return None;
+    }
+    let uuid = super::cart::uuid_of(&info.data)?;
+    host.entity_by_uuid(EntityUuid(uuid))
 }
 
 impl ContraptionItems {
+    /// Every inventory structure `info` carries, and its cart's chest.
+    pub fn of(host: &dyn ServerHost, info: &MovingStructureInfo) -> ContraptionItems {
+        ContraptionItems {
+            sid: info.id,
+            locals: locals_of(&info.data),
+            cart: cart_of(host, info),
+        }
+    }
+
+    fn carried(&self, host: &dyn ServerHost) -> usize {
+        mounted(host, self.sid, &self.locals).iter().map(|m| m.slots.len()).sum()
+    }
+
+    /// The cart chest's handler and the index into it, for an index past the carried slots.
+    fn in_cart(
+        &self,
+        host: &mut dyn ServerHost,
+        index: usize,
+    ) -> Option<(mod_api::Capability<dyn ResourceHandler<ItemResource>>, usize)> {
+        let cart = self.cart?;
+        let carried = self.carried(&*host);
+        let i = index.checked_sub(carried)?;
+        Some((cart.capability(host, &mod_api::ENTITY_ITEMS, ())?, i))
+    }
+
     fn find(&self, host: &dyn ServerHost, index: usize) -> Option<(Mounted, usize)> {
         let mut i = index;
         for m in mounted(host, self.sid, &self.locals) {
@@ -140,18 +180,28 @@ impl ContraptionItems {
 
 impl ResourceHandler<ItemResource> for ContraptionItems {
     fn size(&self, host: &mut dyn ServerHost) -> usize {
-        mounted(&*host, self.sid, &self.locals)
-            .iter()
-            .map(|m| m.slots.len())
-            .sum()
+        let cart = match self.cart.and_then(|c| c.capability(host, &mod_api::ENTITY_ITEMS, ())) {
+            Some(h) => h.size(host),
+            None => 0,
+        };
+        self.carried(&*host) + cart
     }
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        if let Some((h, i)) = self.in_cart(host, index) {
+            return h.resource(host, i);
+        }
         self.slot(&*host, index).map(|s| ItemResource::of(&s))
     }
     fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        if let Some((h, i)) = self.in_cart(host, index) {
+            return h.amount(host, i);
+        }
         self.slot(&*host, index).map_or(0, |s| s.count())
     }
-    fn capacity(&self, host: &mut dyn ServerHost, _index: usize, resource: &ItemResource) -> u32 {
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> u32 {
+        if let Some((h, i)) = self.in_cart(host, index) {
+            return h.capacity(host, i, resource);
+        }
         host.max_stack_size(resource.item()).unwrap_or(64)
     }
     fn insert(
@@ -162,6 +212,9 @@ impl ResourceHandler<ItemResource> for ContraptionItems {
         resource: &ItemResource,
         amount: u32,
     ) -> u32 {
+        if let Some((h, i)) = self.in_cart(host, index) {
+            return h.insert(host, _tx, i, resource, amount);
+        }
         let cap = self.capacity(host, index, resource);
         let (count, went) = match self.slot(&*host, index) {
             None => (0, amount.min(cap)),
@@ -187,6 +240,9 @@ impl ResourceHandler<ItemResource> for ContraptionItems {
         resource: &ItemResource,
         amount: u32,
     ) -> u32 {
+        if let Some((h, i)) = self.in_cart(host, index) {
+            return h.extract(host, _tx, i, resource, amount);
+        }
         let Some(have) = self.slot(&*host, index) else {
             return 0;
         };

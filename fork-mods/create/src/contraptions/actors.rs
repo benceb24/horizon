@@ -627,7 +627,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
     if was_stalled != stalled || was_anim != anim {
         nbt.insert("HorizonShownStall".into(), bool_tag(stalled));
         nbt.insert("HorizonShownAnim".into(), crate::kinetics::world::f32_tag(anim));
-        let mut data = info.data.clone();
+        // Build on the data as it is now: the actors may have changed it this tick (a carried
+        // controls click writes `DisabledActors`), and the copy from the tick's start would undo that.
+        let mut data = host.structure_info(sid).map_or_else(|| info.data.clone(), |i| i.data);
         data.insert("Stalled".into(), bool_tag(stalled));
         data.insert("Anim".into(), crate::kinetics::world::f32_tag(anim));
         let _ = host.set_structure_data(sid, data);
@@ -711,11 +713,12 @@ fn deployer_visit(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &mut Actor, _inde
     use crate::logistics::deployer;
     deployer_data(host, ctx, a);
     // `tryGrabbingItem`: an empty hand takes one item its filter lets through.
-    if deployer::held(&*host, &a.data).is_none() && !ctx.storage.is_empty() {
+    if deployer::held(&*host, &a.data).is_none() {
         let filter = crate::logistics::filter::of_nbt(&a.data);
         let items = super::storage::ContraptionItems {
             sid: ctx.sid,
             locals: ctx.storage.clone(),
+            cart: super::storage::cart_of(&*host, ctx.info),
         };
         let size = mod_api::ResourceHandler::size(&items, host);
         for i in 0..size {
@@ -923,7 +926,7 @@ fn damage_entities(host: &mut dyn ServerHost, ctx: &Ctx<'_>, a: &Actor, pos: [i3
     }
 }
 
-fn falling(id: &str) -> bool {
+pub(crate) fn falling(id: &str) -> bool {
     let path = id.strip_prefix("minecraft:").unwrap_or("");
     matches!(
         path,
@@ -1077,10 +1080,47 @@ fn max_stack(host: &dyn mod_api::Host, stack: &ItemStack) -> u32 {
 /// Puts `stack` into the carried inventories in turn, slot by slot
 /// (`ItemHandlerHelper.insertItem` over the combined handler); what doesn't fit comes back.
 fn store(host: &mut dyn ServerHost, ctx: &Ctx<'_>, stack: ItemStack) -> Option<ItemStack> {
+    let rest = store_carried(host, ctx, stack)?;
+    store_in_cart(host, ctx, rest)
+}
+
+/// What the carried inventories don't take goes into the chest of the cart the contraption
+/// rides, slot by slot (`attachExternal`: after the carried ones in `getAllItems`).
+fn store_in_cart(host: &mut dyn ServerHost, ctx: &Ctx<'_>, stack: ItemStack) -> Option<ItemStack> {
+    let Some(cart) = super::storage::cart_of(&*host, ctx.info) else {
+        return Some(stack);
+    };
+    let Some(items) = cart.capability(host, &mod_api::ENTITY_ITEMS, ()) else {
+        return Some(stack);
+    };
+    let resource = ItemResource::of(&stack);
+    let mut left = stack.count();
+    let size = items.size(host);
+    for i in 0..size {
+        if left == 0 {
+            break;
+        }
+        let went = mod_api::HostTransaction::transaction(host, |host, tx| {
+            Ok::<u32, ()>(items.insert(host, tx, i, &resource, left))
+        })
+        .unwrap_or(0);
+        left -= went.min(left);
+    }
+    if left == 0 {
+        return None;
+    }
+    let mut stack = stack;
+    let _ = stack.set_count(left);
+    Some(stack)
+}
+
+fn store_carried(host: &mut dyn ServerHost, ctx: &Ctx<'_>, stack: ItemStack) -> Option<ItemStack> {
     if ctx.storage.is_empty() {
         return Some(stack);
     }
-    let blocks = host.structure_blocks(ctx.sid)?;
+    let Some(blocks) = host.structure_blocks(ctx.sid) else {
+        return Some(stack);
+    };
     let mut stack = stack;
     for local in &ctx.storage {
         let Some(block) = blocks.iter().find(|b| b.pos == *local) else {

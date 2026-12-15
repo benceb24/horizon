@@ -476,8 +476,10 @@ fn assemble(
     set_state(host, level, pos, "moving");
     nbt.remove(&STRUCTURE.into());
     if let Some(first) = blocks.first() {
+        let sticky = id_at(&*host, level, pos) == "create:sticky_mechanical_piston";
         let assembly = StructureAssembly::new(*first, blocks.clone(), [0.5, 0.5, 0.5])
-            .with_kind("create:piston");
+            .with_kind("create:piston")
+            .with_data(super::more::removed::piston_data(pos, facing, sticky, len, front));
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
             crate::fx::machines::contraption_assembled(host, level, pos);

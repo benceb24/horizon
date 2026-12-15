@@ -1162,6 +1162,42 @@ WHEEL_MATERIALS = {
 }
 
 
+
+def hide_bare_obj_objects(assets):
+    """OBJ models: objects whose faces name no material (Create's `Bounding` helper boxes, many
+    blocks across) are hidden through the model's `visibility`. NeoForge's loader skips such faces;
+    the engine bakes them as missing-texture quads (ENGINE_REQUESTS: C2)."""
+    for f in sorted((assets / "create" / "models").rglob("*.json")):
+        try:
+            model = json.loads(f.read_text())
+        except ValueError:
+            continue
+        if model.get("loader") != "neoforge:obj" or ":" not in model.get("model", ""):
+            continue
+        ns, rel = model["model"].split(":", 1)
+        obj = assets / ns / rel
+        if not obj.exists():
+            continue
+        bare, dressed = set(), set()
+        current, material = "", ""
+        for line in obj.read_text(errors="replace").splitlines():
+            words = line.split()
+            if not words:
+                continue
+            if words[0] in ("o", "g"):
+                current = words[1] if len(words) > 1 else ""
+            elif words[0] == "usemtl":
+                material = words[1] if len(words) > 1 else ""
+            elif words[0] == "f":
+                (dressed if material else bare).add(current)
+        hide = sorted(bare - dressed)
+        if not hide:
+            continue
+        visibility = model.setdefault("visibility", {})
+        for name in hide:
+            visibility.setdefault(name, False)
+        f.write_text(json.dumps(model, indent=1) + "\n")
+
 def write_wheel_models(assets):
     for path, parent in WHEEL_MATERIALS.items():
         out = assets / "create" / "models" / f"{path}.json"
@@ -1325,6 +1361,7 @@ def main():
     info_dir = args.block_info
     blockstates = sorted((assets / "create" / "blockstates").glob("*.json"))
     write_wheel_models(assets)
+    hide_bare_obj_objects(assets)
     for path, model in decls["MODELS"].items():
         model_file = assets / "create" / "models" / f"{path}.json"
         model_file.parent.mkdir(parents=True, exist_ok=True)

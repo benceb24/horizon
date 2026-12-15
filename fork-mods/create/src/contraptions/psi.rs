@@ -14,7 +14,7 @@ use mod_api::{
     Transaction,
 };
 
-use super::storage::{ContraptionItems, locals_of};
+use super::storage::ContraptionItems;
 use crate::kinetics::geometry::Dir;
 use crate::kinetics::world::{bool_tag, f32_tag, get_bool, get_f32, get_i32};
 
@@ -48,7 +48,7 @@ pub fn extension(nbt: &Compound) -> f32 {
     progress * progress * get_f32(nbt, DISTANCE) / 2.0
 }
 
-fn link(nbt: &Compound) -> Option<MovingStructureId> {
+pub(crate) fn link(nbt: &Compound) -> Option<MovingStructureId> {
     match nbt.get(&LINK.into()) {
         Some(Tag::Long(v)) if *v > 0 => Some(MovingStructureId::from_raw(*v as u64)),
         _ => None,
@@ -124,7 +124,7 @@ fn start(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], sid: MovingS
 /// Standing interfaces whose data clients should hear about.
 static CHANGED: std::sync::Mutex<Vec<(String, [i32; 3])>> = std::sync::Mutex::new(Vec::new());
 
-fn changed(level: LevelRef, pos: [i32; 3]) {
+pub(crate) fn changed(level: LevelRef, pos: [i32; 3]) {
     CHANGED.lock().unwrap().push((level.dimension_id().to_owned(), pos));
 }
 
@@ -132,9 +132,10 @@ pub fn take_changed() -> Vec<(String, [i32; 3])> {
     std::mem::take(&mut *CHANGED.lock().unwrap())
 }
 
-/// The standing interface at `pos` that faces `facing`'s opposite and isn't powered.
-fn stationary(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3], facing: Dir) -> Option<Compound> {
-    if super::id_at(host, level, pos) != BLOCK {
+/// The standing interface of kind `block` at `pos` that faces `facing`'s opposite and isn't
+/// powered (`findStationaryInterface`: the same block as the moving one).
+fn stationary(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3], facing: Dir, block: &str) -> Option<Compound> {
+    if super::id_at(host, level, pos) != block {
         return None;
     }
     let f = level.block_property(host, pos, "facing").and_then(|f| Dir::parse(&f))?;
@@ -164,8 +165,25 @@ pub fn current_facing(facing: Dir, rotation: [f64; 4]) -> Option<Dir> {
 
 /// `visitNewPosition`: looks for a standing interface at `pos` or one further; the working
 /// position kept in `data`.
+#[allow(clippy::too_many_arguments)]
 pub fn visit(
     host: &mut dyn ServerHost,
+    level: LevelRef,
+    sid: MovingStructureId,
+    facing: Dir,
+    rotation: [f64; 4],
+    position: [f64; 3],
+    pos: [i32; 3],
+    data: &mut Compound,
+) {
+    visit_block(host, BLOCK, level, sid, facing, rotation, position, pos, data);
+}
+
+/// `visit` for an interface of kind `block` (the fluid interface as well).
+#[allow(clippy::too_many_arguments)]
+pub fn visit_block(
+    host: &mut dyn ServerHost,
+    block: &str,
     level: LevelRef,
     sid: MovingStructureId,
     facing: Dir,
@@ -180,7 +198,7 @@ pub fn visit(
     };
     let found = (0..2)
         .map(|i| super::add(pos, current, i))
-        .find(|p| stationary(&*host, level, *p, current).is_some());
+        .find(|p| stationary(&*host, level, *p, current, block).is_some());
     let Some(p) = found else {
         data.remove(&"WorkingPos".into());
         return;
@@ -206,6 +224,23 @@ pub fn tick_actor(
     data: &mut Compound,
     stall: bool,
 ) -> bool {
+    tick_actor_block(host, BLOCK, level, sid, facing, rotation, position, motion, data, stall)
+}
+
+/// `tick_actor` for an interface of kind `block`.
+#[allow(clippy::too_many_arguments)]
+pub fn tick_actor_block(
+    host: &mut dyn ServerHost,
+    block: &str,
+    level: LevelRef,
+    sid: MovingStructureId,
+    facing: Dir,
+    rotation: [f64; 4],
+    position: [f64; 3],
+    motion: [f64; 3],
+    data: &mut Compound,
+    stall: bool,
+) -> bool {
     let p = match data.get(&"WorkingPos".into()) {
         Some(Tag::IntArray(v)) if v.len() == 3 => [v[0], v[1], v[2]],
         _ => return false,
@@ -221,7 +256,7 @@ pub fn tick_actor(
     let Some(current) = current_facing(facing, rotation) else {
         return reset(data);
     };
-    let Some(nbt) = stationary(&*host, level, p, current) else {
+    let Some(nbt) = stationary(&*host, level, p, current, block) else {
         return reset(data);
     };
     if link(&nbt).is_none() {
@@ -260,10 +295,7 @@ pub fn handler(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<
     Some(PsiItems {
         level,
         pos,
-        inner: ContraptionItems {
-            sid,
-            locals: locals_of(&info.data),
-        },
+        inner: ContraptionItems::of(host, &info),
     })
 }
 
