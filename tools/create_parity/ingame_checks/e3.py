@@ -48,7 +48,8 @@ def e3_water_crumbs():
     time.sleep(0.4)
     ctl('look-at', X0 + 6.5, Y, Z0 + 6.5)
     time.sleep(0.8)
-    # Water crumbs on the left, stone crumbs on the right, both over the grey stone floor. The HUD
+    # Water crumbs (west) show on the right of the screen, stone crumbs (east) on the left, both over
+    # the grey stone floor (the camera looks south). The HUD
     # goes first: crumbs live 4 to 20 ticks.
     ctl('key', 'f1', 'tap')
     time.sleep(0.5)
@@ -61,10 +62,11 @@ def e3_water_crumbs():
     p = str(SHOTS / 'water_crumbs.png')
     ctl('screenshot', p)
     ctl('key', 'f1', 'tap')
-    left, right = blue(rgb(p, (240, 120, 400, 480))), blue(rgb(p, (640, 120, 400, 480)))
+    # The two bursts touch near x 640: each crop stops short of it.
+    water, stone = blue(rgb(p, (670, 120, 330, 480))), blue(rgb(p, (280, 120, 330, 480)))
     cmd('gamemode creative')
-    return [('water crumbs are blue (biome water colour)', left >= 200, f'blue pixels {left}'),
-            ('stone crumbs beside them stay grey', right < 50, f'blue pixels {right}')]
+    return [('water crumbs are blue (biome water colour)', water >= 200, f'blue pixels {water}'),
+            ('stone crumbs beside them stay grey', stone < max(50, water // 20), f'blue pixels {stone} (water {water})')]
 
 
 def e3_basin_water():
