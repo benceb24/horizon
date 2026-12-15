@@ -551,6 +551,8 @@ pub fn find(
             continue;
         }
         let settings = match kind {
+            // `TableClothFilteringBehaviour.isCountVisible`: a price item set.
+            Kind::Filter if id.ends_with("_table_cloth") => nbt.and_then(super::filter::of_nbt).is_some(),
             Kind::Filter => {
                 let filter = nbt.and_then(super::filter::of_nbt);
                 shows_count(host, level, pos, &id) && filter_max(host, filter.as_ref()) > 1

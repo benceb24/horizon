@@ -121,7 +121,10 @@ pub fn open(host: &mut dyn ClientHost, pos: [i32; 3], admin: bool, locked: bool,
     let player = host.local_player();
     let uuid = player.map(|p| p.uuid()).unwrap_or(0);
     let item_to_program = player.and_then(|p| mod_api::LivingRef::new(p.entity()).hand_item(&*host, mod_api::Hand::Main));
-    let encode = item_to_program.as_ref().is_some_and(|s| s.item().id(&*host) == crate::packages::network::requester::REQUESTER);
+    let encode = item_to_program.as_ref().is_some_and(|s| {
+        let id = s.item().id(&*host);
+        id == crate::packages::network::requester::REQUESTER || crate::packages::shop::cloth::is_cloth_id(&id)
+    });
     // `init`: the wood knock and page turn.
     ui_sound(host, "minecraft:block.wood.hit", 0.5, 1.5);
     ui_sound(host, "minecraft:item.book.page_turn", 1.0, 1.0);

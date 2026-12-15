@@ -357,6 +357,19 @@ pub fn order(host: &mut dyn ServerHost, player: PlayerRef, pos: [i32; 3], order:
         {
             network::requester::program(&*host, &mut stack, &order, &address, pos, level.dimension_id(), freq);
             let _ = living.set_hand_item(host, mod_api::Hand::Main, Some(stack));
+        } else if let Some(mut stack) = living.hand_item(&*host, mod_api::Hand::Main)
+            && crate::packages::shop::cloth::is_cloth_id(&stack.item().id(&*host))
+        {
+            // A shop cloth (`isShopCloth`): the order, address and ticker, no network.
+            let data = network::order::AutoRequest {
+                order: order.clone(),
+                address: address.clone(),
+                target_offset: pos,
+                target_dim: level.dimension_id().to_owned(),
+                valid: false,
+            };
+            data.write_to(&*host, &mut stack);
+            let _ = living.set_hand_item(host, mod_api::Hand::Main, Some(stack));
         }
         return;
     }

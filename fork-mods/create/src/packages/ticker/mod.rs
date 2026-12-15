@@ -131,6 +131,10 @@ impl Feature for Ticker {
                     return None;
                 }
                 let (pos, level) = keeper_ticker_server(&*h, event.dimension, event.entity)?;
+                // `interactWithShop`: a shopping list in hand pays and orders.
+                if crate::packages::shop::keeper_clicked(h, player, level, pos) {
+                    return Some(InteractionResult::Success);
+                }
                 entity::open_request(h, player, level, pos).then_some(InteractionResult::Success)
             }
             HostSide::Client(h) => keeper_ticker_client(&*h, event.entity).map(|_| InteractionResult::Success),
@@ -145,7 +149,9 @@ impl Feature for Ticker {
         let Some(level) = h.level(click.dimension.key().id()) else { return Flow::Continue };
         let Some(ticker) = blaze_ticker(&*h, level, click.pos, click.stack) else { return Flow::Continue };
         let Some(player) = h.player(click.player) else { return Flow::Continue };
-        entity::open_request(h, player, level, ticker);
+        if !crate::packages::shop::keeper_clicked(h, player, level, ticker) {
+            entity::open_request(h, player, level, ticker);
+        }
         *event.cancellation_result = InteractionResult::Success;
         Flow::Cancel
     }

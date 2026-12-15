@@ -4,7 +4,7 @@
 //!
 //! Cargo comes from the carriages' carried inventories (`contraptions::storage`): chests, barrels
 //! and the like. Fluid tanks aren't carried by trains yet, so fluid thresholds see none. The
-//! package instructions (L6) find no package ports and go on to the next entry.
+//! package instructions run in `packages::shop::mail` (L6).
 
 use std::collections::BTreeMap;
 
@@ -157,8 +157,9 @@ pub fn start_current_instruction(cx: &mut Cx<'_>, env: &Env<'_>) -> Option<Disco
             cx.rt.current_entry += 1;
             None
         }
-        // `DeliverPackagesInstruction` / `FetchPackagesInstruction` with no package port to go
-        // to: on to the next entry (L6 adds the ports).
+        // `DeliverPackagesInstruction` / `FetchPackagesInstruction` (L6's station ports).
+        "package_delivery" => crate::packages::shop::mail::start_delivery(cx, env),
+        "package_retrieval" => crate::packages::shop::mail::start_retrieval(cx, env, &i.text()),
         _ => {
             cx.rt.state = State::PreTransit;
             cx.rt.current_entry += 1;
