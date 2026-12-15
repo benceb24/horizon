@@ -783,7 +783,7 @@ fn gauge_status(host: &dyn ServerHost, ctx: &Ctx<'_>, max: usize) -> Vec<(i64, T
         } else {
             "\u{25aa}"
         };
-        let name = behaviour::item_name(host, stack.as_ref());
+        let name = stack.as_ref().map_or_else(|| lit(""), |s| item_name(host, s));
         // The name is `RESET`: a sibling of the coloured mark, not its child.
         let text = lit("").append(coloured(lit(format!("{mark} ")), p.ingredient_color(ps.restocker))).append(name);
         out.push((i64::from(p.last_level), text));
