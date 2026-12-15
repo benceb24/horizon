@@ -312,7 +312,6 @@ pub fn tick(host: &mut dyn ClientHost) {
     super::wind::tick(host, &winds);
     super::steam::tick(host);
     super::basin::tick(host);
-    super::animate::tick(host);
     // Last tick's spawns have had their first particle tick by now: forget any left.
     air_flow::PENDING.lock().unwrap().clear();
     if let Some(options) = super::options("create:air_flow") {

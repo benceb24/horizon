@@ -483,7 +483,115 @@ def check_station_board():
     return out
 
 
-CHECKS = {'r3_boards': check_boards, 'r3_stress': check_stress, 'r3_chest_list': check_chest_list,
+def configure_text(link, face, text, name=None):
+    """The player opens the link's screen, clicks the source's first text field (the scoreboard's
+    objective), types `text`, takes a screenshot and closes it."""
+    to_hand_empty()
+    stand_before(link, face, 2.0)
+    ctl('interact', *link, face)
+    time.sleep(1.0)
+    status = ctl('status', check=False)
+    opened = status.get('screen') not in (None, 'playing')
+    ox, oy = gui_origin()
+    ctl('click-at', ox + 90, oy + 55)
+    time.sleep(0.3)
+    ctl('type', text, check=False)
+    time.sleep(0.3)
+    s = screen_shot(name) if name else None
+    ctl('close', check=False)
+    wait_ticks(30)
+    return opened, s
+
+
+def board_lines(data, rows):
+    """The text of each board line (`Display<n>`), joined."""
+    out = []
+    for n in range(rows):
+        m = re.search(rf'Display{n}: \{{(.*?)Key:', data)
+        part = m.group(1) if m else ''
+        out.append(' '.join(re.findall(r'Text: ("(?:[^"\\]|\\.)*"|\{[^}]*\})', part)))
+    return out
+
+
+def check_scoreboard():
+    """R3-1, through the host's scoreboard calls: a command block as the source (scoreboard source),
+    the objective typed into the link's screen by the player; the board lists the holders best first,
+    and follows a score that changes. A missing objective shows Create's not-found line."""
+    x = 9000
+    arena(x, Z)
+    cmd('scoreboard objectives remove r3kills')
+    cmd('scoreboard objectives add r3kills dummy')
+    for holder, v in (('Alex', 7), ('Bob', 12), ('Cy', 3)):
+        cmd(f'scoreboard players set {holder} r3kills {v}')
+    c = (x + 3, Y, Z + 4)
+    cmd(f'setblock {c[0]} {Y} {c[2]} minecraft:command_block')
+    b = board_row(x + 7, Y + 2, Z + 4, 5, 3)
+    survival(('create:display_link', 4))
+    link = link_to(b, 'south', c, 'south')
+    opened, s1 = configure_text(link, 'south', 'r3kills', 'scoreboard_screen')
+    wait_ticks(60)
+    lines = board_lines(text_of(b), 3)
+    order = 'Bob' in lines[0] and '12' in lines[0] and 'Alex' in lines[1] and '7' in lines[1] and 'Cy' in lines[2]
+    out = [('the link is placed and its screen opened', opened and 'display_link' in block(*link), block(*link)),
+           ('the board lists the scores best first (Bob 12, Alex 7, Cy 3)', order, str(lines))]
+    cmd('scoreboard players set Alex r3kills 20')
+    wait_ticks(60)
+    lines = board_lines(text_of(b), 3)
+    out.append(('a changed score moves up (Alex 20 first)', 'Alex' in lines[0] and '20' in lines[0], str(lines)))
+    look_at_board(b, 5, 3)
+    s2 = shot('board_scoreboard')
+    cmd('scoreboard objectives remove r3kills')
+    wait_ticks(60)
+    data = text_of(b)
+    out.append(('a removed objective shows the not-found line', 'objective_not_found' in data or 'not found' in data.lower(),
+                str(board_lines(data, 3))))
+    out.append(('screenshots (look at them: the typed objective; the board with Alex 20, Bob 12, Cy 3)',
+                s2.exists(), f'{s1} {s2}'))
+    return out
+
+
+def check_death_count():
+    """R3-1: a respawn anchor as the source (player deaths): Create makes the `create_auto_deaths`
+    objective and writes each player's death count; the survival player dies once and the board shows
+    their name with 1."""
+    x = 9200
+    arena(x, Z)
+    cmd('scoreboard objectives remove create_auto_deaths')
+    a = (x + 3, Y, Z + 4)
+    cmd(f'setblock {a[0]} {Y} {a[2]} minecraft:respawn_anchor')
+    b = board_row(x + 7, Y, Z + 4, 5, 1)
+    survival(('create:display_link', 4))
+    link = link_to(b, 'south', a, 'south')
+    opened, _ = configure(link, 'south')
+    wait_ticks(60)
+    name = (ctl('status', check=False).get('player') or {}).get('name') or ''
+    before = cmd(f'scoreboard players get {name} create_auto_deaths') if name else ''
+    m = re.search(r'has (\d+)', before or '')
+    d0 = int(m.group(1)) if m else None
+    listed = cmd('scoreboard objectives list')
+    out = [('the link is placed and configured', opened and 'display_link' in block(*link), block(*link)),
+           ('the create_auto_deaths objective is made ("Player Deaths")', 'create_auto_deaths' in listed and 'Player Deaths' in listed,
+            listed[:300]),
+           ('the player has a death count on it', d0 is not None, f'{name}: {before}')]
+    cmd('kill @s')
+    time.sleep(1.5)
+    ctl('respawn', check=False)
+    time.sleep(2)
+    wait_ticks(60)
+    after = cmd(f'scoreboard players get {name} create_auto_deaths') if name else ''
+    m = re.search(r'has (\d+)', after or '')
+    d1 = int(m.group(1)) if m else None
+    line = board_lines(text_of(b), 1)[0]
+    out.append(('after dying once the count is one higher, and the board shows it',
+                d0 is not None and d1 == d0 + 1 and str(d1) in line and (not name or name in line), f'{d0} -> {d1}; board {line}'))
+    survival()
+    look_at_board(b, 5, 1)
+    s = shot('board_deaths')
+    out.append(('screenshot (look at it: the player name and their deaths)', s.exists(), str(s)))
+    return out
+
+
+CHECKS = {'r3_scoreboard': check_scoreboard, 'r3_death_count': check_death_count, 'r3_boards': check_boards, 'r3_stress': check_stress, 'r3_chest_list': check_chest_list,
           'r3_time': check_time, 'r3_boiler': check_boiler, 'r3_redstone': check_redstone,
           'r3_throughput': check_throughput, 'r3_sign_nixie': check_sign_nixie,
           'r3_coloured_nixie': check_coloured_nixie, 'r3_station_board': check_station_board}

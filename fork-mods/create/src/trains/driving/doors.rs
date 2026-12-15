@@ -5,10 +5,14 @@
 //! doors too); when the train leaves they close.
 //!
 //! Whether each carried door is open is kept in the carriage's data (`HorizonDoors`: local
-//! position → open, Create's `context.data.Open`). The engine can't change a carried block's
-//! state yet (ENGINE_REQUESTS T5-1), so the carried door itself is drawn closed.
+//! position → open, Create's `context.data.Open`). The carried door's own state changes too
+//! (`toggleDoor` → `Contraption.setBlock`, here `set_structure_block`): both halves take `open`,
+//! so the carriage lets players through. An open door's block model is empty (`open=true`), and
+//! the door's renderer draws it sliding, as on Create's contraptions (`visible` stays true).
 
-use mod_api::{BlockUpdateFlags, Compound, LevelRef, MovingStructureId, MovingStructureInfo, ServerHost, SoundSource, Tag};
+use mod_api::{
+    BlockUpdateFlags, CarriedBlock, Compound, LevelRef, MovingStructureId, MovingStructureInfo, ServerHost, SoundSource, Tag,
+};
 
 use crate::kinetics::geometry::Dir;
 use crate::trains::motion;
@@ -128,6 +132,34 @@ fn doors_of(host: &dyn ServerHost, sid: MovingStructureId) -> Vec<([i32; 3], Dir
     out
 }
 
+/// `text` with `key=…` set to `value`, when it has that property.
+fn with_prop(text: &str, key: &str, value: &str) -> String {
+    let Some(old) = prop(text, key) else { return text.to_owned() };
+    text.replace(&format!("{key}={old}"), &format!("{key}={value}"))
+}
+
+/// `toggleDoor`: both halves of the carried door whose lower half is at `local` take `open`.
+/// True when the lower half changed.
+fn set_carried_door(host: &mut dyn ServerHost, sid: MovingStructureId, local: [i32; 3], open: bool) -> bool {
+    let Some(blocks) = host.structure_blocks(sid) else { return false };
+    let mut changed = false;
+    for pos in [local, [local[0], local[1] + 1, local[2]]] {
+        let Some(b) = blocks.iter().find(|b| b.pos == pos) else { continue };
+        let Some(text) = host.block_state_string(b.state) else { continue };
+        if !is_sliding_door(text.split('[').next().unwrap_or("")) || prop(&text, "open").is_none() {
+            continue;
+        }
+        let new = with_prop(&text, "open", if open { "true" } else { "false" });
+        if new == text {
+            continue;
+        }
+        let Some(state) = host.block_state_id(&new) else { continue };
+        let ok = host.set_structure_block(sid, &CarriedBlock::new(pos, state, b.nbt.clone())).is_ok();
+        changed |= ok && pos == local;
+    }
+    changed
+}
+
 fn carriage_doors(host: &mut dyn ServerHost, level: LevelRef, sid: MovingStructureId, mode: Option<&str>) {
     let Some(info) = host.structure_info(sid) else { return };
     let mut open = read_open(&info.data);
@@ -154,6 +186,8 @@ fn carriage_doors(host: &mut dyn ServerHost, level: LevelRef, sid: MovingStructu
         if was.is_none() && !should {
             continue;
         }
+        // `toggleDoor`: the carried door itself.
+        set_carried_door(host, sid, pos, should);
         // The door in the world in front of it.
         let centre = info.to_world(pos.map(|v| f64::from(v) + 0.5));
         let n = side.normal();

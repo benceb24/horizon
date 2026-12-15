@@ -210,16 +210,45 @@ def p1b_lit_burner():
     cmd(f'setblock {x + 8} {Y} {z + 4} create:blaze_burner[blaze=kindled]{{fuelLevel:1,burnTimeRemaining:10000}}')
     reset()
     watch(x + 6, Y, z + 4, (0.0, 1.0, -3.0))
+    t0 = gametime()
     wait_ticks(200)
+    t1 = gametime()
     path = shot('lit_burner')
     sounds, cparts = client_counts()
+    t2 = gametime()
     out = []
     expect(out, 'large smoke over the lit burners', cparts, ['minecraft:large_smoke'], 3)
+    # Each lit burner smokes once per vanilla `animateTick` pick on it (P1b-1: the engine's
+    # `block_animate_tick` hook): about vanilla's rate, from the camera block (feet + 1.62 eye).
+    feet = (x + 6.5, Y + 1.0, z + 1.5)
+    eye_block = (int(feet[0] // 1), int((feet[1] + 1.62) // 1), int(feet[2] // 1))
+    per_tick = sum(vanilla_picks([b[i] - eye_block[i] for i in range(3)])
+                   for b in ((x + 4, Y, z + 4), (x + 6, Y, z + 4)))
+    lo, hi = per_tick * (t1 - t0), per_tick * (t2 - t0)
+    smoke = total(cparts, 'minecraft:large_smoke')
+    out.append(('lit burner smoke comes at vanilla animateTick odds (between 0.6x and 1.5x of the expected count)',
+                0.6 * lo <= smoke <= 1.5 * hi, f'smoke {smoke}; expected {lo:.1f}..{hi:.1f} ({per_tick:.4f}/tick, ticks {t1 - t0}..{t2 - t0})'))
     expect(out, 'lava sparks from the regular one', cparts, ['minecraft:lava'])
     expect(out, 'souls from the soul one', cparts, ['minecraft:soul'])
     expect(out, 'crackling', sounds, ['minecraft:block.campfire.crackle'], 2)
     out.append(('lit burner screenshot (look at it)', path.exists(), str(path)))
     return out
+
+
+def gametime():
+    m = re.search(r'(\d+)', cmd('time query gametime'))
+    return int(m.group(1)) if m else 0
+
+
+def vanilla_picks(d):
+    """Average `ClientLevel.animateTick` picks a tick on a block `d` from the camera block: each tick
+    667 picks of `nextInt(r) - nextInt(r)` per axis for r = 16 and r = 32."""
+    def p(r):
+        out = 1.0
+        for v in d:
+            out *= max(0, r - abs(v)) / (r * r)
+        return out
+    return 667 * (p(16) + p(32))
 
 
 def p1b_crusher_crit():
