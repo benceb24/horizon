@@ -84,6 +84,8 @@ pub fn draw(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     if shop && let Some(price) = cloth::payment_item(host, nbt) {
         let o = cloth::price_slot(&c, occluded);
         draw.push();
+        // Known gap: in game this item doesn't show on the top tag (it does when lifted well
+        // above it, from some views only); kept as Create draws it.
         draw.translate([o[0] as f32, o[1] as f32, o[2] as f32]);
         draw.rotate_about(Y, 180.0 - cloth::yrot(facing), [0.0; 3]);
         draw.rotate_about(X, if occluded { 90.0 } else { 0.0 }, [0.0; 3]);

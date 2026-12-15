@@ -145,13 +145,22 @@ pub fn attach(host: &dyn ServerHost, station: u128, postbox: [i32; 3], address: 
                 set_ports(p, list);
                 None
             }
-            Some(c) if primed(c) => {
-                let slots = buffer_of(host, c);
-                c.insert("Primed".into(), Tag::Byte(0));
-                set_ports(p, list);
-                Some(slots)
+            Some(c) => {
+                // The address can change without `filterChanged` (block data): keep it current.
+                let mut changed = string(c, "Address") != address;
+                if changed {
+                    c.insert("Address".into(), Tag::String(address.into()));
+                }
+                let restored = primed(c).then(|| {
+                    changed = true;
+                    c.insert("Primed".into(), Tag::Byte(0));
+                    buffer_of(host, c)
+                });
+                if changed {
+                    set_ports(p, list);
+                }
+                restored
             }
-            Some(_) => None,
         }
     })
     .flatten()

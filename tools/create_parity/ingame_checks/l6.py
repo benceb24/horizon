@@ -84,7 +84,10 @@ def program_cloth(seat, out):
                 raw_shot('cloth_request')))
     ctl('click-at', *l4.SEND)
     wait_ticks(6)
-    l4.escape()
+    closed = l4.screen() in ('None', 'playing')
+    out.append(('encoding the cloth closes the request screen (as Create)', closed, l4.screen()))
+    if not closed:
+        l4.escape()
     held = mainhand()
     out.append(('send writes the order into the held cloth (create:auto_request_data, 3 gold, "Shop")',
                 'auto_request_data' in held and 'gold_ingot' in held and 'Shop' in held, held[:400]))
@@ -96,10 +99,42 @@ def price_point(c):
     return c[0] + 0.5, c[1] + 0.75 / 16, c[2] + 15.25 / 16
 
 
+def ensure_playing(out, step):
+    """Notes and closes a screen left open before `step`."""
+    sc = l4.screen()
+    if sc not in ('None', 'playing'):
+        out.append((f'no screen is open before {step}', False, f'{sc}: {raw_shot("unexpected_" + step.replace(" ", "_"))}'))
+        l4.escape()
+
+
+def click_cloth_back(c):
+    """A right-click on the back half of a cloth facing south (away from its price tag, which the
+    owner's click would open the price settings on)."""
+    ctl('tp', c[0] + 0.5, Y, c[2] + 2.0)
+    time.sleep(0.4)
+    ctl('look-at', c[0] + 0.5, Y + 0.06, c[2] + 0.3)
+    time.sleep(0.4)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(5)
+    if l4.screen() not in ('None', 'playing'):
+        l4.escape()
+
+
 def check_cloth_shop():
+    out = []
+    try:
+        shop_steps(out)
+    except RuntimeError as e:
+        out.append(('the shop steps run to the end', False, str(e)[:300]))
+    cmd('gamemode creative')
+    return out
+
+
+def shop_steps(out):
     x = 1700
     l4.arena(x, Z)
-    out, pa, link_a, pb, fa = l4.setup_network(x, Z)
+    first, pa, link_a, pb, fa = l4.setup_network(x, Z)
+    out.extend(first)
     t = (x + 6, Y, Z + 10)
     l4.place_ticker(link_a, t, out)
     seat = (t[0] - 1, Y, t[2])
@@ -145,19 +180,20 @@ def check_cloth_shop():
     time.sleep(0.6)
     out.append(('screenshot of the shop cloth: the price tag with an emerald (look at it)', True, shot('shop_cloth')))
     # Buy: an empty hand on the cloth gives a shopping list.
+    ensure_playing(out, 'the purchase click')
     cmd('clear @s')
     to_hand_empty()
-    click_block(c, (c[0] + 0.5, Y, c[2] + 2.5))
-    wait_ticks(4)
+    click_cloth_back(c)
     held = mainhand()
     out.append(('an empty hand on the shop gives a shopping list with the purchase',
                 'shopping_list' in held and 'purchases' in held, held[:400]))
     bar = action_bar()
     # Pay with 1 emerald: too broke.
-    cmd('item replace entity @s hotbar.5 with minecraft:emerald 1')
+    cmd('give @s minecraft:emerald 1')
     pid = l4.pig_id(seat)
-    ctl('select', 1)
+    to_hand('create:shopping_list')
     time.sleep(0.3)
+    ensure_playing(out, 'paying')
     ctl('interact-entity', pid)
     wait_ticks(6)
     bar = action_bar()
@@ -165,7 +201,9 @@ def check_cloth_shop():
                 or 'broke' in bar.lower() or 'enough' in bar.lower(), bar))
     out.append(('nothing is sent', 'package' not in packages(*pa), packages(*pa)[:200]))
     out.append(('the player keeps the list', 'shopping_list' in mainhand(), mainhand()[:200]))
-    cmd('item replace entity @s hotbar.5 with minecraft:emerald 3')
+    cmd('give @s minecraft:emerald 2')
+    ensure_playing(out, 'paying again')
+    to_hand('create:shopping_list')
     ctl('interact-entity', pid)
     wait_ticks(10)
     sent = packages(*pa)
@@ -180,6 +218,7 @@ def check_cloth_shop():
     clear_packager(*pa)
     # Breaking the shop keeps its order on the item.
     cmd('kill @e[type=item,distance=..20]')
+    ensure_playing(out, 'breaking the shop')
     to_hand_empty()
     mine(*c, seconds=2)
     wait_ticks(10)
@@ -301,16 +340,30 @@ def place_postbox(station, at, out, label):
 
 
 def set_postbox_address(p, address, out, label):
-    """The postbox screen's address field (F6: menus may not open on a click, then set by data)."""
+    """The postbox screen's address field. F6: the menu may not open on a click; then the address is set
+    by block data (a click at the header with no screen open would break the block)."""
     from ingame_checks import l2
-    l2.SHOTS = SHOTS
-    try:
-        l2.set_address(p, (p[0] + 0.5, Y, p[2] + 2.5), address)
-    except RuntimeError as e:
-        out.append((f'(F6) {label}\'s screen opens for its address (else set as data)', False, str(e)[:200]))
+    to_hand_empty()
+    l2.tp_to((p[0] + 0.5, Y, p[2] + 2.5))
+    ctl('interact', *p, 'up')
+    ctl('wait-for', 'screen', 'container', '--timeout', 5, check=False)
+    time.sleep(0.8)
+    opened = (ctl('state', check=False) or {}).get('screen') == 'container'
+    out.append((f'(F6) {label}\'s screen opens on a click', opened, str((ctl('state', check=False) or {}).get('screen'))))
+    if opened:
+        left, top = (427 - 220) // 2, (240 - 190) // 2
+        raw_shot(f'{label.replace(" ", "_")}_screen')
+        ctl('click-at', left + 110, top - 9)
+        time.sleep(0.3)
+        ctl('type', address, check=False)
+        time.sleep(0.3)
+        raw_shot(f'{label.replace(" ", "_")}_address')
+        ctl('close', check=False)
+        wait_ticks(6)
     if address not in nbt(*p, 'AddressFilter'):
         cmd(f'data merge block {p[0]} {p[1]} {p[2]} {{AddressFilter:"{address}"}}')
-        out.append((f'(F6 workaround) {label}\'s address set by block data', True, nbt(*p, 'AddressFilter')))
+        out.append((f'(F6 workaround) {label}\'s address set by block data', address in nbt(*p, 'AddressFilter'),
+                    nbt(*p, 'AddressFilter')))
 
 
 def schedule_nbt(filt):

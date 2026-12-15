@@ -313,8 +313,8 @@ impl Feature for Shop {
     /// `destroy`: the items on a cloth drop when a player breaks it.
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
         let pos = event.pos;
-        if let Some(level) = host.level(host.dimension())
-            && cloth::is_cloth(&*host, level, pos)
+        let Some(level) = host.players().acting_player().and_then(|p| p.level(&*host)) else { return Flow::Continue };
+        if cloth::is_cloth(&*host, level, pos)
         {
             cloth::drop_items(host, level, pos);
         }
