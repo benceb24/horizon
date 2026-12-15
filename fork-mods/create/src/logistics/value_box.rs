@@ -455,6 +455,9 @@ pub fn filter_allowed(host: &dyn Host, id: &str, stack: &ItemStack) -> bool {
     if id == "create:contraption_controls" {
         return crate::processing::items::HostTags(host).item_in_tag(&item, "create:contraption_controlled");
     }
+    if id == crate::contraptions::more::roller::ID {
+        return crate::contraptions::more::roller::valid_material(host, stack);
+    }
     if id.ends_with("_table_cloth") {
         return !matches!(
             item.as_str(),

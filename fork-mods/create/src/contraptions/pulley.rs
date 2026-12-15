@@ -335,7 +335,8 @@ fn assemble(
     nbt.remove(&STRUCTURE.into());
     if can && !blocks.is_empty() {
         let assembly = StructureAssembly::new(anchor, blocks.clone(), [0.5, 0.5, 0.5])
-            .with_kind("create:pulley");
+            .with_kind("create:pulley")
+            .with_data(super::more::removed::owner_data(pos));
         if let Ok(id) = host.assemble_structure(level, &assembly) {
             nbt.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
             super::actors::start(host, id, nbt);

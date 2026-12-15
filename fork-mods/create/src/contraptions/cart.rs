@@ -126,7 +126,7 @@ fn shortest_angle_diff_hint(current: f64, target: f64, hint: f32) -> f32 {
 }
 
 /// `MinecartSim2020.getRailVec`.
-fn rail_vec(shape: &str) -> [f64; 3] {
+pub(crate) fn rail_vec(shape: &str) -> [f64; 3] {
     let d = std::f64::consts::FRAC_1_SQRT_2;
     match shape {
         "ascending_north" | "ascending_south" | "north_south" => [0.0, 0.0, 1.0],
@@ -171,7 +171,7 @@ fn on_powered_activator(host: &dyn mod_api::Host, level: LevelRef, position: [f6
         && level.block_property(host, at, "powered").as_deref() == Some("true")
 }
 
-fn in_rails(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
+pub(crate) fn in_rails(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3]) -> bool {
     host.block_key(&id_at(host, level, pos))
         .and_then(|k| host.block_in_tag(k, "minecraft:rails"))
         == Some(true)
@@ -200,7 +200,7 @@ fn uuid_tag(uuid: u128) -> Tag {
     )
 }
 
-fn uuid_of(data: &Compound) -> Option<u128> {
+pub(crate) fn uuid_of(data: &Compound) -> Option<u128> {
     match data.get(&"Cart".into()) {
         Some(Tag::IntArray(v)) if v.len() == 4 => Some(
             v.iter()
@@ -586,6 +586,12 @@ fn tick_one(
         }
     }
     state.insert("Yaw".into(), f32_tag(yaw));
+    // The contraption rides its cart (a passenger ticks after its vehicle): its actors work on
+    // where the cart is this tick, not where it was the tick before. On last tick's pose a
+    // drill met a block a tick late and the cart drove 0.45 to 0.63 blocks into it before it
+    // stalled (Create stops it within the tick's motion).
+    let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
+    let _ = host.set_structure_pose(id, StructurePose { position, rotation });
     let stalled = if !rotating || !pause {
         super::actors::tick(host, level, state, super::actors::Drive { bearing: None, mounted: true })
     } else {
@@ -630,8 +636,6 @@ fn tick_one(
     if !stalled {
         power_furnace_cart(host, id, info, cart);
     }
-    let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
-    let _ = host.set_structure_pose(id, StructurePose { position, rotation });
     // The yaw and the motion a stall holds go with the structure (saved with the world). The
     // actors may have changed its data this tick (`Stalled`, `Anim`): build on what it has now.
     let cached = state.get(&"HorizonMotion".into()).cloned();
