@@ -26,6 +26,7 @@ pub mod runtime;
 pub mod search;
 pub mod state;
 pub mod stations;
+pub mod status;
 
 use std::collections::BTreeSet;
 use std::sync::{Once, OnceLock};
@@ -460,6 +461,8 @@ impl crate::features::Feature for Navigation {
     /// After the railway's tick (T6, earlier in the feature order): the scouts' reservations
     /// again, the display data every 100 ticks, and forgetting trains that went.
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
+        // F6: train status and observed train names for display links.
+        status::feed(&*host, level);
         if level.dimension_id() != "minecraft:overworld" {
             return;
         }

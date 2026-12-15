@@ -751,8 +751,44 @@ fn entries(host: &mut dyn ServerHost, src: Source, ctx: &mut Ctx<'_>, max_rows: 
             super::scores::show(host, &name, max)
         }
         Source::DeathCount => super::scores::deaths(host, max),
+        Source::GaugeStatus => gauge_status(&*host, ctx, max),
         _ => Vec::new(),
     }
+}
+
+/// `FactoryGaugeDisplaySource.provideEntries` (F6): each gauge wired to the link, its level in
+/// storage and a status mark in its colour before the item's name.
+fn gauge_status(host: &dyn ServerHost, ctx: &Ctx<'_>, max: usize) -> Vec<(i64, Text)> {
+    use crate::packages::gauge::{behaviour, support};
+    let Some(data) = data_of(host, ctx.level, ctx.link) else { return Vec::new() };
+    let mut out = Vec::new();
+    for at in support::linked_gauges(&data) {
+        if out.len() >= max {
+            break;
+        }
+        let Some(ps) = behaviour::panels_at(host, ctx.level, at.pos) else { continue };
+        let p = ps.get(at.slot);
+        if !p.active {
+            continue;
+        }
+        let stack = p.filter_stack(host);
+        let max_stack = stack.as_ref().and_then(|s| host.max_stack_size(s.item())).unwrap_or(64) as i32;
+        let demand = p.demand(max_stack);
+        let mark = if demand == 0 {
+            " "
+        } else if p.satisfied {
+            "\u{2714}"
+        } else if p.last_promised != 0 {
+            "\u{2191}"
+        } else {
+            "\u{25aa}"
+        };
+        let name = stack.as_ref().map_or_else(|| lit(""), |s| item_name(host, s));
+        // The name is `RESET`: a sibling of the coloured mark, not its child.
+        let text = lit("").append(coloured(lit(format!("{mark} ")), p.ingredient_color(ps.restocker))).append(name);
+        out.push((i64::from(p.last_level), text));
+    }
+    out
 }
 
 /// `valueFirst`.
@@ -926,8 +962,8 @@ pub fn text(host: &mut dyn ServerHost, src: Source, ctx: &mut Ctx<'_>, stats: St
             }
             lines
         }
-        Source::StationSummary | Source::GaugeStatus => vec![Text::literal("")],
-        Source::ListItems | Source::ListFluids | Source::Scoreboard | Source::DeathCount => {
+        Source::StationSummary => vec![Text::literal("")],
+        Source::ListItems | Source::ListFluids | Source::Scoreboard | Source::DeathCount | Source::GaugeStatus => {
             let book = ctx.target == Some(Target::Lectern);
             let rows = stats.rows * if book { 8 } else { 1 };
             let list: Vec<Text> = entries(host, src, ctx, rows).into_iter().map(|(v, n)| join(entry_parts(src, ctx, v, n))).collect();
@@ -986,8 +1022,7 @@ pub fn flap_text(host: &mut dyn ServerHost, src: Source, ctx: &mut Ctx<'_>, stat
             lines
         }
         Source::StationSummary => super::train::summary(ctx, stats),
-        Source::GaugeStatus => Vec::new(),
-        Source::ListItems | Source::ListFluids | Source::Scoreboard | Source::DeathCount => {
+        Source::ListItems | Source::ListFluids | Source::Scoreboard | Source::DeathCount | Source::GaugeStatus => {
             let list = entries(host, src, ctx, stats.rows);
             ctx.flap_int = list.iter().map(|e| e.0).max().unwrap_or(0).clamp(0, i64::from(i32::MAX)) as i32;
             list.into_iter().map(|(v, n)| entry_parts(src, ctx, v, n)).collect()

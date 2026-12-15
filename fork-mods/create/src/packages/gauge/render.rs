@@ -119,6 +119,9 @@ pub fn draw(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         for c in &p.targeted_by {
             draw_path(host, level, draw, o, at, p, ps.restocker, c, glow);
         }
+        for c in &p.targeted_by_links {
+            draw_link_path(host, level, draw, o, at, p, c);
+        }
     }
     draw.keep();
 }
@@ -171,7 +174,7 @@ impl D {
 }
 
 /// `calculatePathDiff`: from the input to the panel, in the panel's frame (y dropped).
-fn path_diff(o: Orientation, to: PanelPos, from: PanelPos) -> [f64; 2] {
+pub(super) fn path_diff(o: Orientation, to: PanelPos, from: PanelPos) -> [f64; 2] {
     let d = [0, 1, 2].map(|i| f64::from(to.pos[i] - from.pos[i]));
     let d = o.dir_to_panel(d);
     [d[0] + f64::from(to.slot.x() - from.slot.x()) * 0.5, d[2] + f64::from(to.slot.y() - from.slot.y()) * 0.5]
@@ -312,5 +315,50 @@ fn draw_path(host: &dyn Host, level: LevelRef, draw: &mut dyn BlockEntityDrawCon
         // The up face, turned half a turn.
         let _ = draw.quad(sprite, [br, tr, tl, bl], uv, 0xFF00_0000 | color);
         draw.pop();
+    }
+}
+
+/// `renderPath` for a link (`targetedByLinks`, F6): dotted green to a display link; to a redstone
+/// link bright red while it acts (a satisfied gauge sending, a powered receiver pausing), dark red
+/// otherwise. A path from a link the gauge feeds runs the other way, its arrow at the link.
+fn draw_link_path(host: &dyn Host, level: LevelRef, draw: &mut dyn BlockEntityDrawContext, o: Orientation, at: PanelPos, p: &Panel, conn: &Conn) {
+    let id = level.block(host, conn.from.pos).map(|b| b.id(host)).unwrap_or_default();
+    let display = id == super::support::DISPLAY_LINK;
+    let redstone = id == super::support::REDSTONE_LINK;
+    if !display && !redstone {
+        return;
+    }
+    let receiver = redstone && level.block_property(host, conn.from.pos, "receiver").as_deref() == Some("true");
+    let reversed = !receiver;
+    let (color, y_offset) = if display {
+        (0x3C9852, 0.0)
+    } else if reversed {
+        (if p.count == 0 { 0x888888 } else if p.satisfied { 0xEF0000 } else { 0x580101 }, 0.5)
+    } else {
+        (if p.redstone_powered { 0xEF0000 } else { 0x580101 }, 0.5)
+    };
+    let dirs = path(host, level, o, at, conn);
+    let sprite = if display { "create:block/factory_panel_dotted_connections" } else { "create:block/factory_panel_connections" };
+    let (mut cx, mut cz) = (0.0f32, 0.0f32);
+    let n = dirs.len();
+    for (i, d) in dirs.iter().enumerate() {
+        if !reversed {
+            cx += d.step().0 as f32 * 0.5;
+            cz += d.step().1 as f32 * 0.5;
+        }
+        let arrow = !display && if reversed { i + 1 == n } else { i == 0 };
+        let shown = if reversed { *d } else { d.opposite() };
+        let (r, uv) = segment(shown, arrow);
+        let y = (y_offset + (d.data() % 2) as f32 * 0.125) / 512.0 + 0.15 / 16.0;
+        let base = [at.slot.x() as f32 * 0.5 + 0.25 + cx, at.slot.y() as f32 * 0.5 + 0.25 + cz];
+        let (x0, z0, x1, z1) = (base[0] + r[0] / 16.0, base[1] + r[1] / 16.0, base[0] + r[2] / 16.0, base[1] + r[3] / 16.0);
+        draw.push();
+        panel_frame(draw, o);
+        let _ = draw.quad(sprite, [[x1, y, z1], [x1, y, z0], [x0, y, z0], [x0, y, z1]], uv, 0xFF00_0000 | color);
+        draw.pop();
+        if reversed {
+            cx += d.step().0 as f32 * 0.5;
+            cz += d.step().1 as f32 * 0.5;
+        }
     }
 }

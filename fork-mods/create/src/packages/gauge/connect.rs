@@ -132,6 +132,14 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
         return Flow::Continue;
     };
     let pos: [i32; 3] = [pos.x, pos.y, pos.z];
+    if let Some(level) = host.local_player().and_then(|p| p.level(&*host))
+        && super::support::is_support(&*host, level, pos)
+    {
+        *guard = None;
+        drop(guard);
+        link_clicked(host, from, pos);
+        return cancel(event);
+    }
     let Some(o) = orientation(&*host, pos) else {
         // `missed`: another block.
         *guard = None;
@@ -178,6 +186,65 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
         let _ = host.play_local_sound(&play, 0);
     }
     cancel(event)
+}
+
+/// `checkForIssues(from, link)` (F6): the link faces the way the gauge does, on its surface,
+/// within 16 blocks.
+fn link_issues(host: &dyn ClientHost, from: PanelPos, link: [i32; 3]) -> Option<&'static str> {
+    let Some(f) = level_panels(host, from.pos) else { return Some("factory_panel.connection_aborted") };
+    if !f.get(from.slot).active {
+        return Some("factory_panel.connection_aborted");
+    }
+    let o = orientation(host, from.pos)?;
+    let level = host.local_player().and_then(|p| p.level(host))?;
+    let facing = level.block_property(host, link, "facing").and_then(|s| crate::kinetics::geometry::Dir::parse(&s));
+    if facing.is_some_and(|d| d != o.connected()) {
+        return Some("factory_panel.same_orientation");
+    }
+    let diff = [0, 1, 2].map(|i| link[i] - from.pos[i]);
+    if diff[axis_of(o.connected())] != 0 {
+        return Some("factory_panel.same_surface");
+    }
+    if diff.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() >= 16.0 * 16.0 {
+        return Some("factory_panel.too_far_apart");
+    }
+    None
+}
+
+/// `onRightClick` on a block with a `FactoryPanelSupportBehaviour` (F6): the link's slot nearest
+/// the gauge becomes its input.
+fn link_clicked(host: &mut dyn ClientHost, from: PanelPos, link: [i32; 3]) {
+    if let Some(issue) = link_issues(&*host, from, link) {
+        say(host, red(issue));
+        deny(&*host);
+        return;
+    }
+    let Some(o) = orientation(&*host, from.pos) else { return };
+    let mut best = None;
+    let mut best_distance = f64::INFINITY;
+    for slot in panel::Slot::ALL {
+        let at = PanelPos { pos: link, slot };
+        let d = super::render::path_diff(o, from, at);
+        let len = d[0] * d[0] + d[1] * d[1];
+        if !(best_distance < len) {
+            best_distance = len;
+            best = Some(at);
+        }
+    }
+    let Some(best) = best else { return };
+    super::screen::send_connect(host, best, from, false);
+    let name = host
+        .local_player()
+        .and_then(|p| p.level(&*host))
+        .and_then(|l| l.block(&*host, link))
+        .map(|b| b.id(&*host))
+        .map(|id| Text::translate(format!("block.{}", id.replace(':', ".")), Vec::new()))
+        .unwrap_or_else(|| Text::literal(""));
+    say(host, green(Text::translate("create.factory_panel.link_connected".to_owned(), vec![name])));
+    if let Some(p) = host.local_player().and_then(|p| p.entity().position(&*host)) {
+        let play = mod_api::SoundPlay::at("minecraft:block.amethyst_block.place", mod_api::SoundSource::Blocks, p).with_volume(0.5).with_pitch(0.5);
+        let _ = host.play_local_sound(&play, 0);
+    }
 }
 
 /// `clientTick`: the hint, and (relocating) the spot under the crosshair.

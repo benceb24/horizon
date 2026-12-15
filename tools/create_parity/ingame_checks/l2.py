@@ -80,6 +80,9 @@ def tp_to(stand):
 
 def place_on(x, y, z, face, stand, sneak=False):
     tp_to(stand)
+    # Turn first: the server places with the look from before `interact` turns the player.
+    ctl('look-at-block', x, y, z, face)
+    time.sleep(0.3)
     if sneak:
         ctl('key', 'shift', 'down')
         time.sleep(0.3)
