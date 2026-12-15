@@ -58,8 +58,28 @@ impl Game<'_> {
                 .flat_map(|(_, m)| m.faces.iter())
                 .next()
                 .map(|f| f.layer)
-        })?;
+        });
+        let Some(layer) = layer else {
+            return Self::fluid_particle_sprite(pack, state);
+        };
         pack.layer_names.get(&layer).cloned()
+    }
+
+    /// The fluid blocks' `particle` textures (`block/water.json`, `block/lava.json`): the fluid
+    /// mesher draws them, so the model catalog has no model for them, but vanilla's
+    /// `TerrainParticle` takes their crumbs from these sprites (water and bubble columns tinted
+    /// by `BlockTintSources.waterParticles`).
+    fn fluid_particle_sprite(pack: &PackResources, state: BlockStateId) -> Option<String> {
+        let sprite = match pack.assets.registry.state(state)?.name.as_str() {
+            "minecraft:water" | "minecraft:bubble_column" => "block/water_still",
+            "minecraft:lava" => "block/lava_still",
+            _ => return None,
+        };
+        let layers = &pack.render.sprite_layers;
+        let layer = layers
+            .get(&format!("minecraft:{sprite}"))
+            .or_else(|| layers.get(sprite))?;
+        pack.layer_names.get(layer).cloned()
     }
 
     pub(super) fn particle_shape(&self, pos: [i32; 3], state: BlockStateId) -> Vec<[f64; 6]> {

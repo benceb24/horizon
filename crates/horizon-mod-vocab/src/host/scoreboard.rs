@@ -50,4 +50,36 @@ pub trait ScoreboardServerHost {
     /// no team. False for a stale team and on a client.
     #[access(WorldOnly)]
     fn team_remove(&mut self, team: TeamRef) -> bool;
+    /// Side: server.
+    /// The objective `name` of the world's scoreboard (`Scoreboard.getObjective`): its criteria
+    /// and display name. None when there is none and on a client.
+    #[access(WorldOnly)]
+    fn score_objective(&self, name: &str) -> Option<ScoreObjective>;
+    /// Side: server.
+    /// Every holder's score on objective `name` (`Scoreboard.listPlayerScores`), in the
+    /// scoreboard's holder order: what `/scoreboard players list` and a display board read.
+    /// Empty for an unknown objective and on a client.
+    #[access(WorldOnly)]
+    fn objective_scores(&self, name: &str) -> Vec<ScoreValue>;
+    /// Side: server.
+    /// `Scoreboard.addObjective`, as `/scoreboard objectives add <name> <criteria>
+    /// <display_name>`, with a plain-text display name: a new objective, saved with the world and sent to clients with the next
+    /// tick's scoreboard sync. Ok(false) when an objective of that name exists (it is left as
+    /// it is). `Invalid` for an unknown criteria or a name that is empty, has a space or could
+    /// not be saved; `Unavailable` on a client.
+    #[access(WorldOnly)]
+    fn add_score_objective(
+        &mut self,
+        name: &str,
+        criteria: &str,
+        display_name: &str,
+    ) -> Result<bool, ScoreError>;
+    /// Side: server.
+    /// `ScoreAccess.set`, as `/scoreboard players set <holder> <objective> <value>`: the
+    /// holder's score on the objective, made when missing. Clients get it with the next tick's
+    /// scoreboard sync. `UnknownObjective`, `ReadOnly` for a read-only criteria (`health`),
+    /// `UnknownHolder`, `Unavailable` on a client.
+    #[access(WorldOnly)]
+    fn set_score(&mut self, objective: &str, holder: ScoreHolder, value: i32)
+    -> Result<(), ScoreError>;
 }

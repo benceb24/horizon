@@ -942,6 +942,9 @@ enum Tint {
     Foliage,
     DryFoliage,
     Water,
+    /// `BlockTintSources.waterParticles` (water, bubble columns): none in the world, the
+    /// biome's water colour on its terrain particles.
+    WaterParticles,
     Constant(u32),
     Redstone(u8),
     Stem(u8),
@@ -1211,7 +1214,9 @@ fn stem_color(age: u8) -> u32 {
 /// `BlockTintSource.color(state)` of a vanilla tint: `grass` is `GrassColor.getDefaultColor()`.
 fn default_color(tint: Tint, grass: u32) -> Option<u32> {
     Some(match tint {
-        Tint::None | Tint::SugarCane | Tint::Water | Tint::Mod(_) => return None,
+        Tint::None | Tint::SugarCane | Tint::Water | Tint::WaterParticles | Tint::Mod(_) => {
+            return None;
+        }
         Tint::Grass | Tint::GrassBlock | Tint::TallGrassUpper => grass & 0xFF_FFFF,
         Tint::Foliage => 0x48_B518,
         Tint::DryFoliage => 0x5C_3C32,
@@ -1224,7 +1229,7 @@ fn default_color(tint: Tint, grass: u32) -> Option<u32> {
 /// The [`TintSource`] a vanilla tint colours a face with in the world.
 fn source_of(tint: Tint) -> Option<TintSource> {
     Some(match tint {
-        Tint::None | Tint::Mod(_) => return None,
+        Tint::None | Tint::WaterParticles | Tint::Mod(_) => return None,
         Tint::Grass | Tint::GrassBlock | Tint::TallGrassUpper | Tint::SugarCane => {
             TintSource::Grass
         }
@@ -1241,7 +1246,7 @@ fn source_of(tint: Tint) -> Option<TintSource> {
 /// for an untinted (-1) layer.
 fn world_tint(tint: Tint, tints: &mut Tints, [x, y, z]: [i32; 3]) -> Option<u32> {
     Some(match tint {
-        Tint::None | Tint::Mod(_) => return None,
+        Tint::None | Tint::WaterParticles | Tint::Mod(_) => return None,
         Tint::Grass | Tint::GrassBlock | Tint::SugarCane => tints.get(Resolver::Grass, x, y, z),
         Tint::TallGrassUpper => tints.get(Resolver::Grass, x, y, z),
         Tint::Foliage => tints.get(Resolver::Foliage, x, y, z),
@@ -1326,7 +1331,7 @@ impl MeshTables {
                 "leaf_litter" => ([Tint::DryFoliage; 2], 1),
                 "water_cauldron" => ([Tint::Water; 2], 1),
                 // Their in-world colour is the particle-only source's -1.
-                "water" | "bubble_column" => ([Tint::None; 2], 1),
+                "water" | "bubble_column" => ([Tint::WaterParticles; 2], 1),
                 "redstone_wire" => ([Tint::Redstone(prop("power")); 2], 1),
                 "attached_melon_stem" | "attached_pumpkin_stem" => {
                     ([Tint::Constant(0xE0_C71C); 2], 1)
@@ -1686,6 +1691,9 @@ impl MeshTables {
             let tint = info.tints[(index as usize).min(1)];
             if particle && tint == Tint::GrassBlock {
                 return None;
+            }
+            if particle && tint == Tint::WaterParticles {
+                return Some(tints.water(x, y, z));
             }
             return world_tint(tint, tints, pos);
         };

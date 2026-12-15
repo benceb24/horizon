@@ -730,6 +730,18 @@ impl Game<'_> {
         };
         // Level.isThundering: a thunder level above 0.9 where the sky is open.
         let thundering = self.can_have_weather() && world.weather.levels(1.0).1 > 0.9;
+        // Mod blocks' own `Block.animateTick` (`block_animate_tick`): the picks that land on a
+        // state a part listens to, heard once the vanilla effects are done.
+        let mod_picked = std::cell::RefCell::new(Vec::new());
+        let mod_animate = |state: horizon_world::registry::BlockStateId, pos: [i32; 3]| {
+            if crate::game::api_values::block_state::block_listens(
+                mod_api::HookId::BlockAnimateTick,
+                state,
+            ) {
+                mod_picked.borrow_mut().push((state, pos));
+            }
+        };
+        let mod_listens = mod_api::__private::has_scoped_hook(mod_api::HookId::BlockAnimateTick);
         let ctx = AnimateContext {
             enchant_power: &self.ambience.enchant_power,
             world,
@@ -747,6 +759,7 @@ impl Game<'_> {
             gateway_particles: &gateway_particles,
             thundering,
             ultrawarm: self.dimension_type().water_evaporates,
+            mod_animate: mod_listens.then_some(&mod_animate as &dyn Fn(_, _)),
         };
         if let Some(e) = eye {
             let block = [
@@ -853,6 +866,12 @@ impl Game<'_> {
             );
         }
         laps.lap("tp_rain_campfire");
+        for (state, pos) in mod_picked.take() {
+            self.native_block_animate_tick(
+                state,
+                horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+            );
+        }
     }
 
     /// A server's client's `ParticleEngine.tick`, while the level runs normally: in

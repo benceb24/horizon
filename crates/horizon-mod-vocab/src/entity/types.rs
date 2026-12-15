@@ -1869,3 +1869,66 @@ impl NoBackend for TeamError {
         Self::Unavailable
     }
 }
+
+/// An objective of the world's scoreboard, read with `ScoreboardServerHost::score_objective`.
+#[derive(Clone, Debug, PartialEq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub struct ScoreObjective {
+    /// Its name (`Objective.getName`).
+    pub name: String,
+    /// Its criteria (`ObjectiveCriteria.getName`): `dummy`, `deathCount`, `minecraft.mined:minecraft.stone`.
+    pub criteria: String,
+    /// Its display name (`Objective.getDisplayName`).
+    pub display_name: Text,
+}
+
+impl ScoreObjective {
+    /// An objective from its parts. For the game and for tests.
+    pub fn new(name: String, criteria: String, display_name: Text) -> Self {
+        Self {
+            name,
+            criteria,
+            display_name,
+        }
+    }
+}
+
+/// One holder's score on an objective, read with `ScoreboardServerHost::objective_scores`.
+#[derive(Clone, Debug, PartialEq, Eq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub struct ScoreValue {
+    /// The scoreboard's key for the holder (`ScoreHolder.getScoreboardName`): a player's
+    /// name, another entity's UUID as text, or a name as written.
+    pub holder: String,
+    /// The score.
+    pub value: i32,
+}
+
+impl ScoreValue {
+    /// A score from its parts. For the game and for tests.
+    pub fn new(holder: String, value: i32) -> Self {
+        Self { holder, value }
+    }
+}
+
+/// Why a scoreboard objective or score call was refused. Nothing changes then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub enum ScoreError {
+    /// On a client, or the host has no game backend (for example, a mod test double).
+    Unavailable,
+    /// No objective of that name.
+    UnknownObjective,
+    /// A criteria the game doesn't know, or an objective name that is empty, has a space or
+    /// could not be saved.
+    Invalid,
+    /// The objective's criteria is read-only (`health`, `food`, ...): commands can't set it either.
+    ReadOnly,
+    /// The holder is not a player or entity the scoreboard can key, or is not there.
+    UnknownHolder,
+}
+impl NoBackend for ScoreError {
+    fn no_backend() -> Self {
+        Self::Unavailable
+    }
+}

@@ -1,0 +1,3 @@
+ids = ["method:MovingStructuresServerHost::set_structure_block"]
+why = "A carried block changes look and collision while it moves: Create's train and elevator doors open on the carriage."
+migrate = "Additive. Call set_structure_block(id, &CarriedBlock::new(local, state, nbt)) for a block the structure carries."

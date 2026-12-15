@@ -1,0 +1,3 @@
+ids = ["method:ScoreboardServerHost::score_objective", "method:ScoreboardServerHost::objective_scores", "method:ScoreboardServerHost::add_score_objective", "method:ScoreboardServerHost::set_score", "type:ScoreObjective", "type:ScoreValue", "type:ScoreError"]
+why = "Mods read and write the world's scoreboard: Create's display link shows an objective's scores and counts deaths on display boards, without running /scoreboard commands and parsing their English replies."
+migrate = "Additive. Read with score_objective / objective_scores and write with add_score_objective / set_score on the server host."

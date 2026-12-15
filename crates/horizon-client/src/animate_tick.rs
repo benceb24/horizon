@@ -480,6 +480,9 @@ pub struct AnimateContext<'a> {
     pub thundering: bool,
     /// The dimension has `water_evaporates` and drips lava from dripstone (the Nether).
     pub ultrawarm: bool,
+    /// Told each picked block and its state, for mod blocks' own `Block.animateTick`
+    /// (the game's `block_animate_tick` hook); it decides which states it wants.
+    pub mod_animate: Option<&'a dyn Fn(BlockStateId, [i32; 3])>,
 }
 
 /// `ClientLevel.getMarkerParticleTarget`: only the selected main-hand item counts.
@@ -665,6 +668,9 @@ fn animate_at(
     // A Polytone block modifier's `disable_particles` stops the block's own animate tick.
     if !engine.polytone_disables_particles(state) {
         block_animate_tick(tables, engine, ctx, state, pos, center);
+        if let Some(mod_animate) = ctx.mod_animate {
+            mod_animate(state, pos);
+        }
     }
     // Resource packs' Polytone block emitters (#11486): nothing without such a pack.
     if level {
@@ -2292,6 +2298,7 @@ mod tests {
                 gateway_particles: &no_gateway,
                 thundering: false,
                 ultrawarm: false,
+                mod_animate: None,
                 enchant_power: &EnchantPower::default(),
             };
             let mut engine = ParticleEngine::new(

@@ -7,7 +7,7 @@ use mod_api::{ScoreHolder, TeamColor, TeamError, TeamRef};
 /// UTF-8 form (U+0000 as two bytes, a character past the basic plane as a surrogate pair of three bytes each)
 /// exceeds 65535 bytes, so a team or a holder named by it could not be loaded under that name; and the
 /// team packet's own limit of 32767 UTF-16 units.
-fn saves_intact(text: &str) -> bool {
+pub(super) fn saves_intact(text: &str) -> bool {
     // The team packet writes a name and a holder as strings of at most 32767 UTF-16 units; a longer one is
     // refused by the client, which then misses the team or the membership.
     if text.encode_utf16().count() > 32_767 {
@@ -60,7 +60,7 @@ impl Game<'_> {
         self.score.board.team(name).map(|_| name.to_owned())
     }
     /// What the scoreboard keys a holder by: a player's name, an entity's UUID, a name as written.
-    fn holder_key(&mut self, holder: &ScoreHolder) -> Option<String> {
+    pub(super) fn holder_key(&mut self, holder: &ScoreHolder) -> Option<String> {
         let key = match holder {
             ScoreHolder::Player(player) => self.player_name(*player)?,
             ScoreHolder::Entity(entity) => {
