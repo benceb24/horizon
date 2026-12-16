@@ -1238,11 +1238,22 @@ def survival_walk(out):
     cmd(f'setblock {x + 10} {Y + 1} {z + 8} minecraft:stone')
     cmd(f'tp @s {x + 10.5} {Y + 2} {z + 8.5}')
     time.sleep(0.5)
+    # A throw can miss (the stack bounces off the rim onto the floor; then the crank loop below
+    # saw no zinc and stopped at once): wait until it is in, else pick it up and throw again.
     for item in ('minecraft:copper_ingot', 'create:zinc_ingot'):
-        to_hand(item, 4)
-        ctl('look-at', basin[0] + 0.5, basin[1] + 0.5, basin[2] + 0.6)
-        ctl('drop', 'all')
-        wait_ticks(10)
+        for _ in range(3):
+            to_hand(item, 4)
+            ctl('look-at', basin[0] + 0.5, basin[1] + 0.5, basin[2] + 0.5)
+            ctl('drop', 'all')
+            end = time.time() + 4
+            while time.time() < end and item.split(':')[1] not in nbt(*basin):
+                time.sleep(0.2)
+            if item.split(':')[1] in nbt(*basin):
+                break
+            ctl('collect', 6, check=False)
+            wait_ticks(10)
+            cmd(f'tp @s {x + 10.5} {Y + 2} {z + 8.5}')
+            time.sleep(0.5)
     # The rest is reached from a step up.
     cmd(f'fill {x + 10} {Y} {z + 6} {x + 10} {Y + 2} {z + 6} minecraft:stone')
     cmd(f'tp @s {x + 10.5} {Y + 3} {z + 6.5}')
@@ -1263,8 +1274,12 @@ def survival_walk(out):
         crank((x + 11, Y + 4, z + 9), 10)
         if 'zinc_ingot' not in nbt(*basin):
             break
+    contents = f'basin {nbt(*basin)[:300]} | mixer {nbt(x + 10, Y + 3, z + 9)[:300]}'
     take_back(basin, None)
-    got(f'brass ingots (heated mixing; {setup})', 'create:brass_ingot', count_of('create:brass_ingot'))
+    made = count_of('create:brass_ingot')
+    if made <= 0:
+        setup.append(contents)
+    got(f'brass ingots (heated mixing; {setup})', 'create:brass_ingot', made)
 
     # Electron tubes: rose quartz polished with sand paper in the other hand.
     craft(table, 'minecraft:paper', 1, tags)

@@ -98,6 +98,38 @@ pub fn connect_link(host: &mut dyn ServerHost, level: LevelRef, to: PanelPos, fr
     });
 }
 
+/// Links broken (`FactoryPanelSupportBehaviour.destroy`): their position and the panels they were
+/// wired to, for the gauges' level tick.
+static REMOVED_LINKS: std::sync::Mutex<Vec<([i32; 3], Vec<PanelPos>)>> = std::sync::Mutex::new(Vec::new());
+
+/// A link block entity with data `nbt` was broken at `pos` (its `pre_remove_side_effects`).
+pub fn link_removed(pos: [i32; 3], nbt: &Compound) {
+    let panels = linked_gauges(nbt);
+    if !panels.is_empty() {
+        REMOVED_LINKS.lock().unwrap().push((pos, panels));
+    }
+}
+
+/// `destroy`: each loaded panel the broken links fed forgets them (`targetedByLinks.remove`) and
+/// tells its clients (`notifyUpdate`). The queue has no level: a link still there (another level's
+/// position) is skipped.
+pub fn forget_removed_links(host: &mut dyn ServerHost, level: LevelRef) {
+    let removed = std::mem::take(&mut *REMOVED_LINKS.lock().unwrap());
+    for (link, panels) in removed {
+        if is_support(&*host, level, link) {
+            continue;
+        }
+        for at in panels {
+            if !level.is_loaded(&*host, at.pos) {
+                continue;
+            }
+            let _ = behaviour::edit(host, level, at.pos, |_, ps| {
+                ps.get_mut(at.slot).targeted_by_links.retain(|c| c.from.pos != link);
+            });
+        }
+    }
+}
+
 /// `shouldPanelBePowered` of the link at `pos`: a receiver hearing a signal. None when the link
 /// isn't loaded or is gone (Create then leaves the panel as it is).
 fn link_powers(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<bool> {

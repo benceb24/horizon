@@ -94,6 +94,12 @@ impl BlockPart for LinkEntity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for LinkEntity {
+    /// `FactoryPanelSupportBehaviour.destroy`: the gauges wired to it forget it.
+    fn pre_remove_side_effects(&self, _level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::PreRemoveSideEffectsEvent<'_>) {
+        let p = event.pos;
+        crate::packages::gauge::support::link_removed([p.x, p.y, p.z], &event.entity.nbt);
+    }
+
     fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
     }

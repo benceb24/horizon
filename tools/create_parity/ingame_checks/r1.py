@@ -294,8 +294,12 @@ def check_analog_lever():
     wait_ticks(20)
     wire = block(lv[0] + 1, Y, lv[2])
     out.append(('more clicks stop at 15', 'power=15' in wire, wire))
+    # Aim again once crouched: the eye drops 0.35, so the old aim would hit the floor in front
+    # (the same check bug E1 found for R1-2).
     ctl('key', 'shift', 'down')
-    time.sleep(0.2)
+    time.sleep(0.6)
+    ctl('look-at', lv[0] + 0.5, Y + 0.15, lv[2] + 0.5)
+    time.sleep(0.3)
     for _ in range(15):
         ctl('mouse', 'right', 'click')
         time.sleep(0.2)
