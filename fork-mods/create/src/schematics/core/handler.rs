@@ -533,6 +533,13 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
     }
     let sneaking = host.local_player().and_then(|p| p.entity().is_shift_key_down(&*host)).unwrap_or(false);
     if sneaking {
+        // `SchematicItem.onItemUse`: sneak-use in the main hand with a written schematic opens
+        // `SchematicEditScreen`.
+        let written = super::held(&*host, super::SCHEMATIC).is_some_and(|s| Item::of(&s).file.is_some());
+        if written && event.hand == mod_api::Hand::Main {
+            super::edit_screen::request();
+            return true;
+        }
         return false;
     }
     // A use on a schematicannon or deployer goes to the block.
@@ -1031,6 +1038,42 @@ pub fn item_tooltip(host: &dyn ClientHost, event: &mut mod_api::ItemTooltipEvent
 
 // The edit screen (`SchematicEditScreen`) isn't ported yet: the screen hooks below stand aside.
 pub fn screen_render(_host: &dyn ClientHost, _event: &mut mod_api::ScreenRenderPostEvent<'_>) {}
+
+/// `SchematicEditScreen.init`: the anchor (the deployed one, else the player's block), the
+/// settings and the schematic's name, when a schematic is active.
+pub fn edit_start(host: &dyn ClientHost) -> Option<([i32; 3], Settings, String)> {
+    let player = host.local_player()?;
+    let at = player.entity().position(host)?;
+    with(|h| {
+        if !h.active {
+            return None;
+        }
+        let anchor = if h.deployed {
+            h.tf.anchor()
+        } else {
+            [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]
+        };
+        let name = h.displayed.clone().unwrap_or_default();
+        Some((anchor, h.tf.settings(), name))
+    })
+}
+
+/// `SchematicEditScreen.removed` with valid fields: deployed at `anchor` with `settings`.
+pub fn edit_apply(host: &dyn ClientHost, anchor: [i32; 3], settings: Settings) {
+    with(|h| {
+        if !h.active {
+            return;
+        }
+        h.tf = Transformation::new(anchor, settings, h.size);
+        h.hologram = None;
+        // `deploy`: every tool once deployed.
+        if !h.deployed {
+            h.deployed = true;
+            set_tools(h, Tool::all(creative(host)));
+        }
+        mark_dirty(h);
+    });
+}
 
 pub fn screen_mouse_pressed(_host: &dyn ClientHost, _event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> bool {
     false

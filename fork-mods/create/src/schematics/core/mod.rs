@@ -21,6 +21,7 @@
 //! `horizon-mod-data/create/uploaded_schematics/<player>/`. Both hold the same gzip NBT files
 //! Java Create writes, so files copy between them unchanged.
 
+pub mod edit_screen;
 pub mod files;
 pub mod handler;
 pub mod printer;
@@ -324,6 +325,7 @@ impl crate::features::Feature for Schematics {
     fn client_tick(&self, host: &mut dyn ClientHost) {
         files::client_tick(host);
         quill::client_tick(host);
+        edit_screen::client_tick(host);
         handler::client_tick(host);
         table_screen::client_tick(host);
     }
@@ -370,12 +372,13 @@ impl crate::features::Feature for Schematics {
 
     fn screen_render(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
         quill::screen_render(host, event);
+        edit_screen::screen_render(host, event);
         handler::screen_render(host, event);
         table_screen::screen_render(host, event);
     }
 
     fn screen_mouse_pressed(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-        if quill::mouse_pressed(host, event) || handler::screen_mouse_pressed(host, event) || table_screen::mouse_pressed(host, event) {
+        if quill::mouse_pressed(host, event) || edit_screen::mouse_pressed(host, event) || handler::screen_mouse_pressed(host, event) || table_screen::mouse_pressed(host, event) {
             event.cancelled = true;
             return Flow::Cancel;
         }
@@ -383,7 +386,7 @@ impl crate::features::Feature for Schematics {
     }
 
     fn screen_mouse_scrolled(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
-        if handler::screen_scrolled(host, event) || table_screen::scrolled(host, event) {
+        if edit_screen::scrolled(host, event) || handler::screen_scrolled(host, event) || table_screen::scrolled(host, event) {
             event.cancelled = true;
             return Flow::Cancel;
         }
@@ -391,7 +394,7 @@ impl crate::features::Feature for Schematics {
     }
 
     fn screen_key_pressed(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenKeyPressedPreEvent<'_>) -> Flow {
-        if quill::key_pressed(host, event) || handler::screen_key_pressed(host, event) {
+        if quill::key_pressed(host, event) || edit_screen::key_pressed(host, event) || handler::screen_key_pressed(host, event) {
             event.cancelled = true;
             return Flow::Cancel;
         }
@@ -399,7 +402,7 @@ impl crate::features::Feature for Schematics {
     }
 
     fn screen_char_typed(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenCharTypedPreEvent<'_>) -> Flow {
-        if quill::char_typed(host, event) || handler::screen_char_typed(host, event) {
+        if quill::char_typed(host, event) || edit_screen::char_typed(host, event) || handler::screen_char_typed(host, event) {
             event.cancelled = true;
             return Flow::Cancel;
         }
