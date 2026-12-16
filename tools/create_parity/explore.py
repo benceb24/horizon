@@ -1387,8 +1387,10 @@ def zinc_to_train(s):
            f'speed {speed(bx, Y, bz)} {block(bx, Y, bz)}')
     cmd(f'setblock {bx + 1} {Y + 2} {bz} create:creative_motor[facing=east]{{ScrollValue:64}}')
     cmd(f'setblock {bx + 2} {Y + 2} {bz} create:shaft[axis=x]')
-    cmd(f'setblock {bx + 3} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]')
-    cmd(f'setblock {bx + 4} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]')
+    # Mode USE, as a deployer placed from the item starts. (Without data the port's deployer punches,
+    # Create's uses: REPORT-3 fix list.)
+    cmd(f'setblock {bx + 3} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]{{Mode:"USE"}}')
+    cmd(f'setblock {bx + 4} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]{{Mode:"USE"}}')
     cmd(f'setblock {bx + 5} {Y + 2} {bz} create:shaft[axis=x]')
     cmd(f'setblock {bx + 6} {Y + 2} {bz} create:mechanical_press[facing=east]')
     wait_ticks(5)
@@ -1404,14 +1406,24 @@ def zinc_to_train(s):
     report(s, None, 'deployers after the hand is set', [nbt(bx + dx, Y + 2, bz, 'HeldItem') for dx in (3, 4)])
     tracks_before = count_of('create:track')
     for _ in range(3):
+        # As q3's track_line: the player stands on a barrier over the west end, drops the stack and steps
+        # off the line. (Standing on the belt, they ride it to the end with the slabs and pick them up.)
         to_hand('minecraft:stone_slab', 20)
+        cmd(f'setblock {bx} {Y + 1} {bz} minecraft:barrier')
         cmd(f'tp @s {bx + 0.5} {Y + 2} {bz + 0.5}')
+        time.sleep(0.4)
         ctl('look', 0, 90)
         time.sleep(0.3)
+        held = ctl('state', check=False).get('held')
         ctl('drop', 'all')
+        wait_ticks(5)
+        report(s, None, 'the drop: held item, slabs left, items on the barrier',
+               f'{held} {count_of("minecraft:stone_slab")} {all_items_near(bx, Y + 1, bz, 2)}')
+        cmd(f'setblock {bx} {Y + 1} {bz} minecraft:air')
+        cmd(f'tp @s {bx + 4.5} {Y} {bz + 3.5}')
         wait_ticks(200)
         report(s, None, 'the belt line mid-run (belt speed; items on it; deployer states)',
-               f'{speed(bx, Y, bz)} {nbt(bx, Y, bz, "Items")[:300]} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
+               f'{speed(bx, Y, bz)} {nbt(bx, Y, bz, "Inventory")[:300]} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
     # Until the slabs are used up: tracks come off the east end; collect them until none come for 400 ticks.
     last, still = -1, 0
     for _ in range(30):
@@ -2147,6 +2159,60 @@ def schematic_chest_print(s):
     if anchor:
         items = nbt(anchor[0] + 1, anchor[1], anchor[2], 'Items')
         report(s, 'diamond' not in items, 'the printed chest is empty (no items copied)', f'{block(anchor[0] + 1, anchor[1], anchor[2])} {items[:120]}')
+
+
+
+@scene('adv')
+def belt_drop_standing(s):
+    """A survival player standing on a running belt drops 20 slabs at their feet (C5's stand): Create's
+    belt takes an item that lands on it (BeltBlock.updateEntityAfterFallOn), so they ride off before
+    the 40-tick pickup delay ends and the player doesn't get them back."""
+    x, z = 2100, ADV_Z
+    arena(x, z)
+    bx, bz = x + 2, z + 6
+    cmd(f'setblock {bx} {Y} {bz - 1} create:creative_motor[facing=south]{{ScrollValue:-32}}')
+    cmd(f'setblock {bx} {Y} {bz} create:shaft[axis=z]')
+    cmd(f'setblock {bx + 8} {Y} {bz} create:shaft[axis=z]')
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd('give @s create:belt_connector 1')
+    wait_ticks(5)
+    to_hand('create:belt_connector')
+    click_face(bx, Y, bz, face='south', stand=(bx + 0.5, Y, bz + 2.5))
+    click_face(bx + 8, Y, bz, face='south', stand=(bx + 8.5, Y, bz + 2.5))
+    cmd(f'setblock {bx + 9} {Y} {bz} minecraft:chest[facing=west]')
+    wait_ticks(10)
+    report(s, speed(bx, Y, bz) != 0 and 'belt' in block(bx + 4, Y, bz), 'a running belt', f'{speed(bx, Y, bz)} {block(bx, Y, bz)}')
+    for how in ('standing on the belt', 'on a barrier above it'):
+        cmd('clear @s minecraft:stone_slab')
+        cmd('give @s minecraft:stone_slab 20')
+        if how.startswith('on a barrier'):
+            cmd(f'setblock {bx + 1} {Y + 1} {bz} minecraft:barrier')
+            cmd(f'tp @s {bx + 1.5} {Y + 2} {bz + 0.5}')
+        else:
+            cmd(f'tp @s {bx + 1.5} {Y + 2} {bz + 0.5}')
+        time.sleep(0.6)
+        to_hand('minecraft:stone_slab', 20)
+        ctl('look', 0, 90)
+        time.sleep(0.3)
+        ctl('drop', 'all')
+        wait_ticks(15)
+        inv = ' '.join(nbt(bx + i, Y, bz, 'Inventory') for i in (0,))
+        ents = all_items_near(bx + 4, Y, bz, 6)
+        pos = ctl('state', check=False).get('player', {}).get('position')
+        report(s, None, f'{how}: 15 ticks after the drop (belt inventory; item entities; player)',
+               f'{inv[:200]} | {ents} | {pos}')
+        wait_ticks(60)
+        back = count_of('minecraft:stone_slab')
+        cmd(f'setblock {bx + 1} {Y + 1} {bz} minecraft:air')
+        cmd(f'tp @s {bx + 4.5} {Y} {bz + 3.5}')
+        wait_ticks(200)
+        chest = nbt(bx + 9, Y, bz, 'Items')
+        report(s, back == 0, f'{how}: the belt takes the slabs, the player does not get them back',
+               f'player has {back}; chest {chest[:120]}; floor {all_items_near(bx + 4, Y, bz, 8)}')
+        cmd(f'data merge block {bx + 9} {Y} {bz} {{Items:[]}}')
+        cmd('kill @e[type=item,distance=..20]')
+    cmd('gamemode creative')
 
 
 def math_floor(v):
