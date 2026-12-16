@@ -380,6 +380,76 @@
           "r": 4
         }
       ]
+    },
+    {
+      "name": "hose_drains_into_grown_tank",
+      "what": "As hose_drains_two_sources, but the one-block tank is grown into a 2x1x2 tank by fill keep after the pump runs (as the in-game check does).",
+      "setup": [
+        "fill @(-1,0,0) @(-1,0,1) minecraft:stone",
+        "fill @(1,0,0) @(1,0,1) minecraft:stone",
+        "setblock @(0,0,-1) minecraft:stone",
+        "setblock @(0,0,2) minecraft:stone",
+        "setblock @(0,3,0) create:hose_pulley[facing=north]",
+        "setblock @(1,3,0) create:creative_motor[facing=west]{ScrollValue:-64}",
+        "setblock @(-1,3,0) create:mechanical_pump[facing=west]",
+        "setblock @(-1,4,0) create:cogwheel[axis=x]",
+        "setblock @(-2,4,0) create:creative_motor[facing=east]{ScrollValue:64}",
+        "setblock @(-2,3,0) create:fluid_tank"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "fill @(-3,3,-1) @(-2,3,0) create:fluid_tank keep"
+        },
+        {
+          "cmd": "fill @(0,0,0) @(0,0,1) minecraft:water"
+        },
+        {
+          "tick": 200
+        },
+        {
+          "probe": "drained water (player tank)",
+          "fluids": [
+            -2,
+            3,
+            0
+          ]
+        },
+        {
+          "probe": "drained water (corner)",
+          "fluids": [
+            -3,
+            3,
+            -1
+          ]
+        },
+        {
+          "probe": "source under hose",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "source beside hose",
+          "block": [
+            0,
+            0,
+            1
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        }
+      ]
     }
   ]
 }

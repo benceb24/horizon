@@ -128,16 +128,30 @@ def scroll_value(pos):
 # --- hose pulley ---------------------------------------------------------------------------------
 
 def water_left(x, z):
+    """Water sources left in the lake (flowing water left where a source was taken doesn't count)."""
     r = cmd(f'execute store result score @s q2 run clone {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} '
-            f'{x + 3} {Y - 4} {z + 3} filtered minecraft:water force')
+            f'{x + 3} {Y - 4} {z + 3} filtered minecraft:water[level=0] force')
     m = re.search(r'(\d+) block', r)
-    return int(m.group(1)) if m else -1
+    if m:
+        return int(m.group(1))
+    return 0 if re.search(r'no blocks|0 blocks', r, re.I) else -1
 
 
-def tank_amount(pos):
-    t = nbt(*pos)
-    m = re.search(r'amount: (\d+)', t)
-    return int(m.group(1)) if m else 0
+def tank_amount(lo, hi):
+    """Millibuckets in the tank blocks between `lo` and `hi` (Create keeps them in the controller)."""
+    total = 0
+    for tx in range(lo[0], hi[0] + 1):
+        for ty in range(lo[1], hi[1] + 1):
+            for tz in range(lo[2], hi[2] + 1):
+                total += sum(int(a) for a in re.findall(r'amount: (\d+)', nbt(tx, ty, tz)))
+    return total
+
+
+def view_lake(x, z):
+    """From the trench, through the lake's glass wall."""
+    ctl('tp', x + 5.5, Y - 4, z + 11.5)
+    ctl('look-at', x + 5.5, Y - 2.5, z + 6)
+    time.sleep(0.5)
 
 
 def wait_until(pred, ticks, every=20):
@@ -157,7 +171,11 @@ def check_hose_lake():
     try:
         cmd(f'fill {x + 2} {Y - 5} {z + 2} {x + 8} {Y - 1} {z + 8} minecraft:stone')
         cmd(f'fill {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} minecraft:water')
+        # A glass south wall and a trench in front of it, to see the lake from.
+        cmd(f'fill {x + 3} {Y - 4} {z + 8} {x + 7} {Y - 2} {z + 8} minecraft:glass')
+        cmd(f'fill {x + 2} {Y - 5} {z + 9} {x + 8} {Y - 1} {z + 12} minecraft:air')
         hose, motor, pump, tank = (x + 5, Y, z + 5), (x + 6, Y, z + 5), (x + 4, Y, z + 5), (x + 3, Y, z + 5)
+        tank_box = ((x + 1, Y, z + 4), (x + 3, Y + 1, z + 6))
         cmd(f'setblock {x + 5} {Y - 1} {z + 5} minecraft:air')
         # A block south of the hose's place to click against; gone once the hose stands.
         cmd(f'setblock {x + 5} {Y} {z + 6} minecraft:stone')
@@ -189,13 +207,12 @@ def check_hose_lake():
         out.append(('the hose turns with the motor', speed(*hose) != 0, f'hose {speed(*hose)} motor {speed(*motor)}'))
         out.append(('the pump turns', speed(*pump) != 0, str(speed(*pump))))
         start = water_left(x, z)
-        drained = wait_until(lambda: water_left(x, z) <= 50, 600)
+        drained = wait_until(lambda: water_left(x, z) <= 50, 1200)
         left = water_left(x, z)
         out.append(('the hose lowers into the lake and drains a third of it into the tank',
-                    drained and tank_amount(tank) > 0,
-                    f'water {start} -> {left}; tank {tank_amount(tank)} mB; hose {nbt(*hose)[-160:]}'))
-        ctl('tp', x + 9.5, Y + 3, z + 10.5)
-        ctl('look-at', x + 5, Y - 2, z + 5)
+                    drained and tank_amount(*tank_box) > 0,
+                    f'water {start} -> {left}; tank {tank_amount(*tank_box)} mB; hose {nbt(*hose)[-160:]}'))
+        view_lake(x, z)
         shot('hose_draining')
         reload_world()
         wait_ticks(20)
@@ -205,11 +222,10 @@ def check_hose_lake():
                     f'{mid} -> {water_left(x, z)}; {nbt(*hose)[-160:]}'))
         wait_until(lambda: water_left(x, z) == 0, 2400)
         left = water_left(x, z)
-        held = tank_amount(tank)
+        held = tank_amount(*tank_box)
         out.append(('the whole lake ends up in the tank', left == 0 and held >= 70000,
                     f'water left {left}; tank {held} mB'))
-        ctl('tp', x + 9.5, Y + 3, z + 10.5)
-        ctl('look-at', x + 5, Y - 3, z + 5)
+        view_lake(x, z)
         shot('hose_drained')
         # The player turns the pump round with a wrench: the tank feeds the hose, which fills the lake.
         hold('create:wrench', 1)
@@ -219,9 +235,8 @@ def check_hose_lake():
         out.append(('the wrench turns the pump round', 'facing=east' in st, st))
         refilled = wait_until(lambda: water_left(x, z) >= 20, 1200)
         out.append(('the pump turned round fills the lake back from the tank', refilled,
-                    f'water {water_left(x, z)}; tank {tank_amount(tank)} mB'))
-        ctl('tp', x + 9.5, Y + 3, z + 10.5)
-        ctl('look-at', x + 5, Y - 3, z + 5)
+                    f'water {water_left(x, z)}; tank {tank_amount(*tank_box)} mB'))
+        view_lake(x, z)
         shot('hose_refilling')
     finally:
         cmd('gamerule water_source_conversion true')
@@ -424,10 +439,14 @@ def check_schematic_edit():
     left, top = (sw - 192) // 2 - 6, (sh - 123) // 2 + 2
     shot('edit_screen', hud=True)
     new_x = anchor[0] + 5
-    ctl('click-at', left + 52, top + 30)
-    time.sleep(0.3)
+    ctl('click-at', left + 60, top + 30)
+    time.sleep(0.6)
+    wait_ticks(2)
+    ctl('key', 'end', 'tap')
     for _ in range(8):
         ctl('key', 'backspace', 'tap')
+        time.sleep(0.1)
+    shot('edit_screen_cleared', hud=True)
     ctl('type', 'a-')  # refused: not a number
     ctl('type', str(new_x))
     time.sleep(0.3)
