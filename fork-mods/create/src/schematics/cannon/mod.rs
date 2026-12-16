@@ -13,6 +13,7 @@
 //! the block entity's update tag carries what the renderer needs (target, flying blocks, the
 //! default yaw, the missing item).
 
+pub mod belt_print;
 pub mod client;
 pub mod entity;
 pub mod printer;

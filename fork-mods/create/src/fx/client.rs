@@ -27,6 +27,10 @@ enum Kind {
 }
 
 /// The data a known block entity's effects read, refreshed from its synced data.
+/// How old (game ticks) a rotation indicator stamp may be when its block's data is read and still
+/// spark: the stamp syncs to clients within a tick or two.
+const SPARK_AGE: i64 = 10;
+
 struct Known {
     kind: Kind,
     path: String,
@@ -37,9 +41,10 @@ struct Known {
     busy: bool,
     fan: Option<air_flow::Fan>,
     /// The rotation indicator stamp last read, and a new one waiting for its sparks (the tick
-    /// spawns them if it is fresh: a block first seen with an old stamp was placed long ago).
+    /// spawns them if the stamp's game time is recent: a block first drawn after it came into
+    /// view keeps an old stamp, and Create's sparks were spawned once, back then).
     indicate: i64,
-    sparks: Option<i64>,
+    sparks: Option<(i64, u32)>,
     /// How many times its data was read, and the client tick it was first seen.
     reads: u32,
     born: u64,
@@ -161,7 +166,7 @@ fn update(known: &mut Known, nbt: &Compound, dir: Option<[i32; 3]>) {
     known.reads += 1;
     if stamp != known.indicate && stamp != 0 {
         // Fresh when it changed after the first read, or the block itself is new.
-        known.sparks = Some(i64::from(known.reads));
+        known.sparks = Some((stamp, known.reads));
     }
     known.indicate = stamp;
     known.fan = dir.and_then(|d| air_flow::read(nbt, d));
@@ -261,10 +266,14 @@ pub fn tick(host: &mut dyn ClientHost) {
     let mut burners: Vec<[i32; 3]> = Vec::new();
     let mut sparks: Vec<([i32; 3], f32)> = Vec::new();
     let mut winds: Vec<([i32; 3], air_flow::Fan, f32)> = Vec::new();
+    let now = level.and_then(|l| l.game_time(&*host));
     for (pos, k) in state.known.iter_mut() {
-        if let Some(read) = k.sparks.take()
+        if let Some((stamp, read)) = k.sparks.take()
             && k.kind == Kind::Kinetic
-            && (read > 1 || ticks.saturating_sub(k.born) <= 40)
+            && match now {
+                Some(now) => now - stamp <= SPARK_AGE,
+                None => read > 1 || ticks.saturating_sub(k.born) <= 40,
+            }
         {
             sparks.push((*pos, k.speed));
         }

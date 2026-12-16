@@ -48,6 +48,24 @@ impl Feature for K1 {
         KINETIC
     }
 
+    /// `PumpBlock.getRotatedBlockState`: a wrench turns a pump round, whatever face it hits.
+    fn wrench(&self, host: &mut dyn mod_api::ServerHost, click: &mod_api::BlockClick<'_>) -> Option<mod_api::InteractionResult> {
+        let player = host.players().acting_player()?;
+        let level = player.level(&*host)?;
+        let state = level.block_state(&*host, click.pos)?;
+        let full = host.block_state_string(state)?;
+        if !full.starts_with("create:mechanical_pump[") {
+            return None;
+        }
+        let facing = level.block_property(&*host, click.pos, "facing")?;
+        let turned = crate::kinetics::geometry::Dir::parse(&facing)?.opposite();
+        let text = full.replace(&format!("facing={facing}"), &format!("facing={}", turned.name()));
+        let new = host.block_state_id(&text)?;
+        let _ = level.set_block(host, click.pos, new, mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS);
+        crate::fx::machines::wrench_rotate(host, level, click.pos);
+        Some(mod_api::InteractionResult::Success)
+    }
+
     fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
         let mut host = host;
         if whistle::use_item_on_block(host.reborrow(), event) == Flow::Cancel {

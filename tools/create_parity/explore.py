@@ -219,21 +219,24 @@ def break_midrun(s):
 
 @scene('kinetics')
 def speed_conflict(s):
-    """Two motors turning one shaft line opposite ways: Create pops a block (the network can't run)."""
+    """Two motors face to face on one shaft line, the second placed after the first.
+
+    Create (oracle, scenarios/opposed_motors_break.json and q2.json): the later motor finds the network
+    already driven and follows it at the same speed; nothing pops. Turning the follower the other way
+    with its value board pops it (GeneratingKineticBlockEntity.applyNewSpeed)."""
     x, z = 1040, 0
     arena(x, z)
-    cmd(f'setblock {x + 2} {Y} {z + 4} create:creative_motor[facing=east]')
+    cmd(f'setblock {x + 2} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:16}}')
     for i in range(3, 8):
         cmd(f'setblock {x + i} {Y} {z + 4} create:shaft[axis=x]')
     wait_ticks(5)
-    # A second motor facing west at the other end: the same direction from its side means opposite spin.
-    cmd(f'setblock {x + 8} {Y} {z + 4} create:creative_motor[facing=west]')
+    cmd(f'setblock {x + 8} {Y} {z + 4} create:creative_motor[facing=west]{{ScrollValue:16}}')
     wait_ticks(20)
     states = [block(x + i, Y, z + 4) for i in range(2, 9)]
     popped = any('air' in st for st in states)
-    speeds = [speed(x + i, Y, z + 4) for i in range(3, 8)]
-    report(s, popped or all(v == 0 for v in speeds),
-           'two motors fighting over one shaft: a block pops off or nothing turns (Create breaks one)',
+    speeds = [speed(x + i, Y, z + 4) for i in range(2, 9)]
+    report(s, not popped and speeds[0] == 16 and speeds[-1] == 16 and all(v == 16 for v in speeds[1:-1]),
+           'a second motor placed facing the first follows the line at 16 rpm; nothing pops (as Create)',
            f'{[st.split("[")[0] for st in states]} speeds {speeds}')
     # Different speeds the same way: also a conflict in Create (only equal speeds may join).
     arena(x, z + 20)
@@ -927,27 +930,43 @@ def hose_lake(s):
     cmd(f'fill {x + 2} {Y} {z + 5} {x + 2} {Y + 2} {z + 5} create:fluid_tank')
 
     def water_left():
-        r = cmd(f'execute store result score @s q1 run clone {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} {x + 3} {Y - 4} {z + 3} filtered minecraft:water force')
+        # Sources only: a source taken leaves flowing water behind, which would still count.
+        r = cmd(f'execute store result score @s q1 run clone {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} {x + 3} {Y - 4} {z + 3} filtered minecraft:water[level=0] force')
         m = re.search(r'(\d+) block', r)
-        return int(m.group(1)) if m else -1
+        if m:
+            return int(m.group(1))
+        return 0 if re.search(r'no blocks|0 blocks', r, re.I) else -1
+
+    def in_tanks():
+        cells = [(x + 3, Y, z + 5)] + [(x + 2, Y + dy, z + 5) for dy in range(3)]
+        return sum(int(a) for c in cells for a in re.findall(r'amount: (\d+)', nbt(*c)))
+    # A lake with sources side by side makes new sources (vanilla), so it would never run dry.
+    cmd('gamerule water_source_conversion false')
     left = water_left()
     tried = []
-    for hose_rpm in (64, -64):
+    # A west-facing motor at -64 turns the hose 64 (lowering); try that first.
+    for hose_rpm in (-64, 64):
         for pump_rpm in (64, -64):
+            # Replacing a motor with the same block state only swaps its data and the network never
+            # re-solves (a player can't do that either): take both motors away first, then put them back.
+            cmd(f'setblock {x + 6} {Y} {z + 5} minecraft:air')
+            cmd(f'setblock {x + 3} {Y + 1} {z + 5} minecraft:air')
+            wait_ticks(3)
             cmd(f'setblock {x + 6} {Y} {z + 5} create:creative_motor[facing=west]{{ScrollValue:{hose_rpm}}}')
             cmd(f'setblock {x + 3} {Y + 1} {z + 5} create:creative_motor[facing=east]{{ScrollValue:{pump_rpm}}}')
             wait_ticks(200)
             left = water_left()
-            tried.append((hose_rpm, pump_rpm, left, nbt(x + 5, Y, z + 5, 'HoseLength') if False else ''))
-            if 0 <= left < 75:
+            tried.append((hose_rpm, pump_rpm, left, in_tanks()))
+            if 0 <= left < 75 or in_tanks() > 0:
                 break
-        if 0 <= left < 75:
+        if 0 <= left < 75 or in_tanks() > 0:
             break
-    report(s, None, 'hose and pump directions tried (rpm, rpm, water left)', tried)
+    cmd('gamerule water_source_conversion true')
+    report(s, None, 'hose and pump directions tried (rpm, rpm, sources left, mB in the tanks)', tried)
     report(s, None, 'the hose pulley and the pump', f'{nbt(x + 5, Y, z + 5)} || {nbt(x + 4, Y, z + 5)}')
     report(s, None, 'blocks under the hose', [block(x + 5, Y - d, z + 5) for d in (1, 2, 3)])
-    t = nbt(x + 2, Y, z + 5)
-    report(s, left < 75 and 'water' in t, 'the hose drains the lake into the tank in 30 s', f'water blocks left {left}/75; tank {t[:160]}; hose speed {speed(x + 5, Y, z + 5)} pump speed {speed(x + 4, Y, z + 5)} {block(x + 5, Y, z + 5)} {nbt(x + 5, Y, z + 5)[-200:]}')
+    held = in_tanks()
+    report(s, left < 75 and held > 0, 'the hose drains the lake into the tanks in 10 s', f'water sources left {left}/75; tanks {held} mB; hose speed {speed(x + 5, Y, z + 5)} pump speed {speed(x + 4, Y, z + 5)} {block(x + 5, Y, z + 5)} {nbt(x + 5, Y, z + 5)[-200:]}')
     shot(s, frm=(x + 9.5, Y + 3, z + 10.5), at=(x + 5, Y - 1, z + 5))
 
 

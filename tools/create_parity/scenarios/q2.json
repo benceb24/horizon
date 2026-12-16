@@ -1,0 +1,455 @@
+{
+  "feature": "q2",
+  "scenarios": [
+    {
+      "name": "motor_later_opposed_same_speed",
+      "what": "A (east, 16) drives a line; B (west, 16 = -16 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:16}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:16}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_opposed_faster",
+      "what": "A (east, 16) drives a line; B (west, 32 = -32 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:16}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:32}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_same_way_faster",
+      "what": "A (east, 16) drives a line; B (west, -32 = +32 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:16}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:-32}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_same_way_slower",
+      "what": "A (east, 32) drives a line; B (west, -16 = +16 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:32}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:-16}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_opposed_slower",
+      "what": "A (east, 32) drives a line; B (west, 16 = -16 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:32}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:16}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "hose_drains_into_grown_tank",
+      "what": "As hose_drains_two_sources, but the one-block tank is grown into a 2x1x2 tank by fill keep after the pump runs (as the in-game check does).",
+      "setup": [
+        "fill @(-1,0,0) @(-1,0,1) minecraft:stone",
+        "fill @(1,0,0) @(1,0,1) minecraft:stone",
+        "setblock @(0,0,-1) minecraft:stone",
+        "setblock @(0,0,2) minecraft:stone",
+        "setblock @(0,3,0) create:hose_pulley[facing=north]",
+        "setblock @(1,3,0) create:creative_motor[facing=west]{ScrollValue:-64}",
+        "setblock @(-1,3,0) create:mechanical_pump[facing=west]",
+        "setblock @(-1,4,0) create:cogwheel[axis=x]",
+        "setblock @(-2,4,0) create:creative_motor[facing=east]{ScrollValue:64}",
+        "setblock @(-2,3,0) create:fluid_tank"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "fill @(-3,3,-1) @(-2,3,0) create:fluid_tank keep"
+        },
+        {
+          "cmd": "fill @(0,0,0) @(0,0,1) minecraft:water"
+        },
+        {
+          "tick": 200
+        },
+        {
+          "probe": "drained water (player tank)",
+          "fluids": [
+            -2,
+            3,
+            0
+          ]
+        },
+        {
+          "probe": "drained water (corner)",
+          "fluids": [
+            -3,
+            3,
+            -1
+          ]
+        },
+        {
+          "probe": "source under hose",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "source beside hose",
+          "block": [
+            0,
+            0,
+            1
+          ],
+          "is": [
+            "minecraft:water[level=0]",
+            "minecraft:air"
+          ]
+        }
+      ]
+    }
+  ]
+}

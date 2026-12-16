@@ -16,6 +16,7 @@ use mod_api::{
     BlockEntityTickEvent, BlockUpdateFlags, Compound, Host, HostTransaction, ItemStack, LevelRef, ServerHost, Tag, ITEMS,
 };
 
+use super::belt_print;
 use super::printer::CannonPrinter;
 use super::requirement::{self, Checklist, Need};
 use crate::kinetics::geometry::Dir;
@@ -564,6 +565,11 @@ impl Cannon<'_> {
 
     /// `finishedPrinting`.
     fn finished(&mut self, host: &mut dyn ServerHost) {
+        if self.f.replace_mode == 3
+            && let Some(printer) = self.rt.printer.as_ref()
+        {
+            send_block_updates(host, self.level, printer.anchor, printer.lo, printer.hi);
+        }
         self.set_slot(SLOT_SCHEMATIC, None);
         self.add_empty_schematic(&*host);
         self.f.state = RunState::Stopped;
@@ -689,8 +695,22 @@ impl Cannon<'_> {
             }
             None => {
                 self.f.status = if state.is_air() { "clearing".into() } else { "placing".into() };
-                let data = safe_data(&*host, &state, nbt.as_ref());
-                self.launch(host, target, icon, Launched::Block(state, data));
+                if state.name == "create:belt" {
+                    // `launchBlockOrBelt`: the last part of a belt flies as the whole belt, the other
+                    // end as a shaft.
+                    let printer = self.rt.printer.as_ref().expect("loaded");
+                    match belt_print::strip(&state) {
+                        Some(kept) if kept.name == "create:belt" => {
+                            let (length, casings) = belt_print::length_and_casings(printer, rel, &kept, nbt.as_ref());
+                            self.launch(host, target, icon, Launched::Belt(kept, length, casings));
+                        }
+                        Some(shaft) => self.launch(host, target, icon, Launched::Block(shaft, None)),
+                        None => {}
+                    }
+                } else {
+                    let data = safe_data(&*host, &state, nbt.as_ref());
+                    self.launch(host, target, icon, Launched::Block(state, data));
+                }
             }
         }
         self.rt.printer_cooldown = DELAY;
@@ -702,7 +722,7 @@ impl Cannon<'_> {
     /// `launchBlock` / `launchEntity`: the item flies from the cannon to `target`.
     fn launch(&mut self, host: &mut dyn ServerHost, target: [i32; 3], icon: Option<ItemStack>, what: Launched) {
         let counts = match &what {
-            Launched::Block(s, _) => !s.is_air(),
+            Launched::Block(s, _) | Launched::Belt(s, ..) => !s.is_air(),
             Launched::Entity(..) => true,
         };
         if counts {
@@ -728,6 +748,11 @@ impl Cannon<'_> {
                     c.insert("Data".into(), Tag::Compound(d));
                 }
             }
+            Launched::Belt(state, length, casings) => {
+                c.insert("BlockState".into(), Tag::Compound(state.to_legacy_nbt()));
+                c.insert("Length".into(), Tag::Int(length));
+                c.insert("Casing".into(), Tag::IntArray(casings));
+            }
             Launched::Entity(nbt, pos, yaw) => {
                 let mut e = nbt;
                 e.insert("Pos".into(), crate::schematics::core::template::double_list(pos));
@@ -750,7 +775,15 @@ impl Cannon<'_> {
                 continue;
             }
             let Some(target) = get_pos(&c, "Target") else { continue };
-            if let Some(Tag::Compound(state)) = c.get(&"BlockState".into()) {
+            if let Some(Tag::Compound(state)) = c.get(&"BlockState".into())
+                && c.contains_key(&"Length".into())
+            {
+                let casings = match c.get(&"Casing".into()) {
+                    Some(Tag::IntArray(v)) => v.clone(),
+                    _ => Vec::new(),
+                };
+                belt_print::place(host, self.level, target, &State::from_nbt(state), get_i32(&c, "Length"), &casings);
+            } else if let Some(Tag::Compound(state)) = c.get(&"BlockState".into()) {
                 let state = State::from_nbt(state);
                 place_schematic_block(host, self.level, target, &state, get_compound(&c, "Data"));
             } else if let Some(Tag::Compound(e)) = c.get(&"Entity".into()) {
@@ -816,6 +849,8 @@ impl Cannon<'_> {
 
 enum Launched {
     Block(State, Option<Compound>),
+    /// `LaunchedItem.ForBelt`: the kept end of a belt, its length and each part's casing.
+    Belt(State, i32, Vec<i32>),
     Entity(Compound, [f64; 3], f32),
 }
 
@@ -827,6 +862,36 @@ fn is_double_block(name: &str) -> bool {
             path,
             "tall_grass" | "large_fern" | "sunflower" | "lilac" | "rose_bush" | "peony" | "tall_seagrass" | "pitcher_plant" | "small_dripleaf"
         )
+}
+
+/// `SchematicPrinter.sendBlockUpdates`: water just outside the printed box gets a fluid tick, so it
+/// flows into cells the print left empty (blocks land without neighbour updates). There is no
+/// server call to schedule a fluid tick from here, so the water is set to a flowing state without
+/// updates and back: placing the source again schedules its tick (`LiquidBlock.onPlace`). Only
+/// plain water blocks; waterlogged blocks on the edge are left as they are.
+fn send_block_updates(host: &mut dyn ServerHost, level: LevelRef, anchor: [i32; 3], lo: [i32; 3], hi: [i32; 3]) {
+    let Some(source) = host.block_state_id("minecraft:water[level=0]") else { return };
+    let Some(flowing) = host.block_state_id("minecraft:water[level=1]") else { return };
+    for x in lo[0] - 1..=hi[0] + 1 {
+        for y in lo[1] - 1..=hi[1] + 1 {
+            for z in lo[2] - 1..=hi[2] + 1 {
+                let p = [x, y, z];
+                if (0..3).all(|i| p[i] >= lo[i] && p[i] <= hi[i]) {
+                    continue;
+                }
+                let at = [0, 1, 2].map(|i| anchor[i] + p[i]);
+                if !level.is_loaded(&*host, at) {
+                    continue;
+                }
+                let Some(here) = level.block_state(&*host, at) else { continue };
+                if host.block_state_string(here).as_deref() != Some("minecraft:water[level=0]") {
+                    continue;
+                }
+                let _ = level.set_block(host, at, flowing, BlockUpdateFlags::KNOWN_SHAPE);
+                let _ = level.set_block(host, at, source, BlockUpdateFlags::CLIENTS);
+            }
+        }
+    }
 }
 
 /// `shouldIgnoreBlockState`: halves placed with their other half, piston heads, belt middles.

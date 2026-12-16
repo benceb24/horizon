@@ -112,6 +112,45 @@ pub fn describe_state(host: &dyn mod_api::Host, state: BlockState) -> Option<Des
 }
 
 impl Kinetics {
+    /// A player set a creative motor's speed (`ScrollValue`) through its value box:
+    /// `GeneratingKineticBlockEntity.updateGeneratedRotation` for a motor that follows its
+    /// network ([`Node::driven`]). Turned the other way, it breaks; the same way, it keeps
+    /// following unless it is now faster than the network, which it then drives (the old sources
+    /// follow). Other blocks are solved as any change.
+    pub fn speed_set(&self, host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
+        let dimension = level.dimension_id().to_owned();
+        let desc = level.block_state(&*host, pos).and_then(|s| self.desc(&*host, s));
+        let nbt = block_data(&*host, level, pos).unwrap_or_default();
+        let Some(desc) = desc.filter(|d| matches!(d.generator, Generator::Motor { .. }) && get_bool(&nbt, DRIVEN)) else {
+            self.changed(&dimension, pos);
+            return;
+        };
+        let generated = generated_speed(&desc, &nbt);
+        let prev = if nbt.get(&THEORETICAL.into()).is_some() { get_f32(&nbt, THEORETICAL) } else { get_f32(&nbt, SPEED) };
+        if prev == 0.0 || generated == 0.0 {
+            self.changed(&dimension, pos);
+            return;
+        }
+        if prev.signum() != generated.signum() {
+            // No faster: `applyNewSpeed` breaks it. Faster: it drives, and its first neighbour
+            // turning the other way breaks it (`propagateNewSource`'s incompatible branch).
+            let _ = level.destroy_block(host, pos, true, None, false);
+            return;
+        }
+        if prev.abs() >= generated.abs() {
+            return;
+        }
+        if let Some(entity) = host.block_entity(level, pos) {
+            let mut data = Compound::new();
+            data.insert(DRIVEN.into(), bool_tag(false));
+            let _ = entity.merge_data(host, data);
+        }
+        // It now drives: solved as an old source (not one that waits for the network, as a motor
+        // just placed does), so the change is noted beside it rather than at it.
+        let Generator::Motor { facing } = desc.generator else { return };
+        self.changed(&dimension, add(pos, facing.normal()));
+    }
+
     /// Note a change at `pos`: the networks it touches are solved after this level's tick.
     pub fn changed(&self, dimension: &str, pos: Pos) {
         self.pending

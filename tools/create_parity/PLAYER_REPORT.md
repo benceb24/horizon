@@ -5,9 +5,13 @@ Horizon's Create port (single player), compared probe by probe: [player.py](play
 scenarios in [README.md](README.md#player-action-parity-playerpy). Screenshot pairs (Java left, Horizon right)
 stay in `.local/create-player/shots/` (Minecraft's and Create's art: never committed).
 
-## State (run of 2026-12-04, branch t3/fix-create-parity-bugs, with launcher-no-microsoft merged)
+## State (Horizon side rerun 2026-12-16, branch t3/create-q2-hose-kinetics, game build g4; Java runs of 2026-12-04)
 
-All 23 scenarios match. Fixed on t3/fix-create-parity-bugs:
+All 23 scenarios still match. The RCON oracle (`run.py`) for q2, hose, kinetics, machines, processing,
+steam, fluids, fluid_controls and progression: no mismatch (one fixed on that branch: a faster motor placed
+against a running line the same way takes the line over, `motor_later_same_way_faster`).
+
+Fixed earlier on t3/fix-create-parity-bugs:
 
 | scenario | cause | fix |
 |---|---|---|
@@ -67,9 +71,9 @@ From the high stand looking down: a creative motor on the floor, a mechanical be
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
 | built | 37/56 | ✓ |  |
-| started | 80/104 | ✓ |  |
-| stopped | 160/186 | ✓ |  |
-| broken while turning | 230/261 | ✓ |  |
+| started | 80/105 | ✓ |  |
+| stopped | 160/187 | ✓ |  |
+| broken while turning | 230/262 | ✓ |  |
 
 ### cart_drill
 
@@ -92,9 +96,9 @@ The cart contraption of `cart_drill` built the same way, then picked up from the
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| assembled | 138/247 | ✓ |  |
-| picked up | 161/286 | ✓ |  |
-| placed back | 200/336 | ✓ |  |
+| assembled | 138/245 | ✓ |  |
+| picked up | 161/282 | ✓ |  |
+| placed back | 200/331 | ✓ |  |
 
 ### glue_piston
 
@@ -105,8 +109,8 @@ Standing east of the build looking west: an extension pole and a mechanical pist
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| glued | 43/69 | ✓ |  |
-| pushed | 121/155 | ✓ |  |
+| glued | 43/70 | ✓ |  |
+| pushed | 121/156 | ✓ |  |
 
 ### glue_remove
 
@@ -117,8 +121,8 @@ Standing on the floor north of the build: two oak planks stacked, super glue cli
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| glued | 32/60 | ✓ |  |
-| glue removed | 47/82 | ✓ |  |
+| glued | 32/58 | ✓ |  |
+| glue removed | 47/80 | ✓ |  |
 
 ### harvester_piston_wheat
 
@@ -129,7 +133,7 @@ A wheat farm harvested by a moving contraption: two extension poles and a mechan
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 47/91 | ✓ |  |
+| built | 47/90 | ✓ |  |
 | harvested | 170/230 | ✓ |  |
 
 ### arm_depots
@@ -142,7 +146,7 @@ A creative motor on the floor (facing up) with a cogwheel on it, a stone block b
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
 | built | 65/121 | ✓ |  |
-| moved | 378/444 | ✓ |  |
+| moved | 378/443 | ✓ |  |
 
 ### belt_pressing
 
@@ -153,9 +157,9 @@ Standing on the floor north of the build: two shafts placed against the north fa
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| belt | 26/53 | ✓ |  |
-| built | 53/101 | ✓ |  |
-| pressed | 806/878 | ✓ |  |
+| belt | 26/52 | ✓ |  |
+| built | 53/99 | ✓ |  |
+| pressed | 806/876 | ✓ |  |
 
 ### cobble_drill
 
@@ -166,8 +170,8 @@ A cobblestone generator: a stone trench on the floor with a hole at one end, lav
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| placed | 16/33 | ✓ |  |
-| drilling | 332/371 | ✓ |  |
+| placed | 16/32 | ✓ |  |
+| drilling | 332/369 | ✓ |  |
 
 ### crushing_wheels_cobble
 
@@ -178,8 +182,8 @@ Two crushing wheels with a one-block gap (axis north-south: the west one placed 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 48/85 | ✓ |  |
-| crushed | 671/727 | ✓ |  |
+| built | 48/83 | ✓ |  |
+| crushed | 671/724 | ✓ |  |
 
 ### deployer_casing
 
@@ -202,9 +206,9 @@ Standing on the floor east of the build looking west: a creative motor placed ag
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| placed | 34/65 | ✓ |  |
-| washed | 342/387 | ✓ |  |
-| gravel washed | 824/881 | ✓ |  |
+| placed | 34/64 | ✓ |  |
+| washed | 342/385 | ✓ |  |
+| gravel washed | 824/878 | ✓ |  |
 
 ### millstone_wheat
 
@@ -227,8 +231,8 @@ A blaze burner on the floor, a basin on it, the burner fed with coal (kindled); 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| filled | 113/193 | ✓ |  |
-| mixed | 431/523 | ✓ |  |
+| filled | 113/192 | ✓ |  |
+| mixed | 431/522 | ✓ |  |
 
 ### saw_logs
 
@@ -252,8 +256,8 @@ Standing on the floor north of the build: a mechanical pump placed sneaking whil
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 52/99 | ✓ |  |
-| pumped | 265/328 | ✓ |  |
+| built | 52/98 | ✓ |  |
+| pumped | 265/327 | ✓ |  |
 
 ### spout_bottles
 
@@ -264,8 +268,8 @@ A depot on the floor; from a stone platform above, a spout placed against a ston
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| built | 59/113 | ✓ |  |
-| filled | 291/370 | ✓ |  |
+| built | 59/112 | ✓ |  |
+| filled | 291/369 | ✓ |  |
 
 ### chain_drive_line
 
@@ -276,7 +280,7 @@ Standing on the floor east of the build looking west, three encased chain drives
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| running | 49/89 | ✓ |  |
+| running | 49/88 | ✓ |  |
 
 ### speed_controller_large_cog
 
@@ -287,7 +291,7 @@ A rotation speed controller placed against a stone block, a creative motor place
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| running | 36/61 | ✓ |  |
+| running | 36/60 | ✓ |  |
 
 ### water_wheel_large
 
@@ -298,7 +302,7 @@ A large water wheel placed against the north face of a stone pillar (its middle 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| turning | 77/92 | ✓ |  |
+| turning | 77/93 | ✓ |  |
 
 ### water_wheel_small
 
@@ -321,8 +325,8 @@ Standing on the floor: a shaft placed on the floor and a bucket of water poured 
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| wet | 59/90 | ✓ |  |
-| drained | 152/192 | ✓ |  |
+| wet | 59/89 | ✓ |  |
+| drained | 152/191 | ✓ |  |
 
 ### depot_press_sheets
 
@@ -333,8 +337,8 @@ A depot placed on the floor, 16 iron ingots right-clicked onto it, a stone pilla
 
 | probe | tick (java/horizon) | | what differs (java → horizon) |
 |---|---|---|---|
-| ingots on the depot | 16/33 | ✓ |  |
-| built | 61/114 | ✓ |  |
-| pressed | 266/320 | ✓ |  |
-| taken back | 320/381 | ✓ |  |
+| ingots on the depot | 16/30 | ✓ |  |
+| built | 61/105 | ✓ |  |
+| pressed | 266/311 | ✓ |  |
+| taken back | 320/370 | ✓ |  |
 <!-- /generated -->
