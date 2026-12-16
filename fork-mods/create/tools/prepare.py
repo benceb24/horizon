@@ -562,11 +562,12 @@ ITEM_TEMPLATES = {
     "copper_backtank": "minecraft:copper_chestplate", "netherite_backtank": "minecraft:netherite_chestplate",
     "tree_fertilizer": "minecraft:bone_meal",
 }
+# `AllItems` `stacksTo(1)` (goggles, wrench, linked controller, wand of symmetry, shopping list, the
+# schematics), `ZapperItem` (worldshaper) and the items with durability. Schedules, filters, clipboards,
+# blueprints and the contraption carts stack to 64 in Create.
 ONE_STACK = {"wrench", "goggles", "extendo_grip", "potato_cannon", "handheld_worldshaper", "wand_of_symmetry",
-             "linked_controller", "filter", "attribute_filter", "package_filter", "schedule",
-             "crafting_blueprint", "minecart_contraption", "furnace_minecart_contraption",
-             "chest_minecart_contraption", "super_glue", "sand_paper", "red_sand_paper", "shopping_list",
-             "clipboard", "schematic", "schematic_and_quill", "package", "rare_package"}
+             "linked_controller", "super_glue", "sand_paper", "red_sand_paper", "shopping_list",
+             "empty_schematic", "schematic", "schematic_and_quill", "package", "rare_package"}
 # The buckets come with the world fluids (`FLUIDS` below): the game makes `<fluid>_bucket`.
 NOT_ITEMS = {"copper_backtank_placeable", "netherite_backtank_placeable", "chocolate_bucket",
              "honey_bucket"}

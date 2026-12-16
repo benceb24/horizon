@@ -311,6 +311,8 @@ pub struct Transient {
     pub placed: Placed,
     /// The bogey turns last sent to clients per carriage (`HorizonBogeyTurn`).
     pub sent_turns: Vec<Vec<[f32; 2]>>,
+    /// A carriage's actors stalled it on their last tick (`Carriage.stalled`).
+    pub stalled: bool,
 }
 
 /// A text style of colour `rgb`.

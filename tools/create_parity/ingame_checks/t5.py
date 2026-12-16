@@ -63,6 +63,20 @@ def put_door(x, y, z, facing='north'):
         cmd(f'setblock {x} {y + dy} {z} {DOOR}[facing={facing},half={half},hinge=left,open=false,powered=false,visible=true]')
 
 
+def bar_showing(want, ticks=40):
+    """The action bar once it shows `want`, or after `ticks` game ticks. The client shows the
+    server's answer to a click when its next frame reads the packet; on a loaded machine that came
+    after a fixed 6-tick read (Q5: the server toggled every click, the client took control, and the
+    read still saw the old bar or none). This waits for the answer; it never clicks again."""
+    bar = action_bar()
+    for _ in range(ticks // 2):
+        if want in bar:
+            break
+        wait_ticks(2)
+        bar = action_bar()
+    return bar
+
+
 def take_control(controls, stand):
     """Stands at `stand` on the carriage and right-clicks the controls with an empty hand."""
     to_hand_empty()
@@ -71,8 +85,8 @@ def take_control(controls, stand):
     ctl('look-at', controls[0] + 0.5, controls[1] + 0.4, controls[2] + 0.5)
     wait_ticks(4)
     ctl('mouse', 'right', 'click')
-    wait_ticks(6)
-    return action_bar()
+    wait_ticks(2)
+    return bar_showing('Now controlling')
 
 
 def check_drive():

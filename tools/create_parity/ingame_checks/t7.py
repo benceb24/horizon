@@ -266,9 +266,16 @@ def put_sig(tx, tz, look_dx, fx, fz):
     hold(SIGNAL, 16)
     side = 1 if fz > tz else -1
     click_track(tx, tz, -look_dx, side)
+    picked = action_bar()
     place_on_floor(fx, fz)
     wait_ticks(4)
+    # What happened, for the detail of a missing signal: the bar after the track click, the player
+    # and what the client's crosshair was on.
+    SIG_LOG[(fx, Y, fz)] = (picked, action_bar(), (ctl('status', check=False).get('player') or {}).get('position'))
     return (fx, Y, fz)
+
+
+SIG_LOG = {}
 
 
 def wrench(p):
@@ -338,7 +345,8 @@ def check_two_trains():
     dirs = {k: (m.group(1) if m else None) for k, m in dirs.items()}
     pairs = [dirs[n + '>'] is not None and dirs[n + '>'] != dirs[n + '<'] for n in ('W1', 'Wm', 'Ws', 'Em', 'Es', 'E1')]
     out.append(('twelve signals placed with their item, two per boundary (one each way)',
-                not missing and all(pairs), f'missing {missing}; directions {dirs}'))
+                not missing and all(pairs),
+                f'missing {missing} {[SIG_LOG.get(sigs[k]) for k in missing]}; directions {dirs}'))
     cross = ['W1>', 'Wm<', 'Ws<', 'Em>', 'Es>', 'E1<']
     crossed = [wrench(sigs[k]) for k in cross]
     out.append(('the six signals in front of the switches made cross signals with a wrench', all(crossed),

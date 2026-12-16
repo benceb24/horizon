@@ -19,6 +19,7 @@
 //! - Where trains are (T5, T6, T7): [`view`], [`views`]; signal blocks: [`occupied_groups`],
 //!   [`reserved_groups`]; edges: `graph::occupancy` is written every tick.
 
+pub mod actors;
 pub mod point;
 pub mod pose;
 pub mod state;
@@ -71,6 +72,8 @@ pub struct View {
     /// Its carriages' structures, front to back.
     pub structures: Vec<u64>,
     pub double_ended: bool,
+    /// Ticks of fuel left (`fuelTicks`): above 0 the train runs at the powered speeds.
+    pub fuel: i32,
 }
 
 fn view_of(t: &Train, saved: &Saved, tr: &Transient) -> View {
@@ -93,6 +96,7 @@ fn view_of(t: &Train, saved: &Saved, tr: &Transient) -> View {
         edges: p.edges.clone(),
         structures: t.structures().collect(),
         double_ended: t.double_ended,
+        fuel: saved.fuel,
     }
 }
 
@@ -149,6 +153,76 @@ pub fn set_steer(id: u128, steer: Steer) {
 /// `throttle` (0 to 1, the driver's scroll).
 pub fn set_throttle(host: &dyn ServerHost, id: u128, throttle: f64) -> bool {
     with_live(host, id, |_, live| live.saved.throttle = throttle.clamp(0.0, 1.0))
+}
+
+/// Trains to burn fuel for this tick ([`request_burn`]).
+static BURN: Mutex<BTreeSet<u128>> = Mutex::new(BTreeSet::new());
+
+/// `Train.burnFuel()` for train `id` this tick: the navigation and a driver call it while they
+/// speed the train up; it burns once before the train moves, however often it was asked.
+pub fn request_burn(id: u128) {
+    BURN.lock().unwrap().insert(id);
+}
+
+/// `Train.burnFuel`: a tick of fuel, or, with none left, one burnable item from a carriage's
+/// carried inventories (front to back, back to front while reversing; item vaults give none,
+/// `FUEL_BLACKLIST`) adds its burn time. A bucket's remainder goes back into that inventory.
+/// Called each tick the train is driven forward by a player or its schedule.
+fn burn_fuel(host: &mut dyn ServerHost, id: u128) {
+    let Some(t) = train::with(&*host, |t| t.get(id).cloned()) else { return };
+    let mut saved = Saved::read(&t.extra);
+    if saved.fuel > 0 {
+        saved.fuel -= 1;
+    } else if let Some(ticks) = take_fuel(host, &t) {
+        saved.fuel += ticks;
+    } else {
+        return;
+    }
+    train::with_mut(&*host, |all| {
+        if let Some(t) = all.get_mut(id) {
+            saved.write(&mut t.extra);
+        }
+    });
+}
+
+fn take_fuel(host: &mut dyn ServerHost, t: &Train) -> Option<i32> {
+    let mut order: Vec<u64> = t.structures().collect();
+    if t.speed < 0.0 {
+        order.reverse();
+    }
+    for raw in order {
+        let sid = MovingStructureId::from_raw(raw);
+        let Some(info) = host.structure_info(sid) else { continue };
+        let locals = crate::contraptions::storage::locals_of(&info.data);
+        for mut m in crate::contraptions::storage::mounted(&*host, sid, &locals) {
+            for slot in 0..m.slots.len() {
+                let Some(stack) = m.slots[slot].clone() else { continue };
+                let Some(burn) = host.item_burn_time(stack.item()).filter(|b| *b > 0) else { continue };
+                let one = stack.clone().shrink(stack.count() - 1);
+                let remainder = one.as_ref().and_then(|o| host.item_crafting_remainder(o));
+                m.slots[slot] = stack.shrink(1);
+                if let Some(r) = remainder {
+                    // `insertItemStacked`: onto a like stack first, then an empty slot.
+                    let max = host.max_stack_size(r.item()).unwrap_or(64);
+                    let like = m.slots.iter().position(|s| {
+                        s.as_ref().is_some_and(|s| {
+                            mod_api::ItemResource::of(s) == mod_api::ItemResource::of(&r) && s.count() + r.count() <= max
+                        })
+                    });
+                    if let Some(i) = like {
+                        if let Some(s) = m.slots[i].as_mut() {
+                            let _ = s.set_count(s.count() + r.count());
+                        }
+                    } else if let Some(i) = m.slots.iter().position(Option::is_none) {
+                        m.slots[i] = Some(r);
+                    }
+                }
+                let _ = m.save(host, sid);
+                return Some(burn);
+            }
+        }
+    }
+    None
 }
 
 /// Train `id`'s limits in blocks per tick: `maxSpeed`, `maxTurnSpeed`, `acceleration` (per tick).
@@ -254,11 +328,23 @@ fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     for h in &hooks {
         (h.before_move)(host, level, &mine_ids);
     }
+    let burn: Vec<u128> = {
+        let mut b = BURN.lock().unwrap();
+        let mine: Vec<u128> = b.iter().copied().filter(|id| mine_ids.contains(id)).collect();
+        b.retain(|id| !mine.contains(id));
+        mine
+    };
+    for id in burn {
+        burn_fuel(host, id);
+    }
     let mut trains: Vec<Train> = train::with(&*host, |t| mine_ids.iter().filter_map(|id| t.get(*id).cloned()).collect());
     let mut live: Vec<Live> = trains
         .iter()
         .map(|t| Live { saved: Saved::read(&t.extra), tr: state::transient(t.id, std::mem::take) })
         .collect();
+    for (t, l) in trains.iter().zip(live.iter_mut()) {
+        l.tr.stalled = actors::stalled(t.structures());
+    }
     let detached: BTreeSet<u128> = {
         let mut d = DETACHED.lock().unwrap();
         let mine: BTreeSet<u128> = d.iter().copied().filter(|id| mine_ids.contains(id)).collect();
@@ -338,6 +424,9 @@ fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             let _ = host.set_structure_data(id, data);
         }
     }
+    // The carriages' actors, on the new poses (`CarriageContraptionEntity.tickActors`).
+    let structures: Vec<u64> = trains.iter().flat_map(|t| t.structures()).collect();
+    actors::tick(host, level, &structures);
     for e in effects {
         match e {
             Effect::Explode(at, power) => {
@@ -391,6 +480,8 @@ fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     if level.game_time(&*host).unwrap_or(0) % 200 == 0 {
         let alive: BTreeSet<u128> = ids.into_iter().collect();
         state::retain(&alive);
+        let carriages: BTreeSet<u64> = train::with(&*host, |t| t.trains.iter().flat_map(|t| t.structures()).collect());
+        actors::retain(&carriages);
         GROUPS.lock().unwrap().retain(|id, _| alive.contains(id));
     }
 }
