@@ -166,10 +166,14 @@ def p2_doors():
     while time.time() < end and 'brass_door' in block(bx, Y, z):
         time.sleep(0.1)
     ctl('mouse', 'left', 'up')
+    wait_ticks(4)
+    dropped = cmd(f'execute if entity @e[type=item,x={bx + 0.5},y={Y},z={z + 0.5},distance=..2,nbt={{Item:{{id:"create:brass_door"}}}}]')
+    # The drop lands at the doorway, about at the edge of the player's pickup reach: step onto it.
+    cmd(f'tp @s {bx + 0.5} {Y} {z + 0.5}')
     wait_ticks(20)
     out.append(('an open door mined with a pickaxe drops itself',
                 'air' in block(bx, Y, z) and count_of('create:brass_door') == before + 1,
-                f'{block(bx, Y, z)}, {count_of("create:brass_door")} in hand'))
+                f'{block(bx, Y, z)}, item entity: {dropped}, {count_of("create:brass_door")} in hand'))
     return out
 
 
