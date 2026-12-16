@@ -218,7 +218,32 @@ pub fn rotate_y(v: [f64; 3], deg: f32) -> [f64; 3] {
     [x * c + z * s + 0.5, v[1], z * c - x * s + 0.5]
 }
 
-/// `lazyTick`'s `sideOccluded`: another cloth in front, or a full face below in front.
+/// `sideOccluded` as the server last worked it out (`lazyTick`), sent to clients in the cloth's
+/// data: a client can't read block shapes (`level_block_shape` is server-only), so working it out
+/// there drew the side price tag and hid the price item under the floor (G2).
+pub const SIDE_OCCLUDED: &str = "HorizonSideOccluded";
+
+/// The cloth's `sideOccluded`: the stored flag, else worked out (on the server).
+pub fn side_occluded_of(host: &dyn Host, level: LevelRef, pos: [i32; 3], facing: Dir, data: &Compound) -> bool {
+    match data.get(&SIDE_OCCLUDED.into()) {
+        Some(Tag::Byte(b)) => *b != 0,
+        _ => side_occluded(host, level, pos, facing),
+    }
+}
+
+/// `TableClothBlockEntity.lazyTick` (every 10 ticks): store `sideOccluded`; true when it changed.
+pub fn lazy_tick(host: &dyn Host, level: LevelRef, pos: [i32; 3], data: &mut Compound) -> bool {
+    let facing = Cloth::load(host, data).facing_dir();
+    let now = side_occluded(host, level, pos, facing);
+    if matches!(data.get(&SIDE_OCCLUDED.into()), Some(Tag::Byte(b)) if (*b != 0) == now) {
+        return false;
+    }
+    data.insert(SIDE_OCCLUDED.into(), Tag::Byte(i8::from(now)));
+    true
+}
+
+/// `lazyTick`'s `sideOccluded`: another cloth in front, or a full face below in front. Server
+/// only (block shapes).
 pub fn side_occluded(host: &dyn Host, level: LevelRef, pos: [i32; 3], facing: Dir) -> bool {
     let o = facing.normal();
     let front = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
