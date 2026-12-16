@@ -86,6 +86,25 @@ def up(resources, world):
     return xvfb
 
 
+def tp_settled(x, y, z, timeout=3.0):
+    """`/tp`s the player to (x, y, z), then waits until the client has the player there. A look-at
+    sent before the client applies the teleport aims from the old spot; a fixed sleep wasn't always
+    enough on a loaded machine. The height is loose: a player put in the air starts to fall at
+    once. Returns the client's position."""
+    cmd(f'tp @s {x} {y} {z}')
+    end = time.time() + timeout
+    p = None
+    while time.time() < end:
+        p = (ctl('status', check=False).get('player') or {}).get('position')
+        if isinstance(p, dict):
+            p = (p.get('x'), p.get('y'), p.get('z'))
+        if p and None not in p and abs(p[0] - x) < 0.05 and abs(p[2] - z) < 0.05 and abs(p[1] - y) < 3:
+            break
+        time.sleep(0.05)
+    time.sleep(0.15)
+    return p
+
+
 def arena(x0, z0):
     """A clear stone floor at Y-1 from (x0, z0), 16 by 16, the player standing south of it."""
     cmd(f'forceload add {x0 - 2} {z0 - 2} {x0 + 16} {z0 + 16}')
@@ -397,3 +416,10 @@ def settle():
     cmd('gamemode creative')
     # A check may turn command replies off (p3 does); later checks read them.
     cmd('gamerule send_command_feedback true')
+    # A check that stops while the game is frozen (q3, q7, r1, l2 freeze it) left every later
+    # machine standing still.
+    cmd('tick unfreeze')
+    # A full run's gives fill the inventory: a later `give` then lands nowhere (q2's empty
+    # schematic did). Empty it when only a few slots are left.
+    if len(inv_slots()) >= 30:
+        cmd('clear @s')

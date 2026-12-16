@@ -138,7 +138,7 @@ def assemble_conducted(x, z, station, stand):
     cmd(f'setblock {xa} {Y + 3} {zl} create:controls[facing=east]')
     cmd(f'setblock {xa + 1} {Y + 3} {zl} create:blaze_burner[blaze=smouldering,facing=north]')
     wait_ticks(3)
-    glue((xb, Y + 1, zl), (xa, Y + 3, zl), ((xa + xb) / 2 + 0.5, Y + 1, z + 8.5))
+    glued = glue((xb, Y + 1, zl), (xa, Y + 3, zl), ((xa + xb) / 2 + 0.5, Y + 1, z + 8.5))
     open_station(station, stand)
     left, top = window(200, 178)
     time.sleep(0.5)
@@ -149,7 +149,7 @@ def assemble_conducted(x, z, station, stand):
     wait_ticks(5)
     new = [i for i in train_ids() if i not in known]
     if not new:
-        return None, ('no new train', nbt(*station, 'LastException')[-160:])
+        return None, ('no new train', nbt(*station, 'LastException')[-160:], f'glue: {glued}')
     _, front, line = train_line(new[0])
     if front is None:
         return None, line

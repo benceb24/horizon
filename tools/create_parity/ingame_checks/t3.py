@@ -37,8 +37,7 @@ def shot(name, hud=False):
 def click_block(x, y, z, face='up', stand=None, sneak=False):
     """Right-clicks a face of the block at x y z with what is in hand, standing at `stand`."""
     if stand:
-        cmd(f'tp @s {stand[0]} {stand[1]} {stand[2]}')
-        time.sleep(0.4)
+        tp_settled(*stand)
     ctl('look-at-block', x, y, z, face)
     time.sleep(0.3)
     if sneak:

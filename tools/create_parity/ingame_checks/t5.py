@@ -80,8 +80,8 @@ def bar_showing(want, ticks=40):
 def take_control(controls, stand):
     """Stands at `stand` on the carriage and right-clicks the controls with an empty hand."""
     to_hand_empty()
-    cmd(f'tp @s {stand[0]} {stand[1]} {stand[2]}')
-    wait_ticks(10)
+    tp_settled(*stand)
+    wait_ticks(4)
     ctl('look-at', controls[0] + 0.5, controls[1] + 0.4, controls[2] + 0.5)
     wait_ticks(4)
     ctl('mouse', 'right', 'click')

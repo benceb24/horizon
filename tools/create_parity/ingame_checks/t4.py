@@ -73,6 +73,8 @@ def player_pos():
 def open_station(station, stand):
     to_hand_empty()
     click_block(*station, face='south', stand=stand)
+    # The screen opens with the server's answer: a button clicked before it is open hits the world.
+    ctl('wait-for', 'screen', 'mod', '--timeout', 10, check=False)
     time.sleep(0.8)
 
 
@@ -83,13 +85,18 @@ def glue(a, b, stand):
     time.sleep(0.5)
     ctl('look-at-block', *a, 'south')
     wait_ticks(4)
+    first = (ctl('state', check=False) or {}).get('looking_at')
     ctl('mouse', 'right', 'click')
     wait_ticks(2)
+    bar1 = action_bar()
     ctl('look-at-block', *b, 'south')
     wait_ticks(4)
+    second = (ctl('state', check=False) or {}).get('looking_at')
     ctl('mouse', 'right', 'click')
     wait_ticks(4)
-    return action_bar()
+    # What the client aimed at and said at each click, for a failed assembly's detail.
+    return f'{action_bar()} (first {bar1} at {first}; second at {second})'
+
 
 
 def lay_row(x0, x1, z):
