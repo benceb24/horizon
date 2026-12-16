@@ -7,6 +7,7 @@
 
 pub mod controls;
 pub mod elevator;
+pub mod elevator_doors;
 pub mod seat;
 
 use mod_api::{

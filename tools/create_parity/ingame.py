@@ -99,8 +99,10 @@ def main():
             except Exception as e:  # noqa: BLE001 - a broken check is a failure, keep going
                 results = [(name, False, f'error: {e}')]
             for what, ok, detail in results:
-                failed += not ok
-                print(f"{'PASS' if ok else 'FAIL'} {name}: {what} [{detail}]", flush=True)
+                # ok None: skipped (a setup the run wasn't given, such as --old-hmod); not a failure.
+                failed += ok is not None and not ok
+                status = 'SKIP' if ok is None else 'PASS' if ok else 'FAIL'
+                print(f"{status} {name}: {what} [{detail}]", flush=True)
             try:
                 lib.settle()
             except Exception as e:  # noqa: BLE001 - the game itself is gone: later checks say so

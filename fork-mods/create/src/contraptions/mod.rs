@@ -170,6 +170,13 @@ pub fn attached_towards(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir)
     {
         return facing.is_some_and(|f| f.opposite() == d);
     }
+    // `StickerBlock` extended: its face holds what is in front of it, unless that can't be
+    // held from this side.
+    if id == "create:sticker" {
+        return prop("extended").as_deref() == Some("true")
+            && facing == Some(d)
+            && !not_supportive(host, level, add(pos, d, 1), d.opposite());
+    }
     // `AttachedActorBlock` (harvesters, ploughs): held by the block behind it.
     if matches!(
         id.as_str(),
@@ -235,6 +242,8 @@ pub fn not_supportive(host: &dyn Host, level: LevelRef, pos: [i32; 3], d: Dir) -
         | "create:mechanical_plough"
         | "create:contraption_controls" => facing == Some(d),
         "create:cart_assembler" | "create:rope_pulley" => d == Dir::Down,
+        // A retracted sticker's face holds nothing.
+        "create:sticker" if level.block_property(host, pos, "extended").as_deref() != Some("true") => facing == Some(d),
         "create:piston_extension_pole" | "create:mechanical_piston_head" => {
             facing.is_some_and(|f| f.axis() != d.axis())
         }
@@ -286,6 +295,16 @@ pub fn search_forced(
         out.push(pos);
         if out.len() > MAX_BLOCKS {
             return None;
+        }
+        // A cart assembler right under a moved block goes too (a second assembler under a
+        // cart contraption, `Contraption.moveBlock`).
+        // Its rail shape has no collision box, so it is taken here, not through the queue; the
+        // cart assembler works out what it means (`testSecondaryCartAssembler`), and the search
+        // goes no further from it.
+        let below = add(pos, Dir::Down, 1);
+        if !seen.contains(&below) && !exclude.contains(&below) && id_at(host, level, below) == cart::BLOCK {
+            seen.insert(below);
+            out.push(below);
         }
         // `moveChassis`: the chassis joined to it and the blocks it holds.
         if chassis::is_chassis(&id) {

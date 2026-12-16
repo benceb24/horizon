@@ -13,8 +13,11 @@
 //!
 //! The couplings are world data (`couplings.dat`: the carts' UUIDs, the length, where the carts
 //! last were, a held cart's motion) and are sent to the level's players for drawing (by entity id).
-//! Not ported: a coupling made by a cart assembler between two carts carrying one contraption
-//! (`CouplingContraption`), which the port's cart assembler doesn't build.
+//!
+//! A cart assembler makes a coupling of its own between two carts carrying one contraption
+//! (`tryToCoupleCarts` with no player, `CouplingData.contraption`): the cart the contraption rides
+//! leads. It costs no item and gives none back; taking it off (a wrench, a cart gone) puts the
+//! contraption down (`MinecartController.removeConnection`; `contraptions::cart` sees it gone).
 
 use std::sync::{Mutex, OnceLock};
 
@@ -49,6 +52,8 @@ struct Link {
     last: [[f64; 3]; 2],
     /// A cart held still for the other (its motion, given back when let go).
     held: [Option<[f64; 3]>; 2],
+    /// Made by a cart assembler for a contraption on both carts (`CouplingData.contraption`).
+    contraption: bool,
 }
 
 #[derive(Default)]
@@ -108,6 +113,7 @@ impl SavedData for Couplings {
                         vec_of(c.get(&"ConnectedAt".into())).unwrap_or([0.0; 3]),
                     ],
                     held: [vec_of(c.get(&"MainHeld".into())), vec_of(c.get(&"ConnectedHeld".into()))],
+                    contraption: crate::kinetics::world::get_bool(c, "Contraption"),
                 });
             }
         }
@@ -126,6 +132,9 @@ impl SavedData for Couplings {
                 c.insert("Length".into(), crate::kinetics::world::f32_tag(l.length));
                 c.insert("MainAt".into(), vec_tag(l.last[0]));
                 c.insert("ConnectedAt".into(), vec_tag(l.last[1]));
+                if l.contraption {
+                    c.insert("Contraption".into(), Tag::Byte(1));
+                }
                 for (k, h) in [("MainHeld", l.held[0]), ("ConnectedHeld", l.held[1])] {
                     if let Some(v) = h {
                         c.insert(k.into(), vec_tag(v));
@@ -281,14 +290,44 @@ fn selection_particles(host: &mut dyn ServerHost, cart: EntityRef) {
     let _ = level.send_particles(host, &mod_api::ParticleOptions::simple(key), None, [pos[0], pos[1] + 0.35, pos[2]], [0.45, 0.15, 0.45], 0.0, 30);
 }
 
+/// `tryToCoupleCarts` with no player: a cart assembler couples the two carts its contraption
+/// stands on. The first leads (the contraption rides it).
+pub fn couple_for_contraption(host: &mut dyn ServerHost, level: LevelRef, first: EntityRef, second: EntityRef, at: [[f64; 3]; 2]) -> bool {
+    couple_as(host, None, first, second, Some((level, at)))
+}
+
 /// `tryToCoupleCarts`.
 fn couple(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef, second: EntityRef) -> bool {
-    let (Some(a), Some(b)) = (first.position(&*host), second.position(&*host)) else {
+    couple_as(host, player, first, second, None)
+}
+
+/// `made_at`: made for a contraption in that level, with the carts at those places (else by a
+/// player, in the player's level).
+fn couple_as(
+    host: &mut dyn ServerHost,
+    player: Option<PlayerRef>,
+    first: EntityRef,
+    second: EntityRef,
+    made_at: Option<(LevelRef, [[f64; 3]; 2])>,
+) -> bool {
+    let contraption = made_at.is_some();
+    let level = made_at.map(|(l, _)| l);
+    // A contraption's carts were just put on their assemblers' centres; a teleport isn't seen
+    // until the next tick, so their old positions would round the length down.
+    let positions = match made_at {
+        Some((_, at)) => (Some(at[0]), Some(at[1])),
+        None => (first.position(&*host), second.position(&*host)),
+    };
+    let (Some(a), Some(b)) = positions else {
         status(host, player, "unloaded");
         return false;
     };
     let mut distance = dist(a, b) as i32;
     if distance < 2 {
+        // A contraption coupling shorter than 2 isn't made.
+        if contraption {
+            return false;
+        }
         distance = 2;
     }
     if distance > MAX_LENGTH {
@@ -298,7 +337,8 @@ fn couple(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef
     let (Some(ua), Some(ub)) = (first.uuid(host), second.uuid(host)) else {
         return false;
     };
-    let dimension = host.dimension().to_owned();
+    // The level's own dimension: in a level tick `host.dimension()` isn't the level's.
+    let dimension = level.map_or_else(|| host.dimension().to_owned(), |l| l.dimension_id().to_owned());
     let answer = COUPLINGS.with(&*host, |c| {
         if links_of(c, ua) >= 2 || links_of(c, ub) >= 2 {
             return Err("two_couplings_max");
@@ -343,7 +383,7 @@ fn couple(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef
         }
     }
     COUPLINGS.with_mut(&*host, |c| {
-        c.links.push(Link { dimension, carts: [ua, ub], length: distance as f32, last: [a, b], held: [None, None] })
+        c.links.push(Link { dimension, carts: [ua, ub], length: distance as f32, last: [a, b], held: [None, None], contraption })
     });
     DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
     true
@@ -351,8 +391,12 @@ fn couple(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef
 
 /// `onWrenchInteractOnMinecart`: the cart's couplings come off and back to the player.
 fn wrenched(host: &mut dyn ServerHost, player: Option<PlayerRef>, uuid: u128, dimension: &str) -> Option<InteractionResult> {
-    let removed = COUPLINGS.with(&*host, |c| links_of(c, uuid));
-    if removed == 0 {
+    let (all, removed) = COUPLINGS.with(&*host, |c| {
+        let mine = c.links.iter().filter(|l| l.carts.contains(&uuid));
+        let all = mine.clone().count();
+        (all, mine.filter(|l| !l.contraption).count())
+    });
+    if all == 0 {
         return None;
     }
     let level = host.level(dimension);
@@ -375,6 +419,7 @@ fn wrenched(host: &mut dyn ServerHost, player: Option<PlayerRef>, uuid: u128, di
     status(host, player, "removed");
     if let Some(p) = player
         && !p.is_creative(&*host).unwrap_or(false)
+        && removed > 0
         && let Some(stack) = coupling_stack(&*host, removed as u32)
     {
         let pos = p.entity().position(&*host);
@@ -406,6 +451,36 @@ fn give(host: &mut dyn ServerHost, player: PlayerRef, stack: &ItemStack) -> bool
         }
     }
     false
+}
+
+/// The cart `main` leads through a contraption coupling (`getCoupledCartsIfPresent`'s second).
+pub fn contraption_partner(host: &dyn ServerHost, main: u128) -> Option<u128> {
+    COUPLINGS.with(host, |c| c.links.iter().find(|l| l.contraption && l.carts[0] == main).map(|l| l.carts[1]))
+}
+
+/// The cart is in a coupling made for a contraption (`isCoupledThroughContraption`).
+pub fn coupled_through_contraption(host: &dyn ServerHost, cart: u128) -> bool {
+    COUPLINGS.with(host, |c| c.links.iter().any(|l| l.contraption && l.carts.contains(&cart)))
+}
+
+/// Takes off the contraption coupling `main` leads (`removeConnection` on both carts).
+pub fn remove_contraption_coupling(host: &mut dyn ServerHost, main: u128) {
+    let mut freed = Vec::new();
+    COUPLINGS.with_mut(&*host, |c| {
+        c.links.retain(|l| {
+            let keep = !(l.contraption && l.carts[0] == main);
+            if !keep {
+                freed.push(l.clone());
+            }
+            keep
+        })
+    });
+    for l in &freed {
+        if let Some(level) = host.level(&l.dimension.clone()) {
+            release(host, level, l);
+        }
+    }
+    DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// A held cart goes on with the motion it had.
@@ -539,7 +614,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 let p = link.last[i];
                 if c.is_none() && level.is_loaded(&*host, p.map(|v| v.floor() as i32)) {
                     let mid = scale(add(link.last[0], link.last[1]), 0.5);
-                    if let Some(stack) = coupling_stack(&*host, 1) {
+                    if !link.contraption
+                        && let Some(stack) = coupling_stack(&*host, 1)
+                    {
                         let _ = level.spawn_item_with_motion(host, mid[0], mid[1] + 0.5, mid[2], stack, [0.0; 3], 10);
                     }
                     release(host, level, link);
@@ -689,11 +766,10 @@ fn hard_step(host: &mut dyn ServerHost, level: LevelRef, carts: [EntityRef; 2], 
             };
             to[1] += rise;
         }
+        // `setPos` keeps the cart's motion; a teleport clears it, so it is put back.
+        let v = me.velocity(&*host).unwrap_or([0.0; 3]);
         let _ = me.teleport_to(host, to, None);
-        if shape.is_none() {
-            let v = me.velocity(&*host).unwrap_or([0.0; 3]);
-            let _ = me.set_velocity(host, scale(v, 0.95));
-        }
+        let _ = me.set_velocity(host, if shape.is_none() { scale(v, 0.95) } else { v });
         first_loop = false;
     }
 }

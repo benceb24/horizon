@@ -494,9 +494,14 @@ fn animation_speed(motion: [f64; 3]) -> f32 {
 }
 
 fn breaker_id(ctx: &Ctx<'_>) -> i32 {
-    let l = ctx.local;
+    breaker_id_at(ctx.sid, ctx.local)
+}
+
+/// The crack overlay's breaker id of the roller at `local` on structure `sid` (`actors::stop`
+/// clears it when the contraption is taken apart mid-break).
+pub fn breaker_id_at(sid: mod_api::MovingStructureId, l: [i32; 3]) -> i32 {
     let h = (l[0] * 31 + l[1] * 17 + l[2]) & 0xfff;
-    -(0x3000_0000 + (((ctx.sid.raw() as i32) & 0x3fff) << 12) + h)
+    -(0x3000_0000 + (((sid.raw() as i32) & 0x3fff) << 12) + h)
 }
 
 /// Loads the carried block entity's filter and mode once (`blockEntityData`).
