@@ -9,11 +9,13 @@
 //! - [`nozzle`]: spreads a fan's air in every direction;
 //! - [`bracket`]: wooden and metal brackets on shafts and pipes;
 //! - [`bell`]: the peculiar and haunted bells (Create's `equipment/bell`), with soul pulses;
-//! - [`templates`]: Create's rules on the metal scaffolding and ladders.
+//! - [`templates`]: Create's rules on the metal scaffolding and ladders;
+//! - [`copycat`]: copycat panels and steps, drawn as their material (package Q6).
 
 pub mod bell;
 pub mod bracket;
 pub mod clock;
+pub mod copycat;
 pub mod doors;
 pub mod girder;
 pub mod nozzle;
@@ -59,6 +61,7 @@ impl Feature for Decoration {
         nozzle::register(registrar);
         bell::register(registrar);
         templates::register(registrar);
+        copycat::register(registrar);
         let key = registrar.block_key("create:metal_girder");
         registrar.block_part(key, girder::GirderBlock);
     }
@@ -67,18 +70,34 @@ impl Feature for Decoration {
         placard::level_tick(host, level);
         bracket::level_tick(host, level);
         bell::level_tick(host, level);
+        copycat::level_tick(host, level);
     }
 
     fn register_particle_providers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterParticleProvidersEvent<'_>) {
         bell::register_particle_providers(event);
     }
 
-    fn use_item_on_block(&self, host: mod_api::HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> mod_api::Flow {
+    fn use_item_on_block(&self, mut host: mod_api::HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> mod_api::Flow {
+        if copycat::use_item_on_block(host.reborrow(), event) == mod_api::Flow::Cancel {
+            return mod_api::Flow::Cancel;
+        }
         bracket::use_item_on_block(host, event)
     }
 
     fn wrench(&self, host: &mut dyn mod_api::ServerHost, click: &mod_api::BlockClick<'_>) -> Option<mod_api::InteractionResult> {
-        bracket::wrench(host, click)
+        bracket::wrench(host, click).or_else(|| copycat::wrench(host, click))
+    }
+
+    fn break_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> mod_api::Flow {
+        copycat::break_block(host, event)
+    }
+
+    /// Create's client answers (`isClientSide → SUCCESS`) for the clicks copycats take.
+    fn client_use(&self, host: &dyn mod_api::ClientHost, event: &mod_api::UseItemOnBlockEvent<'_>) -> Option<mod_api::InteractionResult> {
+        if event.phase != mod_api::UsePhase::Block {
+            return None;
+        }
+        copycat::client_use(host, event.click)
     }
 
     fn left_click_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
