@@ -165,8 +165,66 @@ pub fn open(host: &mut dyn ClientHost, pos: [i32; 3], admin: bool, locked: bool,
     });
 }
 
+/// Each ticker's last client stock snapshot (`lastClientsideStockSnapshotAsSummary`, for a
+/// shop's trade overlay): parts arriving, the summary and the client tick it came at.
+#[derive(Default)]
+struct Snapshots {
+    incoming: Vec<([i32; 3], Vec<Big>)>,
+    done: Vec<([i32; 3], Vec<Big>, u64)>,
+    asked: Vec<([i32; 3], u64)>,
+}
+
+static SNAPSHOTS: Mutex<Option<Snapshots>> = Mutex::new(None);
+static TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn snapshot_part(host: &dyn ClientHost, pos: [i32; 3], last: bool, items: &[Vec<u8>]) {
+    let mut guard = SNAPSHOTS.lock().unwrap();
+    let s = guard.get_or_insert_with(Snapshots::default);
+    let i = match s.incoming.iter().position(|(p, _)| *p == pos) {
+        Some(i) => i,
+        None => {
+            s.incoming.push((pos, Vec::new()));
+            s.incoming.len() - 1
+        }
+    };
+    s.incoming[i].1.extend(items.iter().filter_map(|b| net::decode_big(host, b)));
+    if !last {
+        return;
+    }
+    let (_, pool) = s.incoming.remove(i);
+    let mut summary: Vec<Big> = Vec::new();
+    for b in pool {
+        match summary.iter_mut().find(|e| same(&e.stack, &b.stack)) {
+            Some(e) => e.count = e.count.saturating_add(b.count).min(INF),
+            None => summary.push(b),
+        }
+    }
+    let now = TICKS.load(std::sync::atomic::Ordering::Relaxed);
+    s.done.retain(|(p, ..)| *p != pos);
+    s.done.push((pos, summary, now));
+}
+
+/// The ticker at `pos`'s last stock seen on this client, asked for again once it is more than 15
+/// ticks old (`getTicksSinceLastUpdate`, `refreshClientStockSnapshot`). None before the first
+/// answer.
+pub fn cached_stock(_host: &dyn ClientHost, pos: [i32; 3]) -> Option<Vec<Big>> {
+    let now = TICKS.load(std::sync::atomic::Ordering::Relaxed);
+    let mut guard = SNAPSHOTS.lock().unwrap();
+    let s = guard.get_or_insert_with(Snapshots::default);
+    let seen = s.done.iter().find(|(p, ..)| *p == pos).map(|(_, v, t)| (v.clone(), *t));
+    let asked = s.asked.iter().find(|(p, _)| *p == pos).map(|(_, t)| *t);
+    let stale = seen.as_ref().is_none_or(|(_, t)| now.saturating_sub(*t) > 15);
+    if stale && asked.is_none_or(|t| now.saturating_sub(t) > 15) {
+        s.asked.retain(|(p, _)| *p != pos);
+        s.asked.push((pos, now));
+        net::queue(Outgoing::Stock(pos));
+    }
+    seen.map(|(v, _)| v)
+}
+
 /// `receiveStockPacket`: parts are gathered; the last one sorts them into the categories.
 pub fn receive(host: &dyn ClientHost, pos: [i32; 3], last: bool, links: i32, items: &[Vec<u8>]) {
+    snapshot_part(host, pos, last, items);
     let mut guard = SCREEN.lock().unwrap();
     let Some(s) = guard.as_mut() else { return };
     if s.pos != pos {
@@ -482,6 +540,7 @@ impl Screen {
 
 /// `containerTick` and `removed`.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    TICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut guard = SCREEN.lock().unwrap();
     let Some(s) = guard.as_mut() else { return };
     let gone = ticker_data(host, s.pos).is_none() || s.keeper_gone(host);

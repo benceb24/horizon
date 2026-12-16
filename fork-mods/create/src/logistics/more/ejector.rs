@@ -13,8 +13,9 @@
 //! value when the state changed and the game time then (`HorizonLidTime`); flying items from
 //! the synced list and the time it was sent (`HorizonSent`). Items handed to it merge at once
 //! (Create lets each slide to the middle first); a held stack's `beltPosition` is kept in
-//! `HorizonHeldPos` (launching waits until it is near the middle). Not ported: exporting into a
-//! belt funnel on top, the elytra boost and its advancement, observer pulses.
+//! `HorizonHeldPos` (launching waits until it is near the middle). A pulling belt funnel on top
+//! facing back takes what it would throw (`tryExportingToBeltFunnel`); a funnel facing up at the
+//! target takes the items that land. Not ported: the elytra boost and its advancement, observer pulses.
 
 use mod_api::{
     BlockEntitySubmitEvent, BlockEntityTickEvent, ClientHost, Compound, Host, ItemStack, LevelRef,
@@ -426,7 +427,7 @@ fn target_insert(
         "create:belt" => Some(crate::logistics::belt::insert_from_side(
             host, level, target, Dir::Down, stack, 0.0, simulate,
         )),
-        _ => None,
+        _ => crate::logistics::funnel::direct_input(host, level, target, stack, simulate),
     }
 }
 
@@ -536,8 +537,42 @@ impl Tick<'_> {
         }
     }
 
-    /// `launchItems` (no belt funnel on top).
+    /// `AbstractFunnelBlock.getFunnelFacing(above) == getFacing().getOpposite()`: a funnel on top
+    /// facing back, which the ejector exports into instead of throwing.
+    fn funnel_on_top(&self) -> bool {
+        let above = [self.pos[0], self.pos[1] + 1, self.pos[2]];
+        id_at(&*self.host, self.level, above).is_some_and(|id| id.ends_with("funnel"))
+            && self
+                .level
+                .block_property(&*self.host, above, "facing")
+                .and_then(|f| Dir::parse(&f))
+                == Some(self.facing.opposite())
+    }
+
+    /// `launchItems` with a funnel on top: the held stack goes into a pulling belt funnel there
+    /// (`tryExportingToBeltFunnel`), what doesn't fit stays.
+    fn export_to_funnel(&mut self) {
+        let Some(held) = self.slots.first().cloned().flatten() else {
+            return;
+        };
+        let side = self.facing.opposite();
+        match crate::logistics::funnel::export_to_belt_funnel(self.host, self.level, self.pos, held.clone(), side, false) {
+            Some(None) => {
+                self.slots[depot::HELD] = None;
+                self.nbt.remove(&HELD_POS.into());
+            }
+            Some(Some(rest)) if rest.count() != held.count() => self.slots[depot::HELD] = Some(rest),
+            _ => return,
+        }
+        self.refresh_display();
+    }
+
+    /// `launchItems` (no funnel on top).
     fn launch_items(&mut self) {
+        if self.funnel_on_top() {
+            self.export_to_funnel();
+            return;
+        }
         let mut flying = read_launched(&*self.host, self.nbt);
         // `addToLaunchedItems(heldItemStack)`: the incoming stacks stay.
         let taken: Vec<ItemStack> = self.slots.first_mut().and_then(Option::take).into_iter().collect();
@@ -656,6 +691,15 @@ impl Tick<'_> {
         let held = self.slots.first().cloned().flatten();
         if held.is_some() && get_f32(self.nbt, HELD_POS) < 0.49 {
             return;
+        }
+        if let Some(held) = &held
+            && self.funnel_on_top()
+        {
+            let side = self.facing.opposite();
+            match crate::logistics::funnel::export_to_belt_funnel(self.host, self.level, self.pos, held.clone(), side, true) {
+                Some(None) => {}
+                _ => return,
+            }
         }
         if let Some(held) = held {
             let target = self.target_pos();

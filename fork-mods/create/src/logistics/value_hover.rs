@@ -215,6 +215,14 @@ fn shown_value(host: &dyn ClientHost, t: &Target, found: Found) -> String {
             v.to_string()
         }
         Kind::Range => (value_box::current(found, nbt).1 + 1).to_string(),
+        // `TableClothFilteringBehaviour.getCountLabelForValueBox`: the price, once there is a
+        // payment item (`isCountVisible`).
+        Kind::Filter if t.id.ends_with("_table_cloth") => match nbt {
+            Some(d) if crate::packages::shop::cloth::payment_item(host, d).is_some() => {
+                crate::packages::shop::cloth::payment_amount(host, d).to_string()
+            }
+            _ => String::new(),
+        },
         Kind::Filter if found.settings => {
             let board = value_box::board(host, &t.id, found, nbt);
             let (row, v) = value_box::current(found, nbt);

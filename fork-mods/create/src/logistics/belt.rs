@@ -1485,3 +1485,30 @@ pub fn segment_extract(
     }
     Some(out)
 }
+
+/// `TransportedItemStackHandlerBehaviour.handleCenteredProcessingOnAllItems` with `removeItem`
+/// (`BeltInventory.applyToEachWithin` at the part's centre): the first stack lying within
+/// `max_distance` of the middle of the belt part at `pos` that `accepts` takes, taken off the belt.
+pub fn take_centered(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    max_distance: f32,
+    accepts: impl Fn(&dyn Host, &ItemStack) -> bool,
+) -> Option<ItemStack> {
+    let (line, index) = line_of(&*host, level, pos)?;
+    if !line.slope.carries() {
+        return None;
+    }
+    let entity = host.block_entity(level, line.start)?;
+    let mut data = entity.data(&*host)?;
+    let mut items = read_items(&*host, &data);
+    let centre = index as f32 + 0.5;
+    let i = items
+        .iter()
+        .position(|t| (centre - t.pos).abs() < max_distance && accepts(&*host, &t.stack))?;
+    let t = items.remove(i);
+    data.insert(INVENTORY.into(), items_tag(&*host, &items));
+    entity.merge_data(host, data).ok()?;
+    Some(t.stack)
+}

@@ -105,7 +105,8 @@ fn funnel_place(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
             let Some(f) = level.block_property(&*host, below, "facing").and_then(|f| Dir::parse(&f)) else { return };
             Some(f)
         }
-        "create:depot" => None,
+        // `DirectBeltInputBehaviour.allowingBeltFunnels`: depots, ejectors (a `DepotBehaviour`) and drains.
+        "create:depot" | "create:weighted_ejector" | "create:item_drain" => None,
         _ => return,
     };
     let shape = crate::logistics::funnel::belt_funnel_shape(below_facing, facing, extracting);
