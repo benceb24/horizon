@@ -292,16 +292,18 @@ fn selection_particles(host: &mut dyn ServerHost, cart: EntityRef) {
 
 /// `tryToCoupleCarts` with no player: a cart assembler couples the two carts its contraption
 /// stands on. The first leads (the contraption rides it).
-pub fn couple_for_contraption(host: &mut dyn ServerHost, first: EntityRef, second: EntityRef) -> bool {
-    couple_as(host, None, first, second, true)
+pub fn couple_for_contraption(host: &mut dyn ServerHost, level: LevelRef, first: EntityRef, second: EntityRef) -> bool {
+    couple_as(host, None, first, second, Some(level))
 }
 
 /// `tryToCoupleCarts`.
 fn couple(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef, second: EntityRef) -> bool {
-    couple_as(host, player, first, second, false)
+    couple_as(host, player, first, second, None)
 }
 
-fn couple_as(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef, second: EntityRef, contraption: bool) -> bool {
+/// `level`: made for a contraption in that level (else by a player, in the player's).
+fn couple_as(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef, second: EntityRef, level: Option<LevelRef>) -> bool {
+    let contraption = level.is_some();
     let (Some(a), Some(b)) = (first.position(&*host), second.position(&*host)) else {
         status(host, player, "unloaded");
         return false;
@@ -321,7 +323,8 @@ fn couple_as(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: Entity
     let (Some(ua), Some(ub)) = (first.uuid(host), second.uuid(host)) else {
         return false;
     };
-    let dimension = host.dimension().to_owned();
+    // The level's own dimension: in a level tick `host.dimension()` isn't the level's.
+    let dimension = level.map_or_else(|| host.dimension().to_owned(), |l| l.dimension_id().to_owned());
     let answer = COUPLINGS.with(&*host, |c| {
         if links_of(c, ua) >= 2 || links_of(c, ub) >= 2 {
             return Err("two_couplings_max");

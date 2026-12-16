@@ -800,7 +800,11 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound) {
     }
     for (index, a) in read_all(nbt).iter().enumerate() {
         if let (Some(sid), Some(p)) = (sid, pos_of(&a.data, "BreakingPos")) {
-            let _ = level.set_break_progress(host, breaker_id(sid, index), p, -1);
+            // The roller keeps its own breaker id (by place, not by index).
+            let roller = matches!(a.kind, Kind::Feature(i)
+                if crate::features::actors().get(i as usize).is_some_and(|d| d.block == "create:mechanical_roller"));
+            let id = if roller { super::more::roller::breaker_id_at(sid, a.local) } else { breaker_id(sid, index) };
+            let _ = level.set_break_progress(host, id, p, -1);
         }
     }
     for k in [ACTORS, STORAGE, "HorizonShownStall", "HorizonShownAnim"] {

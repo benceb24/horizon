@@ -950,9 +950,12 @@ fn assemble(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut
         let _ = host.set_structure_data(id, data);
     }
     let target = pos[1] + contact_y - 1 - offset;
+    // Target and active in one go: a column with no contacts yet that isn't active is dropped
+    // at once (`checkEmpty`), which lost the target and left a fresh cabin with none.
     with_column(&dim, column, true, |col| {
         col.target = target;
         col.target_available = true;
+        col.active = true;
     });
     let lo = min_build_y(level);
     gather_all(host, level, column, lo, lo + 384);

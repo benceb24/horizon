@@ -296,6 +296,12 @@ pub fn search_forced(
         if out.len() > MAX_BLOCKS {
             return None;
         }
+        // A cart assembler right under a moved block goes too (a second assembler under a
+        // cart contraption, `Contraption.moveBlock`).
+        let below = add(pos, Dir::Down, 1);
+        if !seen.contains(&below) && !exclude.contains(&below) && id_at(host, level, below) == cart::BLOCK {
+            queue.push_back(below);
+        }
         // `moveChassis`: the chassis joined to it and the blocks it holds.
         if chassis::is_chassis(&id) {
             for p in chassis::attached(host, level, pos)
