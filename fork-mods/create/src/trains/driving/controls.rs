@@ -225,6 +225,15 @@ struct Context {
 /// `receivedInputs` plus each structure's `controllingPlayer`, by player.
 static CONTEXTS: Mutex<BTreeMap<u128, Context>> = Mutex::new(BTreeMap::new());
 
+/// Forgets who drives what when the world closes. Create's context holds the carriage entity,
+/// which goes with the old server, so its first tick drops it; here a context outlived a reload
+/// when the player was back before the train's first tick, and the first click on the controls
+/// then only ended that stale control (t5_junction: "a click on the controls takes control again"
+/// failed whenever the train coasted after the reload).
+pub fn forget() {
+    CONTEXTS.lock().unwrap().clear();
+}
+
 /// The train whose carriage `sid` is, with the carriage.
 fn train_of(host: &dyn ServerHost, sid: u64) -> Option<u128> {
     train::with(host, |t| t.trains.iter().find(|t| t.structures().any(|s| s == sid)).map(|t| t.id))

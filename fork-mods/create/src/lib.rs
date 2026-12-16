@@ -3210,6 +3210,8 @@ impl Hooks for Mod {
         // What is kept here by structure number: each world numbers its structures from its own
         // saved counter, so another world opened in the same game reuses the numbers, and a
         // structure there got the old one's cached conductors, levels or actors.
+        trains::driving::controls::forget();
+        trains::driving::doors::forget();
         trains::navigation::conductors::forget();
         trains::motion::forget();
         contraptions::cart::forget();

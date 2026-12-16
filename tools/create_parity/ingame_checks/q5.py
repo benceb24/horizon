@@ -251,8 +251,16 @@ def check_fuel():
     bar = click_controls(controls)
     out.append(('the driver takes control', 'Now controlling' in bar, bar))
     ctl('key', 'w', 'down')
-    wait_ticks(170)
+    # Until the speed stops rising: a loaded machine runs fewer server ticks in a client wait, and
+    # a fixed 170-tick hold read 19.95 m/s while the train still sped up.
+    wait_ticks(120)
     s1, f1, _ = t4.train_line(tid)
+    for _ in range(20):
+        wait_ticks(20)
+        s2, f2, _ = t4.train_line(tid)
+        if s1 is not None and s2 is not None and abs(s2 - s1) < 0.05:
+            break
+        s1, f1 = s2, f2
     ctl('key', 'w', 'up')
     out.append(('without fuel W tops out at 21 m/s', s1 is not None and abs(s1 - 21.0) < 0.6, f'{s1} at {f1}'))
     t_stop = time.time() + 30
@@ -295,10 +303,12 @@ def check_fuel():
     bar = click_controls((controls[0] + shift, controls[1], controls[2]))
     ctl('key', 'w', 'down')
     samples = []
-    for _ in range(12):
+    for _ in range(30):
         wait_ticks(20)
         s, f, _ = t4.train_line(tid)
         samples.append(s)
+        if len(samples) >= 12 and None not in samples[-2:] and abs(samples[-1] - samples[-2]) < 0.05:
+            break
     ctl('key', 'w', 'up')
     out.append(('screenshot of the HUD driving on coal', True, shot('fuel_hud', hud=True)))
     top = max(s for s in samples if s is not None) if any(s is not None for s in samples) else None

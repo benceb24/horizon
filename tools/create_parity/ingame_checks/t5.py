@@ -388,11 +388,6 @@ def check_junction():
         if s == 0.0:
             break
         time.sleep(0.5)
-    # The client eases a carriage into the server's poses over a few ticks: the coast after the
-    # reload (a train saved moving) ends about a block further on, and a click aimed at the server's
-    # last pose at once missed the controls the client still drew behind it (seen only when the
-    # train coasted: 8429.73 failed, 8411 passed).
-    wait_ticks(20)
     _, f, _ = speed_of(tid)
     shift = (f[0] - front[0]) if f else 0.0
     bar = take_control((controls[0] + shift, Y + 3, z + 4), (x + 0.5 + shift, Y + 3, z + 4.5))
