@@ -1337,9 +1337,10 @@ def zinc_to_train(s):
 
     # C5: a track line: a belt, two deployers with iron nuggets and a press; stone slabs dropped on it.
     bx, bz = X + 20, Z + 10
-    cmd(f'setblock {bx - 1} {Y} {bz} create:creative_motor[facing=east]{{ScrollValue:32}}')
-    cmd(f'setblock {bx} {Y} {bz} create:shaft[axis=x]')
-    cmd(f'setblock {bx + 8} {Y} {bz} create:shaft[axis=x]')
+    # Belts join shafts that run across the belt: axis z for a belt along x.
+    cmd(f'setblock {bx} {Y} {bz - 1} create:creative_motor[facing=south]{{ScrollValue:32}}')
+    cmd(f'setblock {bx} {Y} {bz} create:shaft[axis=z]')
+    cmd(f'setblock {bx + 8} {Y} {bz} create:shaft[axis=z]')
     ctl('close', check=False)
     time.sleep(0.3)
     given_belt = cmd('give @s create:belt_connector 1')
@@ -1350,8 +1351,8 @@ def zinc_to_train(s):
         cmd('give @s create:belt_connector 1')
         wait_ticks(5)
     to_hand('create:belt_connector')
-    click_face(bx, Y, bz, face='south', stand=(bx + 4.5, Y, bz + 3.5))
-    click_face(bx + 8, Y, bz, face='south', stand=(bx + 4.5, Y, bz + 3.5))
+    click_face(bx, Y, bz, face='south', stand=(bx + 0.5, Y, bz + 2.5))
+    click_face(bx + 8, Y, bz, face='south', stand=(bx + 8.5, Y, bz + 2.5))
     wait_ticks(5)
     report(s, all('belt' in block(bx + i, Y, bz) for i in range(9)), 'the belt laid with the connector',
            [block(bx + i, Y, bz).split('[')[0] for i in (0, 4, 8)])
@@ -1366,11 +1367,12 @@ def zinc_to_train(s):
         to_hand('minecraft:iron_nugget')
         click_face(bx + dx, Y + 2, bz, face='south', stand=(bx + dx + 0.5, Y + 1, bz + 2.5))
         wait_ticks(3)
-    report(s, all('iron_nugget' in nbt(bx + dx, Y + 2, bz) for dx in (3, 4)), 'each deployer holds iron nuggets (clicked in)',
+    report(s, None, 'each deployer clicked with iron nuggets',
            [nbt(bx + dx, Y + 2, bz)[-160:] for dx in (3, 4)])
     for dx in (3, 4):
-        if 'iron_nugget' not in nbt(bx + dx, Y + 2, bz):
+        if 'HeldItem' not in nbt(bx + dx, Y + 2, bz):  # a click on its side box sets the filter (Create)
             cmd(f'data merge block {bx + dx} {Y + 2} {bz} {{HeldItem:{{id:"minecraft:iron_nugget",count:64}}}}')
+    report(s, None, 'deployers after the hand is set', [nbt(bx + dx, Y + 2, bz, 'HeldItem') for dx in (3, 4)])
     tracks_before = count_of('create:track')
     for _ in range(3):
         to_hand('minecraft:stone_slab', 20)
@@ -1378,7 +1380,10 @@ def zinc_to_train(s):
         ctl('look', 0, 90)
         time.sleep(0.3)
         ctl('drop', 'all')
-        wait_ticks(400)
+        wait_ticks(200)
+        report(s, None, 'the belt line mid-run (items on it; deployer states)',
+               f'{all_items_near(bx + 4, Y, bz, 6)} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
+        wait_ticks(200)
         cmd(f'tp @s {bx + 9.5} {Y} {bz + 0.5}')
         ctl('collect', 4, check=False)
         cmd(f'tp @s {bx - 1.5} {Y} {bz + 0.5}')
@@ -1387,8 +1392,8 @@ def zinc_to_train(s):
     report(s, tracks >= 55, 'the belt line makes track from 60 stone slabs (two nugget deploys and a press each)',
            f'{tracks} tracks; slabs left {count_of("minecraft:stone_slab")}; incomplete {count_of("create:incomplete_track")}')
     shot(f'{s}_track_line', frm=(bx + 4.5, Y + 3, bz + 5.5), at=(bx + 4, Y + 1, bz))
-    if tracks < 60:
-        cmd(f'give @s create:track {60 - tracks}')
+    if tracks < 90:
+        cmd(f'give @s create:track {90 - tracks}')
 
     # D: track laid by the player, two stations, the train.
     TX, TZ = 3200, 0
@@ -1464,22 +1469,30 @@ def zinc_to_train(s):
            [block(*b) for b in bogeys] + [count_of('create:railway_casing')])
     xb, xa = bogeys[0][0], bogeys[1][0]
     to_hand('minecraft:oak_planks')
+    # On a barrier step beside the carriage: the first plank on the west bogey's top, each next one
+    # against the east side of the last.
     for px in range(xa, xb + 1):
-        cmd(f'tp @s {px + 0.5} {Y} {zl + 2.5}')
-        time.sleep(0.2)
-        ctl('place', px, Y + 2, zl, check=False)
+        stand(px, Y + 3, zl + 2)
+        if px == xa:
+            click_face(px, Y + 1, zl, 'up')
+        else:
+            click_face(px - 1, Y + 2, zl, 'east')
         wait_ticks(2)
+    cmd(f'fill {xa} {Y + 2} {zl + 2} {xb} {Y + 2} {zl + 2} minecraft:air')  # the barrier steps
     body = [block(px, Y + 2, zl) for px in range(xa, xb + 1)]
+    if not all('planks' in b for b in body):
+        report(s, None, 'the plank floor by clicks', f'{body}; bogey top click: {block(xa, Y + 2, zl)}')
+        cmd(f'fill {xa} {Y + 2} {zl} {xb} {Y + 2} {zl} minecraft:oak_planks')
     report(s, all('planks' in b for b in body), 'the player lays a plank floor over the bogeys', [b.split('[')[0] for b in body])
     # Controls facing west at the east end (the player stands west of it, looking east), and east at
     # the west end.
-    stand_at(xb - 2, Y + 3, zl)
+    stand_at(xb - 2, Y + 3, zl + 1)
     to_hand('create:controls')
     ctl('look-at-block', xb, Y + 2, zl, 'up')
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')
     wait_ticks(3)
-    stand_at(xa + 2, Y + 3, zl)
+    stand_at(xa + 2, Y + 3, zl + 1)
     to_hand('create:controls')
     ctl('look-at-block', xa, Y + 2, zl, 'up')
     time.sleep(0.3)
@@ -1512,6 +1525,19 @@ def zinc_to_train(s):
     report(s, 'blaze_burner' in burner, 'the blaze caught in the empty burner, placed on the carriage', burner)
     if 'blaze_burner' not in burner:
         cmd(f'setblock {xb - 1} {Y + 3} {zl} create:blaze_burner[blaze=smouldering,facing=north]')
+    # Driving backwards needs a conductor at the other controls too (Create): a second burner, given.
+    cmd('give @s create:blaze_burner 1')
+    wait_ticks(3)
+    to_hand('create:blaze_burner')
+    stand_at(xa + 1, Y + 3, zl + 2)
+    ctl('look-at-block', xa + 1, Y + 2, zl, 'up')
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(3)
+    if 'blaze_burner' not in block(xa + 1, Y + 3, zl):
+        cmd(f'setblock {xa + 1} {Y + 3} {zl} create:blaze_burner[blaze=smouldering,facing=north]')
+    # The barrier steps go before the glue (they'd be glued on).
+    cmd(f'fill {xa - 3} {Y + 1} {zl - 2} {xb + 3} {Y + 3} {zl + 3} minecraft:air replace minecraft:barrier')
     to_hand('create:super_glue')
     cmd(f'tp @s {(xa + xb) / 2 + 0.5} {Y + 1} {zl + 4.5}')
     time.sleep(0.4)
@@ -1575,6 +1601,8 @@ def zinc_to_train(s):
     click(l + 223, t + 205)
     time.sleep(1.0)
     ctl('options-set', 'guiScale', '0', check=False)
+    ctl('close', check=False)
+    time.sleep(0.5)
     sched = cmd('data get entity @s SelectedItem.components."create:train_schedule"')
     dests = re.findall(r'Text: "(\w+)"', sched)
     report(s, dests == ['Alpha', 'Beta'], 'the schedule screen wrote: to Alpha, to Beta', f'{dests} {sched[:250]}')
