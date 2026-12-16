@@ -175,20 +175,31 @@ def assemble(x, z, station, stand, name, carriages=2):
         cmd(f'setblock {b0[0]} {Y + 3} {z + 4} minecraft:oak_fence')
         wait_ticks(3)
         glue(b0, top_block, ((xa + xb) / 2 + 0.5, Y + 1, z + 8.5))
-    open_station(station, stand)
-    left, top = window(200, 178)
-    time.sleep(0.5)
-    shot(f'assemble_screen_{x}')
-    ctl('click-at', left + 94 + 13, top + 178 - 24 + 9)
-    wait_ticks(20)
-    time.sleep(0.5)
-    ctl('close', check=False)
-    wait_ticks(5)
-    new = [i for i in train_ids() if i not in known]
+    retried = ''
+    for attempt in range(2):
+        open_station(station, stand)
+        left, top = window(200, 178)
+        time.sleep(0.5)
+        shot(f'assemble_screen_{x}')
+        ctl('click-at', left + 94 + 13, top + 178 - 24 + 9)
+        wait_ticks(20)
+        time.sleep(0.5)
+        ctl('close', check=False)
+        wait_ticks(5)
+        new = [i for i in train_ids() if i not in known]
+        if new:
+            break
+        error = nbt(*station, 'LastException')
+        if 'Found no elements' not in error or 'assembling=true' not in block(*station):
+            # A real failure: the station saved why, or left assembly mode.
+            return None, ('no new train', error[-160:], block(*station)[-60:])
+        # No error and still assembling: the click never reached the station (seen once
+        # in ~10 combined runs). Click again, and say so in the details.
+        retried = f' (assemble click retried: {nbt(*station)[-120:]})'
     if not new:
-        return None, ('no new train', nbt(*station, 'LastException')[-160:])
+        return None, ('no new train' + retried, nbt(*station, 'LastException')[-160:])
     _, front, line = train_line(new[0])
-    return front, (new[0], line)
+    return front, (new[0], line + retried)
 
 
 def build_train(x, z, name, carriages=2, west=30, east=150):
