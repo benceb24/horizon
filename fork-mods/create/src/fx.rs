@@ -119,6 +119,7 @@ static KEYS: OnceLock<Vec<(&'static str, ParticleKey)>> = OnceLock::new();
 pub fn register(registrar: &mut dyn Registrar) {
     let keys = PARTICLES.iter().map(|id| (*id, registrar.particle_key(id))).collect();
     let _ = KEYS.set(keys);
+    animate::register(registrar);
 }
 
 /// The key of a particle type in [`PARTICLES`].

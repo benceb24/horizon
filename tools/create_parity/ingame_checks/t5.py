@@ -194,6 +194,75 @@ def check_drive():
     wait_ticks(5)
     bar = action_bar()
     out.append(('sneaking lets go ("Stopped controlling")', 'Stopped controlling' in bar or 'stop_controlling' in bar, bar))
+    out += carried_door(x, z, D, tid, want_front)
+    return out
+
+
+def walk_north(px, pz, seconds=1.5):
+    """The player stands at (px, Y+2, pz) facing north and walks forward; returns where they end."""
+    cmd(f'tp @s {px:.3f} {Y + 2} {pz:.3f} 180 0')
+    wait_ticks(10)
+    ctl('move', 'forward', seconds)
+    wait_ticks(10)
+    return t4.player_pos()
+
+
+def carried_door(x, z, D, tid, want_front):
+    """The carried sliding door itself opens at the station (T5-1, `toggleDoor` through
+    `set_structure_block`): a survival player on the platform walks north through the platform door
+    and the carriage's door. After the train has left the station its door is closed again: the same
+    walk at the door's new place is stopped by it."""
+    out = []
+    _, f, _ = speed_of(tid)
+    off = (f[0] - want_front) if f else 0.0
+    # A platform to walk from (the station block at x+D+4 is left alone).
+    cmd(f'fill {x + D - 4} {Y} {z + 5} {x + D + 2} {Y + 1} {z + 6} minecraft:stone')
+    door_x = x + 1 + D + off
+    cmd('gamemode spectator')
+    cmd(f'tp @s {door_x + 2.5:.3f} {Y + 4} {z + 7.5}')
+    wait_ticks(10)
+    ctl('look-at', door_x + 0.5, Y + 2.5, z + 4.5)
+    time.sleep(0.5)
+    out.append(('screenshot of the carriage door slid open at the station (from the platform)', True,
+                shot('carried_door_open', hud=False)))
+    cmd('gamemode survival')
+    p = walk_north(door_x + 0.5, z + 6.5)
+    through = p is not None and p[2] < z + 4.7
+    out.append(('a player walks from the platform through the open carriage door (carried door state open)',
+                through, f'train offset {off:.2f}; player ends at {p}'))
+    # The train leaves: its door closes (and the platform door with it).
+    cmd(f'fill {x + D + 8} {Y} {z + 5} {x + D + 38} {Y + 1} {z + 6} minecraft:stone')
+    cmd(f'tp @s {x + D + 20.5} {Y + 2} {z + 9.5}')
+    wait_ticks(5)
+    t4.cruise(tid, 5)
+    wait_ticks(40)
+    t4.cruise(tid, 0)
+    end = time.time() + 30
+    while time.time() < end:
+        s, f2, _ = speed_of(tid)
+        if s == 0.0:
+            break
+        time.sleep(0.3)
+    _, f2, line = speed_of(tid)
+    wait_ticks(10)
+    platform = block(x + 1 + D, Y + 2, z + 5)
+    out.append(('the platform door closes when the train has left', 'open=false' in platform, platform))
+    moved = (f2[0] - f[0]) if f and f2 else 0.0
+    door_x2 = door_x + moved
+    ok_place = 7 < moved < 30
+    out.append(('the train left the station (moved 7..30 blocks)', ok_place, f'moved {moved:.2f}; {line}'))
+    if ok_place:
+        cmd('gamemode spectator')
+        cmd(f'tp @s {door_x2 + 2.5:.3f} {Y + 4} {z + 7.5}')
+        wait_ticks(10)
+        ctl('look-at', door_x2 + 0.5, Y + 2.5, z + 4.5)
+        time.sleep(0.5)
+        out.append(('screenshot of the carriage door closed again after leaving', True, shot('carried_door_closed', hud=False)))
+        cmd('gamemode survival')
+        p2 = walk_north(door_x2 + 0.5, z + 6.5)
+        stopped = p2 is not None and p2[2] > z + 5.1
+        out.append(('the closed carriage door stops the same walk away from the station', stopped,
+                    f'door x {door_x2:.2f}; player ends at {p2}'))
     return out
 
 
