@@ -171,9 +171,10 @@ def check_hose_lake():
     try:
         cmd(f'fill {x + 2} {Y - 5} {z + 2} {x + 8} {Y - 1} {z + 8} minecraft:stone')
         cmd(f'fill {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} minecraft:water')
-        # A glass south wall and a trench in front of it, to see the lake from.
+        # A glass south wall and a ledge in front of it (the arena floats at Y), to see the lake from.
         cmd(f'fill {x + 3} {Y - 4} {z + 8} {x + 7} {Y - 2} {z + 8} minecraft:glass')
-        cmd(f'fill {x + 2} {Y - 5} {z + 9} {x + 8} {Y - 1} {z + 12} minecraft:air')
+        cmd(f'fill {x + 2} {Y - 4} {z + 9} {x + 8} {Y - 1} {z + 12} minecraft:air')
+        cmd(f'fill {x + 2} {Y - 5} {z + 9} {x + 8} {Y - 5} {z + 12} minecraft:stone')
         hose, motor, pump, tank = (x + 5, Y, z + 5), (x + 6, Y, z + 5), (x + 4, Y, z + 5), (x + 3, Y, z + 5)
         tank_box = ((x + 1, Y, z + 4), (x + 3, Y + 1, z + 6))
         cmd(f'setblock {x + 5} {Y - 1} {z + 5} minecraft:air')
