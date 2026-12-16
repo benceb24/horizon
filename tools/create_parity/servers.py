@@ -75,7 +75,9 @@ def oracle_up(create_jar=DEFAULT_CREATE_JAR):
     run = oracle_dir()
     shutil.rmtree(run, ignore_errors=True)
     (run / 'mods').mkdir(parents=True)
-    os.symlink(home / 'libraries', run / 'libraries')
+    # Link the resolved path: a worktree's .local/neoforge-oracle is itself a symlink, and the container
+    # only mounts the resolved folder.
+    os.symlink((home / 'libraries').resolve(), run / 'libraries')
     shutil.copy2(create_jar, run / 'mods' / Path(create_jar).name)
     (run / 'eula.txt').write_text('eula=true\n')
     (run / 'server.properties').write_text(ORACLE_PROPERTIES)
