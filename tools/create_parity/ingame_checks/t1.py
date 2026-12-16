@@ -79,6 +79,22 @@ def click_track(x, z, from_dx, from_dz, y=Y, sneak=False):
     wait_ticks(3)
 
 
+def select_track(x, z, from_dx, from_dz, y=Y, ticks=40):
+    """A track-targeting item (signal, station, observer) clicked on the track at x y z, then the
+    action bar once it says the track is selected (or after `ticks`). The client keeps the
+    selection in the held item, which the server's answer updates: a placement clicked before the
+    answer arrived placed nothing (two_trains lost one signal of twelve so). Never clicks again."""
+    cmd('title @s actionbar ""')
+    click_track(x, z, from_dx, from_dz, y)
+    bar = action_bar()
+    for _ in range(ticks // 2):
+        if 'selected' in bar.lower():
+            break
+        wait_ticks(2)
+        bar = action_bar()
+    return bar
+
+
 def connections(x, y, z):
     return nbt(x, y, z, 'Connections')
 

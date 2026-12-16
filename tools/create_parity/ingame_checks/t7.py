@@ -272,8 +272,7 @@ def put_sig(tx, tz, look_dx, fx, fz):
     track looking that way), its block on the floor at (fx, fz)."""
     hold(SIGNAL, 16)
     side = 1 if fz > tz else -1
-    click_track(tx, tz, -look_dx, side)
-    picked = action_bar()
+    picked = t1.select_track(tx, tz, -look_dx, side)
     place_on_floor(fx, fz)
     wait_ticks(4)
     # What happened, for the detail of a missing signal: the bar after the track click, the player
