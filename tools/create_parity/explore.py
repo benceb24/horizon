@@ -940,6 +940,8 @@ def hose_lake(s):
     def in_tanks():
         cells = [(x + 3, Y, z + 5)] + [(x + 2, Y + dy, z + 5) for dy in range(3)]
         return sum(int(a) for c in cells for a in re.findall(r'amount: (\d+)', nbt(*c)))
+    # A lake with sources side by side makes new sources (vanilla), so it would never run dry.
+    cmd('gamerule water_source_conversion false')
     left = water_left()
     tried = []
     # A west-facing motor at -64 turns the hose 64 (lowering); try that first.
@@ -954,12 +956,13 @@ def hose_lake(s):
             cmd(f'setblock {x + 3} {Y + 1} {z + 5} create:creative_motor[facing=east]{{ScrollValue:{pump_rpm}}}')
             wait_ticks(200)
             left = water_left()
-            tried.append((hose_rpm, pump_rpm, left, nbt(x + 5, Y, z + 5, 'HoseLength') if False else ''))
-            if 0 <= left < 75:
+            tried.append((hose_rpm, pump_rpm, left, in_tanks()))
+            if 0 <= left < 75 or in_tanks() > 0:
                 break
-        if 0 <= left < 75:
+        if 0 <= left < 75 or in_tanks() > 0:
             break
-    report(s, None, 'hose and pump directions tried (rpm, rpm, water left)', tried)
+    cmd('gamerule water_source_conversion true')
+    report(s, None, 'hose and pump directions tried (rpm, rpm, sources left, mB in the tanks)', tried)
     report(s, None, 'the hose pulley and the pump', f'{nbt(x + 5, Y, z + 5)} || {nbt(x + 4, Y, z + 5)}')
     report(s, None, 'blocks under the hose', [block(x + 5, Y - d, z + 5) for d in (1, 2, 3)])
     held = in_tanks()
