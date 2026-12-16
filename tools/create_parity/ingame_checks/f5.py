@@ -84,12 +84,14 @@ def f5_deployer_belt():
     held = nbt(x + 5, Y + 2, z + 4, 'HeldItem')
     reset()
     # One quartz thrown onto the belt on each side of the deployer: whichever way it runs, one passes
-    # under it.
+    # under it. Thrown 25° down (aimed at the floor past the belt) it lands mid-belt: thrown steeper
+    # (40°), a drop's random vertical spread sent it into the side of the 13/16 high belt about half
+    # the time, onto the floor in front (G2).
     to_hand('create:rose_quartz')
     for bx in (x + 4, x + 6):
         ctl('tp', bx + 0.5, Y, z + 3.4)
         time.sleep(0.4)
-        ctl('look-at', bx + 0.5, Y, z + 5.3)
+        ctl('look-at', bx + 0.5, Y, z + 6.9)
         time.sleep(0.3)
         ctl('drop')
         time.sleep(0.3)

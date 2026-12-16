@@ -261,6 +261,17 @@ def check_cloth_display():
     wait_ticks(10)
     drops = cmd(f'execute if entity @e[type=item,x={c[0]},y={Y},z={c[2]},distance=..3,nbt={{Item:{{id:"minecraft:apple"}}}}]')
     out.append(('breaking the cloth drops the apple on it', 'passed' in drops.lower(), drops))
+    # On a table (a raised block) the cloth hangs over its sides, corners included (`TableClothModel`).
+    t = (x + 10, Y, Z + 6)
+    cmd(f'setblock {t[0]} {t[1]} {t[2]} minecraft:oak_planks')
+    survival_hold(CLOTH, 1)
+    place_on(t[0], Y, t[2], 'up', (t[0] + 0.5, Y, t[2] + 2.5))
+    out.append(('a survival player places a cloth on a table', 'white_table_cloth' in block(t[0], Y + 1, t[2]),
+                block(t[0], Y + 1, t[2])))
+    ctl('tp', t[0] + 2.2, Y + 1.2, t[2] + 2.2)
+    ctl('look-at', t[0] + 0.5, Y + 0.6, t[2] + 0.5)
+    time.sleep(0.6)
+    out.append(('screenshot of the cloth draped over the table, corners closed (look at it)', True, shot('cloth_draped')))
     cmd('gamemode creative')
     return out
 
@@ -345,11 +356,14 @@ def set_postbox_address(p, address, out, label):
     from ingame_checks import l2
     to_hand_empty()
     l2.tp_to((p[0] + 0.5, Y, p[2] + 2.5))
-    ctl('interact', *p, 'up')
+    # F6: turn to the block first; `interact` alone can click with the look from before.
+    ctl('look-at-block', *p, 'south')
+    time.sleep(0.3)
+    ctl('interact', *p, 'south')
     ctl('wait-for', 'screen', 'container', '--timeout', 5, check=False)
     time.sleep(0.8)
     opened = (ctl('state', check=False) or {}).get('screen') == 'container'
-    out.append((f'(F6) {label}\'s screen opens on a click', opened, str((ctl('state', check=False) or {}).get('screen'))))
+    out.append((f'{label}\'s screen opens on a click', opened, str((ctl('state', check=False) or {}).get('screen'))))
     if opened:
         left, top = (427 - 220) // 2, (240 - 190) // 2
         raw_shot(f'{label.replace(" ", "_")}_screen')
