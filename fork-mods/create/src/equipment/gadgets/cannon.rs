@@ -205,6 +205,8 @@ pub fn fire(host: &mut dyn ServerHost, player_uuid: u128, hand: Hand, held: &Ite
             p.owner_uuid = Some(player_uuid);
         }
     }
+    // Listed for the save at once: a frozen world doesn't tick until it is saved.
+    snapshot(host);
     let creative = player.is_creative(&*host).unwrap_or(false);
     if !creative {
         let _ = player.set_inventory_slot(host, slot, ammo.shrink(1));
@@ -670,7 +672,7 @@ fn hit_entity(host: &mut dyn ServerHost, level: LevelRef, p: &mut Projectile, ta
         // `setStuckEntity`.
         let tpos = target.position(&*host).unwrap_or(p.pos);
         p.stuck = Some((target, sub(p.pos, tpos), 0.0));
-        p.stuck_uuid = mod_api::backend_mut_of(host).and_then(|mut b| b.entity_uuid(target));
+        p.stuck_uuid = mod_api::backend_mut_of(host).and_then(|b| b.entity_uuid(target));
         p.motion = [0.0; 3];
     } else {
         p.dead = true;

@@ -17,6 +17,7 @@ use mod_api::{
     ClientHost, Flow, HostSide, InteractionResult, ItemPart, LevelRef, Registrar, RegistrationContext, ServerHost,
 };
 
+use crate::equipment::{blueprint, symmetry};
 use crate::features::{Feature, KineticBlock, Part};
 use crate::kinetics::geometry::Dir;
 
@@ -66,6 +67,10 @@ static PARTS: &[Part] = &[
     ("copper_backtank_cogs", "create:block/copper_backtank/block_cogs", Dir::North),
     ("netherite_backtank_shaft", "create:block/netherite_backtank/block_shaft_input", Dir::North),
     ("netherite_backtank_cogs", "create:block/netherite_backtank/block_cogs", Dir::North),
+    // The wand of symmetry's mirrors (`crate::equipment::symmetry::PARTS`).
+    ("symmetry_plane", "create:block/symmetry_effect/plane", Dir::North),
+    ("symmetry_crossplane", "create:block/symmetry_effect/crossplane", Dir::North),
+    ("symmetry_tripleplane", "create:block/symmetry_effect/tripleplane", Dir::North),
 ];
 
 /// The potato cannon's item behaviour.
@@ -149,10 +154,14 @@ impl Feature for X1 {
             registrar.item_part(key, BacktankItem);
         }
         let _ = BACKTANK_KEYS.set(keys);
+        symmetry::register(registrar);
+        blueprint::register(registrar);
     }
 
     fn component_types(&self, types: &mut Vec<String>) {
         types.push(backtank::AIR_COMPONENT.to_string());
+        types.push(symmetry::COMPONENT.to_string());
+        types.push(symmetry::ENABLE.to_string());
     }
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
@@ -169,6 +178,41 @@ impl Feature for X1 {
         }
         extendo::tick(host, level);
         backtank::breathe(host, level);
+        symmetry::tick(host, level);
+        blueprint::tick(host, level);
+    }
+
+    fn client_tick(&self, host: &mut dyn ClientHost) {
+        symmetry::client_tick(host);
+        blueprint::screen::client_tick(host);
+    }
+
+    fn world_draw(&self, host: &dyn ClientHost, event: &mut mod_api::SubmitCustomGeometryEvent<'_>) {
+        symmetry::world_draw(host, event);
+    }
+
+    fn screen_render(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        symmetry::screen::render(host, event);
+        blueprint::screen::render(host, event);
+    }
+
+    fn screen_mouse_pressed(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if blueprint::screen::is_open() {
+            return blueprint::screen::mouse_pressed(host, event);
+        }
+        symmetry::screen::mouse_pressed(host, event)
+    }
+
+    fn screen_mouse_scrolled(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        symmetry::screen::scrolled(host, event)
+    }
+
+    /// A click on a crafting blueprint's section.
+    fn entity_interact(&self, host: HostSide, event: &mut mod_api::EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        match host {
+            HostSide::Server(h) => blueprint::interact(h, event),
+            HostSide::Client(_) => None,
+        }
     }
 
     fn kinetic(&self) -> &'static [KineticBlock] {
@@ -229,6 +273,7 @@ impl Feature for X1 {
 
     /// `consumeDurabilityOnBlockBreak` (lowest priority: only a break no one canceled).
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
+        symmetry::broken(host, event);
         if !event.cancelled
             && let Some(player) = host.players().acting_player()
         {
@@ -271,6 +316,7 @@ impl Feature for X1 {
 
     /// `consumeDurabilityOnPlace`.
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> Flow {
+        symmetry::placed(host, event);
         if let Some(placer) = event.placer {
             extendo::damage(host, placer);
         }
