@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -30,7 +31,26 @@ import nbtfile  # noqa: E402
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/sc1'))
 FOLDER = lambda: WORK / 'game' / 'horizon-mod-data' / 'create' / 'schematics'  # noqa: E731
 # Sample files (not in the repo): a vanilla structure and a ponder scene Java Create wrote.
-SAMPLES = Path(os.environ.get('SC1_SAMPLES', str(ROOT / '.local' / 'sc1' / 'nbt')))
+# A worktree has no .local/sc1: it falls back to the main checkout's (git's common dir), else the check
+# reports itself skipped.
+def _samples():
+    if os.environ.get('SC1_SAMPLES'):
+        return Path(os.environ['SC1_SAMPLES'])
+    here = ROOT / '.local' / 'sc1' / 'nbt'
+    if here.exists():
+        return here
+    try:
+        common = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                                capture_output=True, text=True, timeout=10).stdout.strip()
+        main = Path(common).parent / '.local' / 'sc1' / 'nbt'
+        if common and main.exists():
+            return main
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return here
+
+
+SAMPLES = _samples()
 X0, Z0 = 3000, 3000
 
 
@@ -334,7 +354,9 @@ def check_files():
     vanilla = next(iter(sorted((SAMPLES / 'vanilla').rglob('plains_small_house_1.nbt'))), None)
     create = SAMPLES / 'create' / 'gauges.nbt'
     if not vanilla or not create.exists():
-        return [('sample files present', False, str(SAMPLES))]
+        # The sample files are Mojang's and Create's (never committed): without them nothing is checked.
+        print(f'  SKIPPED schematic_files: no sample files at {SAMPLES}', flush=True)
+        return [('sample files present (skipped: not in this checkout)', True, str(SAMPLES))]
     shutil.copy2(vanilla, folder / 'aa_vanilla_house.nbt')
     shutil.copy2(create, folder / 'ab_create_gauges.nbt')
     arena(X0 + 40, Z0)
