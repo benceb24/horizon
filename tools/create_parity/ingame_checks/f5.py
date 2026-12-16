@@ -84,14 +84,16 @@ def f5_deployer_belt():
     held = nbt(x + 5, Y + 2, z + 4, 'HeldItem')
     reset()
     # One quartz thrown onto the belt on each side of the deployer: whichever way it runs, one passes
-    # under it. Thrown 25° down (aimed at the floor past the belt) it lands mid-belt: thrown steeper
-    # (40°), a drop's random vertical spread sent it into the side of the 13/16 high belt about half
-    # the time, onto the floor in front (G2).
+    # under it. A drop's random spread decides where it lands (G2): thrown 40° down it hit the side of
+    # the 13/16 high belt about half the time; thrown flatter it can fly over. So it is thrown ~22°
+    # down, clear of the belt's edge, against a wall behind the belt that drops an overshoot onto it.
+    for bx in (x + 4, x + 6):
+        cmd(f'fill {bx} {Y} {z + 5} {bx} {Y + 1} {z + 5} minecraft:stone')
     to_hand('create:rose_quartz')
     for bx in (x + 4, x + 6):
         ctl('tp', bx + 0.5, Y, z + 3.4)
         time.sleep(0.4)
-        ctl('look-at', bx + 0.5, Y, z + 6.9)
+        ctl('look-at', bx + 0.5, Y, z + 7.5)
         time.sleep(0.3)
         ctl('drop')
         time.sleep(0.3)
@@ -109,6 +111,8 @@ def f5_deployer_belt():
     vanilla = server_sounds()
     parts = server_particles()
     ok, detail = polished_near(x, z)
+    if not ok:
+        detail += ' | items ' + cmd(f'data get entity @e[type=item,limit=1,sort=nearest,x={x + 5},y={Y},z={z + 4}] Pos')
     out = [('the survival player handed the deployer sand paper', 'sand_paper' in held, held),
            # The hold lasts one deployer stroke (~8 ticks at 64 rpm): a 10-tick sample can miss
            # `Locked`, but a deployer over a belt only leaves WAITING for an item it holds.
