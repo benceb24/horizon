@@ -573,8 +573,9 @@ def basin_reload(s):
     time.sleep(2)
     wait_ticks(300)
     b = nbt(x + 4, Y + 1, z + 4)
-    report(s, 'brass_ingot' in b and 'count: 4' in b.split('brass_ingot')[0][-40:] + b.split('brass_ingot')[1][:40],
-           'after a reload mid-mix the basin finishes: 4 brass, no lost or doubled items', b[:300])
+    # Create's recipe gives 2 brass per copper + zinc: 4 + 4 make 8.
+    report(s, 'brass_ingot' in b and 'count: 8' in b.split('brass_ingot')[0][-40:] + b.split('brass_ingot')[1][:40],
+           'after a reload mid-mix the basin finishes: 8 brass (2 a pair), no lost or doubled items', b[:300])
     shot(s, frm=(x + 6.5, Y + 2, z + 7.5), at=(x + 4, Y + 1, z + 4))
 
 
@@ -1386,8 +1387,10 @@ def zinc_to_train(s):
            f'speed {speed(bx, Y, bz)} {block(bx, Y, bz)}')
     cmd(f'setblock {bx + 1} {Y + 2} {bz} create:creative_motor[facing=east]{{ScrollValue:64}}')
     cmd(f'setblock {bx + 2} {Y + 2} {bz} create:shaft[axis=x]')
-    cmd(f'setblock {bx + 3} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]')
-    cmd(f'setblock {bx + 4} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]')
+    # Mode USE, as a deployer placed from the item starts. (Without data the port's deployer punches,
+    # Create's uses: REPORT-3 fix list.)
+    cmd(f'setblock {bx + 3} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]{{Mode:"USE"}}')
+    cmd(f'setblock {bx + 4} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]{{Mode:"USE"}}')
     cmd(f'setblock {bx + 5} {Y + 2} {bz} create:shaft[axis=x]')
     cmd(f'setblock {bx + 6} {Y + 2} {bz} create:mechanical_press[facing=east]')
     wait_ticks(5)
@@ -1403,14 +1406,24 @@ def zinc_to_train(s):
     report(s, None, 'deployers after the hand is set', [nbt(bx + dx, Y + 2, bz, 'HeldItem') for dx in (3, 4)])
     tracks_before = count_of('create:track')
     for _ in range(3):
+        # As q3's track_line: the player stands on a barrier over the west end, drops the stack and steps
+        # off the line. (Standing on the belt, they ride it to the end with the slabs and pick them up.)
         to_hand('minecraft:stone_slab', 20)
+        cmd(f'setblock {bx} {Y + 1} {bz} minecraft:barrier')
         cmd(f'tp @s {bx + 0.5} {Y + 2} {bz + 0.5}')
+        time.sleep(0.4)
         ctl('look', 0, 90)
         time.sleep(0.3)
+        held = ctl('state', check=False).get('held')
         ctl('drop', 'all')
+        wait_ticks(5)
+        report(s, None, 'the drop: held item, slabs left, items on the barrier',
+               f'{held} {count_of("minecraft:stone_slab")} {all_items_near(bx, Y + 1, bz, 2)}')
+        cmd(f'setblock {bx} {Y + 1} {bz} minecraft:air')
+        cmd(f'tp @s {bx + 4.5} {Y} {bz + 3.5}')
         wait_ticks(200)
         report(s, None, 'the belt line mid-run (belt speed; items on it; deployer states)',
-               f'{speed(bx, Y, bz)} {nbt(bx, Y, bz, "Items")[:300]} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
+               f'{speed(bx, Y, bz)} {nbt(bx, Y, bz, "Inventory")[:300]} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
     # Until the slabs are used up: tracks come off the east end; collect them until none come for 400 ticks.
     last, still = -1, 0
     for _ in range(30):
@@ -1669,6 +1682,536 @@ def zinc_to_train(s):
     n, t_c = wait_for(train, lambda n: n.get('arrivals', 0) >= n0.get('arrivals', 0) + 1, 120)
     report(s, t_c is not None, 'after a save and reload the train keeps running its schedule (one more arrival)',
            f'before {n0.get("text", "")[:120]} after {n.get("text", "")[:160]}')
+    cmd('gamemode creative')
+
+
+
+# --- Adversarial play in the areas the Q packages changed (Q8) ------------------------------------
+# Each scene does what a survival player would try beyond the package's own check: wrong inputs,
+# short supply, breaking things mid-use, containers riding along.
+
+ADV_Z = 27000
+
+
+@scene('adv')
+def copycat_refuse_move(s):
+    """A copycat panel refuses a chest and stairs as material (Create: no block entities, no stairs);
+    planks are taken; a mechanical piston pushes the panel and it keeps its material; mined in survival
+    it drops the panel and the planks."""
+    from ingame_checks import q6
+    x, z = 0, ADV_Z
+    arena(x, z)
+    px, p = x + 4, z + 6
+    for i in (1, 2, 3):
+        cmd(f'setblock {px - i} {Y} {p} create:piston_extension_pole[facing=east]')
+    cmd(f'setblock {px} {Y} {p} create:mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
+    cmd(f'setblock {px} {Y} {p + 1} create:shaft[axis=z]')
+    q6.survival(('create:copycat_panel', 2), ('minecraft:chest', 1), ('minecraft:oak_stairs', 1),
+                ('minecraft:oak_planks', 2))
+    to_hand('create:copycat_panel')
+    # Create faces a panel against the look (getNearestLookingDirection): look west at the piston.
+    q6.tp(px + 3.5, Y, p + 0.5)
+    ctl('look-at-block', px, Y, p, 'east')
+    time.sleep(0.3)
+    ctl('interact', px, Y, p, 'east')
+    wait_ticks(4)
+    c = (px + 1, Y, p)
+    st = block(*c)
+    report(s, 'copycat_panel' in st and 'facing=east' in st, 'a panel placed on the piston face, facing east', st)
+    aim = (c[0] + 3.0 / 16 + 0.001, Y + 0.5, c[2] + 0.5)
+    stand_at = (c[0] + 2.5, Y, c[2] + 0.5)
+    for item in ('minecraft:chest', 'minecraft:oak_stairs'):
+        q6.click_with(item, c, aim, stand_at)
+        mat = q6.material(c)
+        # Refused: no material set (a chest is then placed beside it, as vanilla does).
+        report(s, item.split(':')[1] not in mat, f'{item} is refused as material', f'{mat[-80:]} | {item} left {count_of(item)}')
+    q6.click_with('minecraft:oak_planks', c, aim, stand_at)
+    mat = q6.material(c)
+    report(s, 'oak_planks' in mat and count_of('minecraft:oak_planks') == 1, 'oak planks are taken (one used)',
+           f'{mat[-80:]} planks {count_of("minecraft:oak_planks")}')
+    cmd('gamemode creative')
+    cmd(f'setblock {px} {Y} {p + 2} create:creative_motor[facing=north]{{ScrollValue:64}}')
+    moved = None
+    for _ in range(30):
+        wait_ticks(10)
+        found = [xx for xx in range(px + 1, px + 8) if 'copycat_panel' in block(xx, Y, p)]
+        if found and found[0] != c[0]:
+            moved = found[0]
+            break
+    mat2 = q6.material((moved, Y, p)) if moved else ''
+    report(s, moved is not None and 'oak_planks' in mat2, 'the extending piston pushes the panel; it keeps its planks',
+           f'at {moved} {mat2[-80:]}')
+    shot(f'{s}_pushed', frm=((moved or c[0]) + 0.5, Y + 1, p + 3.5), at=((moved or c[0]) + 0.5, Y + 0.5, p + 0.5))
+    if moved:
+        cmd(f'setblock {px} {Y} {p + 2} minecraft:air')
+        wait_ticks(5)
+        q6.survival(('minecraft:dirt', 1))
+        to_hand_empty()
+        cmd(f'tp @s {moved + 2.5} {Y} {p + 0.5} 90 20')
+        time.sleep(0.5)
+        ctl('break', moved, Y, p, '--timeout', 10, check=False)
+        wait_ticks(10)
+        cmd(f'tp @s {moved + 0.5} {Y} {p + 0.5}')
+        wait_ticks(30)
+        report(s, count_of('create:copycat_panel') == 1 and count_of('minecraft:oak_planks') == 1,
+               'mined after the move: the panel and its planks drop',
+               f'{block(moved, Y, p)} panel {count_of("create:copycat_panel")} planks {count_of("minecraft:oak_planks")}')
+    cmd('gamemode creative')
+
+
+@scene('adv')
+def wand_short_supply(s):
+    """The wand in survival with one dirt: the player's block is placed, the copy is skipped (Create:
+    findAndRemoveInInventory fails -> continue). Stairs are mirrored facing the other way. A copy
+    target that is taken (stone) is left alone and costs nothing."""
+    from ingame_checks import q7
+    x = 600
+    Z = q7.Z
+    q7.wand_setup(x)
+    cmd('item replace entity @s hotbar.1 with minecraft:dirt 1')
+    cmd('item replace entity @s hotbar.2 with minecraft:oak_stairs 4')
+    ctl('select', 2)
+    time.sleep(0.5)
+    ctl('place', x + 4, Y, Z + 7)
+    time.sleep(0.8)
+    own, copy = block(x + 4, Y, Z + 7), block(x + 4, Y, Z + 3)
+    report(s, 'dirt' in own and 'air' in copy and count_of('minecraft:dirt') == 0,
+           'one dirt: the own block is placed, the mirrored copy is skipped', f'{own} / {copy} / dirt {count_of("minecraft:dirt")}')
+    ctl('select', 3)
+    time.sleep(0.4)
+    cmd(f'tp @s {x + 6.5} {Y} {Z + 9.5} 180 30')
+    time.sleep(0.6)
+    ctl('place', x + 6, Y, Z + 7)
+    time.sleep(0.8)
+    own, copy = block(x + 6, Y, Z + 7), block(x + 6, Y, Z + 3)
+    fo = re.search(r'facing=(\w+)', own)
+    fc = re.search(r'facing=(\w+)', copy)
+    report(s, bool(fo and fc) and {fo.group(1), fc.group(1)} == {'north', 'south'} and fo.group(1) != fc.group(1),
+           'stairs are copied mirrored (facing the other way across z)', f'{own} / {copy}')
+    report(s, count_of('minecraft:oak_stairs') == 2, 'two stairs spent', count_of('minecraft:oak_stairs'))
+    cmd(f'setblock {x + 7} {Y} {Z + 3} minecraft:stone')
+    before = count_of('minecraft:oak_stairs')
+    cmd(f'tp @s {x + 7.5} {Y} {Z + 9.5} 180 30')
+    time.sleep(0.6)
+    ctl('place', x + 7, Y, Z + 7)
+    time.sleep(0.8)
+    report(s, 'stone' in block(x + 7, Y, Z + 3) and before - count_of('minecraft:oak_stairs') == 1,
+           'a taken copy target (stone) stays; only the own block is paid', f'{block(x + 7, Y, Z + 3)} spent {before - count_of("minecraft:oak_stairs")}')
+    cmd(f'tp @s {x + 5.5} {Y + 3} {Z + 11.5} 180 35')
+    time.sleep(0.5)
+    ctl('look-at', x + 5.5, Y + 0.5, Z + 5.5)
+    shot(f'{s}_mirrored')
+    cmd('gamemode creative')
+
+
+@scene('adv')
+def blueprint_short(s):
+    """A blueprint with the sticks recipe and one plank in the inventory: a click crafts nothing and
+    takes nothing (two planks needed); a second plank, and the click crafts."""
+    from ingame_checks import q7
+    x = 900
+    Z = q7.Z
+    arena(x, Z)
+    cmd('kill @e[type=!player,distance=..40]')
+    cmd(f'fill {x + 2} {Y} {Z + 3} {x + 8} {Y + 3} {Z + 3} minecraft:stone')
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd('item replace entity @s hotbar.0 with create:crafting_blueprint')
+    cmd('item replace entity @s hotbar.1 with minecraft:oak_planks 1')
+    ctl('select', 1)
+    cmd(f'tp @s {x + 5.5} {Y} {Z + 7.5} 180 0')
+    time.sleep(1.0)
+    ctl('look-at-block', x + 5, Y + 1, Z + 3, 'south')
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    time.sleep(0.8)
+    q7.blueprint_click(x)
+    opened = ctl('status').get('screen') not in (None, 'playing')
+    ctl('click-at', 125 + 8 + 8, 122 + 18 + 8)
+    time.sleep(0.3)
+    ctl('click-at', 124 + 47 + 8, 9 + 21 + 8)
+    time.sleep(0.3)
+    ctl('click-at', 124 + 47 + 8, 9 + 39 + 8)
+    time.sleep(0.8)
+    ctl('click-at', 124 + 179 - 33 + 9, 9 + 109 - 24 + 9)
+    time.sleep(0.8)
+    report(s, opened, 'the recipe screen opened with one plank listed', '')
+    q7.blueprint_click(x)
+    report(s, count_of('minecraft:stick') == 0 and count_of('minecraft:oak_planks') == 1,
+           'with one plank a click crafts nothing and takes nothing',
+           f'sticks {count_of("minecraft:stick")} planks {count_of("minecraft:oak_planks")}')
+    q7.blueprint_click(x, sneak=True)
+    report(s, count_of('minecraft:stick') == 0 and count_of('minecraft:oak_planks') == 1,
+           'a sneaking click with one plank crafts nothing either',
+           f'sticks {count_of("minecraft:stick")} planks {count_of("minecraft:oak_planks")}')
+    cmd('give @s minecraft:oak_planks 1')
+    time.sleep(0.5)
+    q7.blueprint_click(x)
+    report(s, count_of('minecraft:stick') == 4 and count_of('minecraft:oak_planks') == 0,
+           'with a second plank the click crafts 4 sticks',
+           f'sticks {count_of("minecraft:stick")} planks {count_of("minecraft:oak_planks")}')
+    # A full inventory: the sticks fall at the player's feet (Create: placeItemBackInInventoryOrDrop).
+    cmd('give @s minecraft:oak_planks 2')
+    for i in range(9, 36):
+        cmd(f'item replace entity @s inventory.{i - 9} with minecraft:cobblestone 64')
+    for i in range(2, 9):
+        cmd(f'item replace entity @s hotbar.{i} with minecraft:cobblestone 64')
+    time.sleep(0.5)
+    q7.blueprint_click(x)
+    wait_ticks(10)
+    near = items_near(x + 5, Y, Z + 7, 3, 'minecraft:stick')
+    report(s, count_of('minecraft:oak_planks') == 0 and (count_of('minecraft:stick') == 8 or near),
+           'with a full inventory the crafted sticks stack or drop, nothing is lost',
+           f'sticks {count_of("minecraft:stick")} dropped {near} planks {count_of("minecraft:oak_planks")}')
+    cmd('clear @s')
+    cmd('gamemode creative')
+
+
+@scene('adv')
+def sticker_chest(s):
+    """A sticker on a sticky mechanical piston sticks to a chest holding 20 diamonds, pulls it back and
+    pushes it out again, then lets go: the chest still holds 20 and nothing lies around."""
+    from ingame_checks import q4
+    x, z = 1200, ADV_Z
+    p = z + 4
+    arena(x, z)
+    px = x + 4
+    for i in (1, 2, 3):
+        cmd(f'setblock {px - i} {Y} {p} create:piston_extension_pole[facing=east]')
+    cmd(f'setblock {px} {Y} {p} create:sticky_mechanical_piston[facing=east,state=retracted,axis_along_first=false]')
+    cmd(f'setblock {px + 1} {Y} {p} create:sticker[facing=east]')
+    cmd(f'setblock {px + 5} {Y} {p} minecraft:chest[facing=south]{{Items:[{{Slot:3b,id:"minecraft:diamond",count:20}}]}}')
+    cmd(f'setblock {px + 4} {Y + 1} {p} minecraft:stone')
+    cmd(f'setblock {px + 4} {Y + 1} {p + 1} minecraft:stone_button[face=wall,facing=south]')
+    cmd(f'setblock {px} {Y} {p + 1} create:shaft[axis=z]')
+
+    def where(name):
+        return [xx for xx in range(px, px + 8) if name in block(xx, Y, p)]
+
+    def run(speed, want):
+        cmd(f'setblock {px} {Y} {p + 2} minecraft:air')
+        wait_ticks(2)
+        cmd(f'setblock {px} {Y} {p + 2} create:creative_motor[facing=north]{{ScrollValue:{speed}}}')
+        for _ in range(30):
+            wait_ticks(10)
+            if where('sticker') == [want]:
+                break
+        wait_ticks(10)
+
+    run(64, px + 4)
+    q4.press_button(px + 4, Y + 1, p)
+    report(s, 'extended=true' in block(px + 4, Y, p), 'the sticker sticks to the chest', block(px + 4, Y, p))
+    wait_ticks(25)
+    run(-64, px + 1)
+    report(s, where('chest') == [px + 2], 'the retracting piston pulls the chest back', f'chest {where("chest")}')
+    run(64, px + 4)
+    q4.press_button(px + 4, Y + 1, p)
+    wait_ticks(25)
+    run(-64, px + 1)
+    ch = where('chest')
+    items = nbt(ch[0], Y, p, 'Items') if ch else ''
+    drops = all_items_near(px + 3, Y, p, 6)
+    report(s, ch == [px + 5] and 'count: 20' in items and not drops,
+           'out again and let go: the chest stays out, with its 20 diamonds, nothing dropped',
+           f'chest {ch} {items[:120]} drops {drops}')
+
+
+@scene('adv')
+def coupled_cart_punch(s):
+    """A chest platform on two coupled carts (two powered regular assemblers, so it stands still); a
+    survival player punches the back cart until it breaks: the contraption is put down, the chest keeps
+    its 5 diamonds, the broken cart drops one minecart and nothing else is doubled."""
+    from ingame_checks import q4
+    x, z = 1500, ADV_Z
+    r = z + 2
+    cmd('ride @s dismount')
+    arena(x, z)
+    cmd(f'fill {x + 1} {Y} {r} {x + 15} {Y} {r} minecraft:rail[shape=east_west]')
+    cmd(f'setblock {x} {Y} {r} minecraft:stone')
+    cmd(f'setblock {x + 16} {Y} {r} minecraft:stone')
+    for ax in (x + 3, x + 6):
+        cmd(f'setblock {ax} {Y} {r} create:cart_assembler[shape=east_west,rail_type=controller_rail,'
+            'backwards=true,powered=false]')
+    for ax in (x + 3, x + 6):
+        q4.place_cart(ax, Y, r)
+    carts = q4.carts_in(x, r, 16, 1)
+    report(s, len(carts) == 2, 'a cart in each assembler', carts)
+    cmd(f'fill {x + 3} {Y + 1} {r} {x + 6} {Y + 1} {r} minecraft:oak_planks')
+    cmd(f'setblock {x + 6} {Y + 2} {r} minecraft:chest[facing=south]{{Items:[{{Slot:0b,id:"minecraft:diamond",count:5}}]}}')
+    said = q4.glue((x + 3, Y + 1, r), (x + 6, Y + 2, r), 'south', (x + 4.5, Y, r + 2.5))
+    q4.goto(x + 4.5, Y, r + 4.5)
+    cmd(f'fill {x + 3} {Y} {r - 1} {x + 6} {Y} {r - 1} minecraft:redstone_block')
+    wait_ticks(10)
+    lifted = 'air' in block(x + 6, Y + 2, r)
+    report(s, lifted, 'powered, the platform rides the two carts', f'{said} {block(x + 6, Y + 2, r)}')
+    if not lifted:
+        return
+    for _ in range(20):  # they run east off the assemblers and stop at the end of the line
+        wait_ticks(10)
+        carts = q4.carts_in(x, r, 18, 1)
+        if len(carts) == 2 and min(c[0] for c in carts) > x + 8.5:
+            break
+    report(s, None, 'carts after the launch', carts)
+    back = min(carts, key=lambda c: c[0]) if carts else (x + 3.5, Y, r + 0.5)
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd('item replace entity @s hotbar.0 with minecraft:iron_sword')
+    ctl('select', 1)
+    q4.goto(back[0], Y, r + 2.2)
+    time.sleep(0.5)
+    aimed = []
+    for _ in range(6):
+        cs = q4.carts_in(x, r, 18, 1)
+        if cs:
+            back = min(cs, key=lambda c: c[0])
+        cmd(f'tp @s {back[0]} {Y} {r + 2.2}')
+        wait_ticks(2)
+        ctl('look-at', back[0], Y + 0.4, back[2])
+        wait_ticks(3)
+        aimed.append(ctl('state', check=False).get('looking_at'))
+        ctl('mouse', 'left', 'click')
+        wait_ticks(15)
+        if len(q4.carts_in(x, r, 18, 1)) < 2:
+            break
+    report(s, None, 'what the crosshair was on at each hit', str(aimed)[:300])
+    wait_ticks(20)
+    left = q4.carts_in(x, r, 18, 1)
+    report(s, len(left) == 1, 'punches break the back cart', left)
+    wait_ticks(20)
+    chest = q4.find_block('chest', range(x + 1, x + 17), [Y + 1, Y + 2, Y + 3], range(r - 1, r + 2))
+    items = nbt(*chest, 'Items') if chest else ''
+    drops = all_items_near(x + 9, Y, r, 9) + [('picked up minecart', count_of('minecraft:minecart'))]
+    report(s, chest is not None and 'count: 5' in items, 'the contraption is put down, the chest has its 5 diamonds',
+           f'{chest} {items[:100]}')
+    carts_dropped = sum(c for i, c in drops if 'minecart' in i)
+    report(s, carts_dropped <= 1 and not any(i == 'minecraft:diamond' for i, _ in drops),
+           'only the broken cart drops (one minecart), no diamonds lie around', drops)
+    shot(f'{s}_after', frm=(x + 10.5, Y + 2, r + 5.5), at=(x + 10.5, Y + 1, r + 0.5))
+    cmd('gamemode creative')
+
+
+@scene('adv')
+def train_fuel_kinds(s):
+    """Train fuel from a carried chest holding only dirt: no burn, 21 m/s. Then a lava bucket goes in:
+    30 m/s (Create's burnFuel takes any furnace fuel, and gives the bucket back)."""
+    from ingame_checks import q5, t4
+    x, z = 0, ADV_Z + 400
+    built = q5.train_with_chest(x, z, 'Q8Fuel', 520)
+    if isinstance(built, str):
+        report(s, False, 'a one-carriage train with a chest is assembled', built)
+        return
+    station, front, tid = built
+    cmd('gamemode survival')
+    cmd('clear @s')
+    controls = (x - 1, Y + 3, z + 4)
+
+    def drive(shift, ticks):
+        cmd(f'tp @s {x + 0.5 + shift} {Y + 3} {z + 4.5}')
+        wait_ticks(20)
+        bar = q5.click_controls((controls[0] + shift, controls[1], controls[2]))
+        ctl('key', 'w', 'down')
+        top = None
+        for _ in range(ticks // 20):
+            wait_ticks(20)
+            sp, f, _ = t4.train_line(tid)
+            if sp is not None:
+                top = sp if top is None else max(top, sp)
+        ctl('key', 'w', 'up')
+        stop = time.time() + 30
+        ctl('key', 's', 'down')
+        while time.time() < stop:
+            sp, f, _ = t4.train_line(tid)
+            if sp is not None and abs(sp) < 0.3:
+                break
+            time.sleep(0.2)
+        ctl('key', 's', 'up')
+        wait_ticks(20)
+        ctl('key', 'shift', 'down')
+        wait_ticks(5)
+        ctl('key', 'shift', 'up')
+        wait_ticks(10)
+        _, f, _ = t4.train_line(tid)
+        return top, bar, (f[0] - front[0]) if f else shift
+
+    def put(item, shift):
+        cmd(f'give @s {item} 1')
+        wait_ticks(4)
+        to_hand(item)
+        chest = (x + 1 + shift, Y + 3, z + 4)
+        cmd(f'tp @s {x + 1.5 + shift} {Y + 3} {z + 5.5}')
+        wait_ticks(10)
+        ctl('look-at', chest[0] + 0.5, chest[1] + 0.5, chest[2] + 0.6)
+        wait_ticks(3)
+        ctl('mouse', 'right', 'click')
+        ctl('wait-for', 'screen', 'container', '--timeout', 10, check=False)
+        time.sleep(0.5)
+        inv = [sl for sl in inv_slots() if sl['item'] == item]
+        if inv:
+            ctl('click-slot', inv[0]['slot'], 'shift')
+            time.sleep(0.4)
+        ctl('close', check=False)
+        wait_ticks(5)
+        return count_of(item) == 0
+
+    ok = put('minecraft:dirt', 0)
+    top, bar, shift = drive(0, 200)
+    report(s, ok and top is not None and abs(top - 21.0) < 0.6, 'dirt in the chest is no fuel: tops out at 21 m/s', f'{bar} {top}')
+    ok = put('minecraft:lava_bucket', shift)
+    report(s, ok, 'the lava bucket goes into the carried chest', f'shift {shift:.2f}')
+    top, bar, shift = drive(shift, 240)
+    report(s, top is not None and abs(top - 30.0) < 0.6, 'a lava bucket in the chest is fuel: 30 m/s', f'{bar} {top}')
+    shot(f'{s}_hud', hud=True)
+    cmd('gamemode creative')
+
+
+@scene('adv')
+def chain_ride_break(s):
+    """Riding a chain conveyor with the wrench, the far conveyor is broken under the rider: they drop
+    off and land (not stuck in the air, no fall damage beyond vanilla's from ~3 blocks)."""
+    from ingame_checks import l2, q3
+    x, z = 1800, ADV_Z
+    l2.arena(x, z)
+    a, b = (x + 2, Y + 3, z + 8), (x + 12, Y + 3, z + 8)
+    cmd(f'fill {a[0]} {Y} {a[2]} {a[0]} {Y + 1} {a[2]} minecraft:stone')
+    cmd(f'setblock {a[0]} {Y + 2} {a[2]} create:creative_motor[facing=up]{{ScrollValue:64}}')
+    cmd(f'fill {b[0]} {Y} {b[2]} {b[0]} {Y + 2} {b[2]} minecraft:stone')
+    cmd(f'setblock {a[0]} {a[1]} {a[2]} create:chain_conveyor')
+    cmd(f'setblock {b[0]} {b[1]} {b[2]} create:chain_conveyor')
+    l2.survival([(l2.CHAIN, 8), ('create:wrench', 1)])
+    cmd('effect clear @s')
+    to_hand(l2.CHAIN)
+    l2.place_on(*a, 'south', (a[0] + 0.5, Y, a[2] + 2.5))
+    l2.place_on(*b, 'south', (b[0] + 0.5, Y, b[2] + 2.5))
+    wait_ticks(20)
+    to_hand('create:wrench')
+    cmd(f'tp @s {x + 4.5} {Y} {z + 11}')
+    time.sleep(0.5)
+    ctl('look-at', x + 4.5, Y + 3.375, z + 9.22)
+    time.sleep(0.5)
+    ctl('mouse', 'right', 'click')
+    wait_ticks(30)
+    riding = q3.player_pos()
+    report(s, riding[1] > Y + 0.4, 'the wrench click hangs the player on the chain', riding)
+    hp = cmd('data get entity @s Health')
+    chains0 = count_of(l2.CHAIN)
+    # The player, still hanging on, mines the far conveyor (a pickaxe, survival).
+    cmd('item replace entity @s hotbar.8 with minecraft:iron_pickaxe')
+    ctl('select', 9)
+    ctl('look-at', b[0] + 0.5, b[1] + 0.5, b[2] + 0.5)
+    ctl('break', *b, '--timeout', 10, check=False)
+    report(s, None, 'the far conveyor after the break', block(*b))
+    wait_ticks(60)
+    end = q3.player_pos()
+    hp2 = cmd('data get entity @s Health')
+    report(s, abs(end[1] - Y) < 0.2, 'with the far conveyor broken the rider lets go and lands', f'{riding} -> {end}')
+    report(s, None, 'health before / after the drop', f'{hp.split()[-1:]} -> {hp2.split()[-1:]}')
+    wait_ticks(20)
+    floor_items = all_items_near(x + 7, Y, z + 8, 9)
+    chains = sum(c for i, c in floor_items if 'chain' in i) + count_of(l2.CHAIN) - chains0
+    report(s, chains >= 1, 'the broken conveyor drops its chains (on the floor or picked up)',
+           f'{chains}: inventory {chains0} -> {count_of(l2.CHAIN)}, floor {floor_items}')
+    cmd('gamemode creative')
+
+
+@scene('adv')
+def ticker_craft_short(s):
+    """The request screen's craft offer when the network holds only 5 iron (9 needed for a block):
+    no package goes out and the chest keeps its 5 (Create offers only what the stock can make)."""
+    from ingame_checks import q3
+    orig = q3.cmd
+    q3.cmd = lambda line: orig(line.replace('iron_ingot",count:18', 'iron_ingot",count:5'))
+    old_shots = q3.SHOTS
+    q3.SHOTS = SHOTS / s
+    try:
+        res = q3.check_craft_order()
+    finally:
+        q3.cmd = orig
+        q3.SHOTS = old_shots
+    for what, ok, detail in res:
+        if 'block of iron comes out' in what:
+            report(s, not ok, 'with 5 iron no block of iron is crafted', detail)
+        elif 'exactly 9' in what:
+            report(s, '5 left' in str(detail), 'the network chest keeps its 5 iron', detail)
+        elif what.startswith('(shot)'):
+            report(s, None, what, detail)
+        else:
+            report(s, ok, what, detail)
+
+
+@scene('adv')
+def schematic_chest_print(s):
+    """A schematic of a chest with diamonds printed by a survival cannon: Create prints the chest
+    empty (BlockHelper.prepareBlockEntityData: no #safe_nbt, no writer), so a cannon can't copy items."""
+    from ingame_checks import q2
+    build = {(0, 0, 0): ('minecraft:stone_bricks', {}), (1, 0, 0): ('minecraft:chest', {'facing': 'south'})}
+    name = 'q8_chest.nbt'
+    q2.write_file(name, build, (2, 1, 1))
+    # The chest's items in the file, as a save with the quill writes them.
+    path = q2._sc1.FOLDER() / name
+    _, root = q2.nbtfile.read(path)
+    for b in root['blocks'][1][1]:
+        if b['pos'][1][1] == [1, 0, 0]:
+            b['nbt'] = (10, {'id': (8, 'minecraft:chest'),
+                             'Items': (9, (10, [{'Slot': (1, 0), 'id': (8, 'minecraft:diamond'), 'count': (3, 7)}]))})
+    q2.nbtfile.write(path, '', root)
+    anchor, cannon, got = q2.print_file(name, q2.X0 + 900, {'minecraft:stone_bricks': 4, 'minecraft:chest': 2})
+    report(s, got == 'finished', 'the cannon prints the chest schematic', f'{got} {anchor}')
+    if anchor:
+        items = nbt(anchor[0] + 1, anchor[1], anchor[2], 'Items')
+        report(s, 'diamond' not in items, 'the printed chest is empty (no items copied)', f'{block(anchor[0] + 1, anchor[1], anchor[2])} {items[:120]}')
+
+
+
+@scene('adv')
+def belt_drop_standing(s):
+    """A survival player standing on a running belt drops 20 slabs at their feet (C5's stand): Create's
+    belt takes an item that lands on it (BeltBlock.updateEntityAfterFallOn), so they ride off before
+    the 40-tick pickup delay ends and the player doesn't get them back."""
+    x, z = 2100, ADV_Z
+    arena(x, z)
+    bx, bz = x + 2, z + 6
+    cmd(f'setblock {bx} {Y} {bz - 1} create:creative_motor[facing=south]{{ScrollValue:-32}}')
+    cmd(f'setblock {bx} {Y} {bz} create:shaft[axis=z]')
+    cmd(f'setblock {bx + 8} {Y} {bz} create:shaft[axis=z]')
+    cmd('gamemode survival')
+    cmd('clear @s')
+    cmd('give @s create:belt_connector 1')
+    wait_ticks(5)
+    to_hand('create:belt_connector')
+    click_face(bx, Y, bz, face='south', stand=(bx + 0.5, Y, bz + 2.5))
+    click_face(bx + 8, Y, bz, face='south', stand=(bx + 8.5, Y, bz + 2.5))
+    cmd(f'setblock {bx + 9} {Y} {bz} minecraft:chest[facing=west]')
+    wait_ticks(10)
+    report(s, speed(bx, Y, bz) != 0 and 'belt' in block(bx + 4, Y, bz), 'a running belt', f'{speed(bx, Y, bz)} {block(bx, Y, bz)}')
+    for how in ('standing on the belt', 'on a barrier above it'):
+        cmd('clear @s minecraft:stone_slab')
+        cmd('give @s minecraft:stone_slab 20')
+        if how.startswith('on a barrier'):
+            cmd(f'setblock {bx + 1} {Y + 1} {bz} minecraft:barrier')
+            cmd(f'tp @s {bx + 1.5} {Y + 2} {bz + 0.5}')
+        else:
+            cmd(f'tp @s {bx + 1.5} {Y + 2} {bz + 0.5}')
+        time.sleep(0.6)
+        to_hand('minecraft:stone_slab', 20)
+        ctl('look', 0, 90)
+        time.sleep(0.3)
+        ctl('drop', 'all')
+        wait_ticks(15)
+        inv = ' '.join(nbt(bx + i, Y, bz, 'Inventory') for i in (0,))
+        ents = all_items_near(bx + 4, Y, bz, 6)
+        pos = ctl('state', check=False).get('player', {}).get('position')
+        report(s, None, f'{how}: 15 ticks after the drop (belt inventory; item entities; player)',
+               f'{inv[:200]} | {ents} | {pos}')
+        wait_ticks(60)
+        back = count_of('minecraft:stone_slab')
+        cmd(f'setblock {bx + 1} {Y + 1} {bz} minecraft:air')
+        cmd(f'tp @s {bx + 4.5} {Y} {bz + 3.5}')
+        wait_ticks(200)
+        chest = nbt(bx + 9, Y, bz, 'Items')
+        report(s, back == 0, f'{how}: the belt takes the slabs, the player does not get them back',
+               f'player has {back}; chest {chest[:120]}; floor {all_items_near(bx + 4, Y, bz, 8)}')
+        cmd(f'data merge block {bx + 9} {Y} {bz} {{Items:[]}}')
+        cmd('kill @e[type=item,distance=..20]')
     cmd('gamemode creative')
 
 
