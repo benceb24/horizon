@@ -1,0 +1,2 @@
+# Moving structures: assembly takes block entities with their contents (Create's removeBlockEntity first); needs the prepared resources.
+horizon-client game::native_moving_structures::tests::a_carried_chest_takes_its_items_and_drops_none lib daily resources

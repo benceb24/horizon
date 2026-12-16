@@ -57,9 +57,12 @@ needs without asking the game: `quaternion_axis_angle`, `quaternion_mul`, `quate
 ## Assembly
 
 `host.assemble_structure(level, &assembly)` reads every position's state and block entity data, then
-removes the blocks as a piston moves them (no drops, contents kept, `UPDATE_MOVE_BY_PISTON`), and
+removes the blocks as a piston moves them (no drops, `UPDATE_MOVE_BY_PISTON`), and
 only then tells their neighbours, so a torch or a rail on a carried block does not pop off on the
-way. Air is left out; a waterlogged block leaves its water behind. Which blocks to carry is the mod's
+way. Each block entity leaves without its removal side effects (`UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`,
+as Create calls `removeBlockEntity` first): a chest spills nothing, since its items ride in the carried
+data, and no part's `pre_remove_side_effects` runs. Air is left out; a waterlogged block leaves its
+water behind. Which blocks to carry is the mod's
 decision (Create's `BlockMovementChecks`: attached blocks, chassis, glue): the engine moves what it is
 given.
 

@@ -103,6 +103,10 @@ impl Game<'_> {
             .remote_vehicle_packets()
             .into_iter()
             .partition(|p| matches!(p, S::PaddleBoat(_)));
+        if self.remote.is_some() {
+            // The look the server has from here on (an agent's click waits for it).
+            self.agent.sent_look = Some((yaw, pitch));
+        }
         let Some(r) = self.remote.as_mut() else {
             return;
         };

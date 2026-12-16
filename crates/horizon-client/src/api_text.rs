@@ -1421,6 +1421,10 @@ pub fn restore_payloads(root: &mut Tag, payloads: &PayloadSlots<'_>) {
         }
     }
 }
+/// The component JSON of API text (`ComponentSerialization`'s form), as `to_engine` reads it.
+pub fn to_component(text: &Text) -> Result<Value, TextFormError> {
+    owned_text_component(text)
+}
 /// Encode API text, preserving the boundary's validation and representation errors.
 pub fn to_engine(text: &Text) -> Result<engine::Text, TextFormError> {
     owned_text_component(text).map(Into::into)

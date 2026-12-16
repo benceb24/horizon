@@ -246,7 +246,8 @@ enum TaskKind {
         report_tick: u64,
         release: Option<Instant>,
         place: bool,
-        /// `--sneak`: the click waits until the sneak key has been held.
+        /// A click held back: `--sneak` waits until the sneak key has been held, and any click
+        /// waits until the server has the look it was aimed with.
         sneak: Option<SneakClick>,
     },
     Attack {
@@ -254,12 +255,20 @@ enum TaskKind {
         health: Option<f32>,
         report_tick: u64,
     },
+    /// `mouse BUTTON down|click` right after a turn: pressed once the player's tick has sent
+    /// the new look (see [`SneakClick`]), at most 3 ticks on.
+    Mouse {
+        button: MouseButton,
+        action: &'static str,
+        until_tick: u64,
+    },
 }
 impl TaskKind {
     /// Whether the keys and buttons are released when the task ends. A wait
     /// holds nothing, so what `key w down` pressed stays down through it.
     fn releases_input(&self) -> bool {
-        !matches!(self, TaskKind::Wait { .. })
+        // A held-back `mouse down` keeps its button down, as the socket's own does.
+        !matches!(self, TaskKind::Wait { .. } | TaskKind::Mouse { .. })
     }
 }
 struct Goto {
@@ -290,7 +299,15 @@ struct Break {
 /// A right click made while sneaking (placing against a crafting table or a
 /// chest instead of opening it): the sneak key is held for a couple of ticks
 /// first, so the server has the player's shift state before the click.
+///
+/// Also a click right after a turn (`interact`, `place` after the aim): it waits until the
+/// player's tick has sent the new look, as a player's click comes at least a tick after the
+/// turn. `ServerboundUseItemOnPacket` carries no look, and `Minecraft.tick` sends the use
+/// (`handleKeybinds`) before the look (`sendPosition`), so a click in the turn's own tick is
+/// placed by the server with the old look (in vanilla too).
 struct SneakClick {
+    /// Holding the sneak key (`--sneak`); released when the task ends.
+    sneak: bool,
     /// Not clicked yet: click on this tick.
     click_tick: Option<u64>,
     /// The block (and face) to aim at again, as sneaking lowers the eye.
@@ -327,6 +344,9 @@ pub(super) struct Agent {
     glide: Option<Glide>,
     /// Control-fixture barrier: hold simulation and packet handling, not transport threads.
     pub hold_server: bool,
+    /// The look (yaw, pitch) the player's tick last sent to the server (`sendPosition`); a
+    /// click waits while the look differs.
+    pub sent_look: Option<(f32, f32)>,
 }
 
 pub(super) enum Handled {
@@ -548,7 +568,8 @@ impl Game<'_> {
         // Any other entity the crosshair rests on (a minecart, a boat, an armor stand): the
         // game's own pick (`Minecraft.hitResult`), which uses and attacks go to.
         if kind != "entity"
-            && let Some(mod_api::CrosshairTarget::Entity { entity, point }) = self.crosshair_target()
+            && let Some(mod_api::CrosshairTarget::Entity { entity, point }) =
+                self.crosshair_target()
         {
             let kind_id = self.entity_kind(entity).map(|k| self.entity_type_key_id(k));
             let entity = json!({ "id": entity.id(), "type": kind_id, "distance": dist(eye, point),
@@ -1037,14 +1058,27 @@ impl Game<'_> {
         hold: f64,
     ) -> Option<SneakClick> {
         if !a.has("sneak") {
-            return None;
+            // No sneak: held back only while the server lacks the look aimed with.
+            return self.turn_unsent().then_some(SneakClick {
+                sneak: false,
+                click_tick: Some(self.ticks),
+                aim: None,
+                hold,
+            });
         }
         self.keys.press(KeyCode::ShiftLeft, Source::Agent);
         Some(SneakClick {
+            sneak: true,
             click_tick: Some(self.ticks + 2),
             aim,
             hold,
         })
+    }
+
+    /// Whether the player's look was changed (a `look*`, `turn`, an aim) since its tick last
+    /// sent it to the server: a click now reaches the server before the new look.
+    pub(super) fn turn_unsent(&self) -> bool {
+        self.remote.is_some() && self.agent.sent_look != Some((self.yaw, self.pitch))
     }
 
     /// A left or right click, as the mouse would.
@@ -1175,6 +1209,38 @@ impl Game<'_> {
         event_loop: &dyn EventLoopCtl,
     ) -> Result<Handled> {
         let name = words[0];
+        // A socket press right after a `look*` or `turn` waits for the look to reach the server.
+        if name == "mouse"
+            && self.agent.task.is_none()
+            && self.screen == Screen::Playing
+            && self.need_world().is_ok()
+            && self.turn_unsent()
+        {
+            let button = match words.get(1) {
+                Some(&"left") => Some(MouseButton::Left),
+                Some(&"right") => Some(MouseButton::Right),
+                Some(&"middle") => Some(MouseButton::Middle),
+                _ => None,
+            };
+            let action = match words.get(2) {
+                Some(&"down") => Some("down"),
+                Some(&"click") => Some("click"),
+                _ => None,
+            };
+            if let (Some(button), Some(action)) = (button, action) {
+                let until_tick = self.ticks + 3;
+                return self.start_task(
+                    "mouse",
+                    TaskKind::Mouse {
+                        button,
+                        action,
+                        until_tick,
+                    },
+                    reply,
+                    5.0,
+                );
+            }
+        }
         let a = parse_args(&words[1..]);
         let ok = |v: Value| Ok(Handled::Reply(v));
         let blocking = matches!(
@@ -2121,6 +2187,27 @@ impl Game<'_> {
                 self.step_goto(goto, timed_out)
             }
             TaskKind::Break(b) => self.step_break(b, timed_out, interrupted),
+            TaskKind::Mouse {
+                button,
+                action,
+                until_tick,
+            } => {
+                if let Some(why) = interrupted {
+                    return Some(json!({ "error": why }));
+                }
+                if self.turn_unsent() && self.ticks < *until_tick && !timed_out {
+                    return None;
+                }
+                if self.screen != Screen::Playing {
+                    return Some(
+                        json!({ "error": format!("mouse needs the playing screen, not {}", self.screen_label()) }),
+                    );
+                }
+                Some(match self.control_mouse(*button, action) {
+                    Ok(()) => json!({ "ok": true }),
+                    Err(e) => json!({ "error": e.to_string() }),
+                })
+            }
             TaskKind::Click {
                 pos,
                 before,
@@ -2133,14 +2220,25 @@ impl Game<'_> {
                 if let Some(s) = sneak
                     && let Some(at) = s.click_tick
                 {
-                    if self.ticks < at && !timed_out && interrupted.is_none() {
+                    // At most 3 ticks for the look: a vehicle or a mod turning the player each
+                    // tick would never let it settle.
+                    let waiting = self.ticks < at || self.turn_unsent() && self.ticks < at + 3;
+                    if waiting && !timed_out && interrupted.is_none() {
                         return None;
+                    }
+                    if interrupted.is_none()
+                        && !timed_out
+                        && let Some((p, f)) = s.aim.take()
+                    {
+                        // From the lowered eye; the click waits again for this look to be sent.
+                        let _ = self.aim_block(p, f);
+                        if self.turn_unsent() {
+                            s.click_tick = Some(self.ticks);
+                            return None;
+                        }
                     }
                     s.click_tick = None;
                     if interrupted.is_none() && !timed_out {
-                        if let Some((p, f)) = s.aim {
-                            let _ = self.aim_block(p, f);
-                        }
                         let _ = self.agent_mouse(MouseButton::Right, true);
                         if s.hold > 0.0 {
                             *release = Some(Instant::now() + Duration::from_secs_f64(s.hold));
@@ -2190,7 +2288,7 @@ impl Game<'_> {
                 {
                     return None;
                 }
-                if sneak.is_some() {
+                if sneak.as_ref().is_some_and(|s| s.sneak) {
                     self.keys.release(&KeyCode::ShiftLeft, Source::Agent);
                 }
                 let after = pos.map(|p| self.block_json(p));

@@ -75,11 +75,29 @@ pub trait ScoreboardServerHost {
         display_name: &str,
     ) -> Result<bool, ScoreError>;
     /// Side: server.
+    /// `Scoreboard.addObjective` with a display name that is a whole text (colours, a
+    /// translation), as `/scoreboard objectives add <name> <criteria> <display_name>` with a
+    /// text component. Otherwise as [`add_score_objective`](Self::add_score_objective): Ok(false)
+    /// when an objective of that name exists, `Invalid` also for a text the game cannot keep
+    /// (too deep, or a saved form over 65535 bytes).
+    #[access(WorldOnly)]
+    #[raw_text]
+    fn add_score_objective_text(
+        &mut self,
+        name: &str,
+        criteria: &str,
+        display_name: &Text,
+    ) -> Result<bool, ScoreError>;
+    /// Side: server.
     /// `ScoreAccess.set`, as `/scoreboard players set <holder> <objective> <value>`: the
     /// holder's score on the objective, made when missing. Clients get it with the next tick's
     /// scoreboard sync. `UnknownObjective`, `ReadOnly` for a read-only criteria (`health`),
     /// `UnknownHolder`, `Unavailable` on a client.
     #[access(WorldOnly)]
-    fn set_score(&mut self, objective: &str, holder: ScoreHolder, value: i32)
-    -> Result<(), ScoreError>;
+    fn set_score(
+        &mut self,
+        objective: &str,
+        holder: ScoreHolder,
+        value: i32,
+    ) -> Result<(), ScoreError>;
 }
