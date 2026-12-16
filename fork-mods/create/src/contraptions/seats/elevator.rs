@@ -18,8 +18,11 @@
 //! `create:elevator`; its data holds the column, the contact's height in the cabin, the floors
 //! (`Names`, from the contacts: height, short and long name) and the target height for clients.
 //!
-//! Not ported: mirrored pulleys beside the first, train doors (`DoorControl`), display links, the
-//! belt's scrolling texture.
+//! Sliding doors on the cabin open at its floor and close on the way (`elevator_doors`).
+//!
+//! Not ported: mirrored pulleys beside the first, the contacts' door control setting (they
+//! read `DoorControl` from their data, `ALL` when unset), display links, the belt's scrolling
+//! texture.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -767,6 +770,11 @@ fn run(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &mut Comp
     m = m.clamp(-brake, brake);
     let arrived = diff.abs() < 0.5;
     let was_arrived = get_bool(nbt, ARRIVED);
+    // `SlidingDoorMovementBehaviour.shouldOpen`: standing (and not stalled) or arrived, with
+    // the target floor's contact deciding the sides.
+    let can_open = (m.abs() < 0.0078125 && !stalled) || arrived;
+    let mode = target.filter(|_| can_open).map(|t| super::elevator_doors::contact_mode(&*host, level, cab.column.at(t)));
+    super::elevator_doors::tick(host, level, cab.id, mode.as_deref());
     nbt.insert(MOVED.into(), f32_tag(m));
     nbt.insert(ARRIVED.into(), bool_tag(arrived));
     if !stalled {

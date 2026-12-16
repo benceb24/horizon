@@ -896,7 +896,7 @@ def check_bearing_upgrade():
     this version: the hanging blocks are put back, the running bearings still turn and stop with one
     click, and the player's own sequence works on them."""
     if not OLD_HMOD[0]:
-        return [('needs --old-hmod (a create.hmod built before the bearing fixes)', False, '')]
+        return [('skipped: needs --old-hmod (a create.hmod built before the bearing fixes)', None, '')]
     x, z = 440, 0
     new = WORK / 'create-new.hmod'
     shutil.copy2(WORK / 'game' / 'horizon-mods' / 'create.hmod', new)
@@ -2005,7 +2005,7 @@ def check_harvester_upgrade():
     standing one and one a running bearing carries when it was saved. Opened with this version both
     get one, so their blades are drawn."""
     if not OLD_HMOD[0]:
-        return [('needs --old-hmod (a create.hmod built before harvesters had block entities)', False, '')]
+        return [('skipped: needs --old-hmod (a create.hmod built before harvesters had block entities)', None, '')]
     x, z = 500, 0
     new = WORK / 'create-new.hmod'
     shutil.copy2(WORK / 'game' / 'horizon-mods' / 'create.hmod', new)

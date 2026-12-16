@@ -10,8 +10,15 @@
 //! it towards the way the cart runs (by its movement mode: rotate, rotate but pause the actors
 //! while turning, or never rotate). Its actors work as on any contraption; while one stalls it,
 //! the cart is held. A cart that is gone puts its blocks down where they are
-//! (`OrientedContraptionEntity.stopRiding`). Not ported: minecart coupling, furnace carts
-//! burning fuel from the contraption, the minecart contraption item.
+//! (`OrientedContraptionEntity.stopRiding`).
+//!
+//! A second cart assembler in the structure, on the same line as the first and with a cart in
+//! it, couples the two carts (`MountedContraption.capture`, `CartAssemblerBlockEntity.assemble`):
+//! the contraption rides the first cart and turns to face the second
+//! (`OrientedContraptionEntity.updateOrientation` on a coupling), tilting on slopes. The second
+//! assembler stays where it is (the contraption carries only an anchor there, which it never
+//! places). It comes apart when both carts stand on assemblers that disassemble, or when its
+//! coupling is taken off.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -308,10 +315,20 @@ fn try_assemble(
     let carried = carried_by(host, level, cart);
     let riders = cart.passengers(&*host).is_some_and(|p| !p.is_empty());
     let act = action(&rail_type, powered, carried.is_some() || riders);
-    if act.assembles() && carried.is_none() && !riders {
+    let cart_uuid = cart.uuid(host);
+    let coupled = cart_uuid.is_some_and(|u| super::more::coupling::coupled_through_contraption(&*host, u));
+    if act.assembles() && carried.is_none() && !riders && !coupled {
         assemble(host, level, pos, cart, &shape, backwards, glue);
     }
     if act.disassembles()
+        && let Some(id) = carried
+        && host
+            .structure_info(id)
+            .and_then(|i| on_coupling(&i.data))
+            .is_some()
+    {
+        disassemble_coupled(host, level, id, cart);
+    } else if act.disassembles()
         && let Some(id) = carried
     {
         // `disassemble`: turned the way the assembler points.
@@ -406,19 +423,65 @@ fn assemble(
     let Some(blocks) = search(&*host, level, vec![add(pos, Dir::Up, 1)], &exclude, glue) else {
         return;
     };
-    let blocks: Vec<[i32; 3]> = blocks.into_iter().filter(|b| *b != pos).collect();
+    // `MountedContraption.capture`, `testSecondaryCartAssembler`: another assembler reached
+    // on the same line needs a cart in it (else nothing moves); the first one with a cart
+    // gives the cart to couple. Assemblers stay in the world (`customBlockRemoval`).
+    let mut connected: Option<(EntityRef, [i32; 3])> = None;
+    let mut kept = Vec::new();
+    for b in blocks {
+        if b == pos {
+            continue;
+        }
+        if id_at(&*host, level, b) != BLOCK {
+            kept.push(b);
+            continue;
+        }
+        let in_line = b[1] == pos[1] && (b[0] == pos[0] || b[2] == pos[2]);
+        let cart_in = in_line
+            .then(|| {
+                let lo = [b[0] as f64, b[1] as f64, b[2] as f64];
+                level
+                    .entities_in(&*host, lo, [lo[0] + 1.0, lo[1] + 1.0, lo[2] + 1.0])
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|e| *e != cart && can_assemble_to(&*host, *e))
+            })
+            .flatten();
+        let Some(other) = cart_in else { return };
+        if connected.is_none() {
+            connected = Some((other, b));
+        }
+    }
+    let blocks = kept;
     if blocks.is_empty() {
         return;
     }
     let Some(uuid) = cart.uuid(host) else { return };
+    let mut initial = y_rot(horizontal_direction(shape, backwards));
+    if let Some((other, at)) = connected {
+        // Both carts on their assemblers' centres, then coupled (the first leads).
+        let centre = |p: [i32; 3]| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5];
+        let _ = cart.teleport_to(host, centre(pos), None);
+        let _ = other.teleport_to(host, centre(at), None);
+        if !super::more::coupling::couple_for_contraption(host, cart, other) {
+            return;
+        }
+        // `Direction.fromYRot(atan2(diff.z, diff.x))`, as Create writes it.
+        let diff = [(at[0] - pos[0]) as f64, (at[2] - pos[2]) as f64];
+        let deg = diff[1].atan2(diff[0]).to_degrees();
+        let d = [Dir::South, Dir::West, Dir::North, Dir::East][((deg / 90.0 + 0.5).floor() as i32 & 3) as usize];
+        initial = y_rot(d);
+    }
     let mode = host
         .block_entity(level, pos)
         .and_then(|e| e.data(&*host))
         .map_or(0, |n| get_i32(&n, crate::kinetics::world::SCROLL_VALUE))
         .clamp(0, 2);
-    let initial = y_rot(horizontal_direction(shape, backwards));
     let mut data = Compound::new();
     data.insert("Cart".into(), uuid_tag(uuid));
+    if connected.is_some() {
+        data.insert(ON_COUPLING.into(), uuid_tag(uuid));
+    }
     data.insert("RotationMode".into(), Tag::Int(mode));
     data.insert("InitialYaw".into(), f32_tag(initial));
     data.insert("Yaw".into(), f32_tag(initial));
@@ -439,6 +502,68 @@ fn assemble(
         .unwrap()
         .get_or_insert_with(HashMap::new)
         .insert(id.raw(), state);
+}
+
+/// The leading cart of the coupling the contraption sits on (`OnCoupling`).
+const ON_COUPLING: &str = "OnCoupling";
+
+fn on_coupling(data: &Compound) -> Option<u128> {
+    match data.get(&ON_COUPLING.into()) {
+        Some(Tag::IntArray(v)) if v.len() == 4 => Some(v.iter().fold(0u128, |acc, &x| (acc << 32) | x as u32 as u128)),
+        _ => None,
+    }
+}
+
+/// The turn of a contraption on a coupling: `applyRotation` (initial yaw, then pitch about Z,
+/// then the view yaw, `-yaw`).
+fn coupled_rotation(initial: f32, yaw: f32, pitch: f32) -> [f64; 4] {
+    let y = |deg: f64| mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], deg);
+    let z = mod_api::quaternion_axis_angle([0.0, 0.0, 1.0], f64::from(pitch));
+    mod_api::quaternion_mul(y(-f64::from(yaw)), mod_api::quaternion_mul(z, y(f64::from(initial))))
+}
+
+/// `CartAssemblerBlockEntity.disassemble` for a contraption on a coupling: only when the other
+/// cart also stands on an assembler that disassembles it; then the coupling comes off and the
+/// contraption is put down where it is, as it is turned.
+fn disassemble_coupled(host: &mut dyn ServerHost, level: LevelRef, id: MovingStructureId, cart: EntityRef) {
+    let Some(info) = host.structure_info(id) else { return };
+    let Some(main) = on_coupling(&info.data) else { return };
+    let Some(partner) = super::more::coupling::contraption_partner(&*host, main) else { return };
+    for other in [main, partner] {
+        let Some(e) = host.entity_by_uuid(EntityUuid(other)) else { return };
+        if e == cart {
+            continue;
+        }
+        let Some(p) = e.position(&*host) else { return };
+        let at = p.map(|v| v.floor() as i32);
+        if id_at(&*host, level, at) != BLOCK {
+            return;
+        }
+        let prop = |k: &str| level.block_property(&*host, at, k).unwrap_or_default();
+        let riders = e.passengers(&*host).is_some_and(|p| !p.is_empty());
+        if !action(&prop("rail_type"), prop("powered") == "true", riders).disassembles() {
+            return;
+        }
+    }
+    super::more::coupling::remove_contraption_coupling(host, main);
+    put_down_now(host, level, id, &info);
+}
+
+/// Puts a contraption down as it stands this tick (its coupling is gone).
+fn put_down_now(host: &mut dyn ServerHost, level: LevelRef, id: MovingStructureId, info: &mod_api::MovingStructureInfo) {
+    let mut state = MOVING
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .remove(&id.raw())
+        .unwrap_or_default();
+    state.insert(STRUCTURE.into(), Tag::Long(id.raw() as i64));
+    for k in ["Yaw", "Pitch"] {
+        if !state.contains_key(&k.into()) {
+            state.insert(k.into(), f32_tag(data_f32(info, k)));
+        }
+    }
+    put_down(host, level, id, &mut state, None);
 }
 
 fn data_f32(info: &mod_api::MovingStructureInfo, key: &str) -> f32 {
@@ -488,6 +613,9 @@ fn tick_one(
     }
     // Seated again each tick: the seat isn't saved with the world.
     let _ = host.set_structure_vehicle(id, Some(cart));
+    if let Some(main) = on_coupling(&info.data) {
+        return tick_coupled(host, level, id, info, state, cart, main, position);
+    }
     // The actors' contexts live in this map, not in the world: after a reload, or a cart put
     // back from its item, the contraption takes its actors up again (Create saves its
     // `MovementContext`s with the contraption entity), and a cart that was stalled goes on
@@ -660,6 +788,79 @@ fn tick_one(
     true
 }
 
+/// One tick of a contraption on a coupling (`tickContraption` with `isOnCoupling`). False when
+/// it was put down.
+#[allow(clippy::too_many_arguments)]
+fn tick_coupled(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    id: MovingStructureId,
+    info: &mod_api::MovingStructureInfo,
+    state: &mut Compound,
+    cart: EntityRef,
+    main: u128,
+    position: [f64; 3],
+) -> bool {
+    // The coupling taken off (a wrench, a cart gone): `removeConnection` disassembles.
+    let Some(partner) = super::more::coupling::contraption_partner(&*host, main) else {
+        put_down_now(host, level, id, info);
+        return false;
+    };
+    if !state.contains_key(&super::actors::ACTORS.into()) {
+        super::actors::start(host, id, state);
+    }
+    let initial = data_f32(info, "InitialYaw");
+    let mut yaw = if state.contains_key(&"Yaw".into()) { get_f32(state, "Yaw") } else { data_f32(info, "Yaw") };
+    let mut pitch = if state.contains_key(&"Pitch".into()) { get_f32(state, "Pitch") } else { data_f32(info, "Pitch") };
+    // `updateOrientation`: from the leading cart towards the other (both loaded), else as it was.
+    let carts = [main, partner].map(|u| host.entity_by_uuid(EntityUuid(u)).and_then(|e| e.position(&*host)));
+    if let [Some(first), Some(second)] = carts {
+        let d = [first[0] - second[0], first[1] - second[1], first[2] - second[2]];
+        yaw = d[2].atan2(d[0]).to_degrees() as f32;
+        pitch = d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees() as f32;
+        if cart.uuid(host) == Some(main) {
+            pitch = -pitch;
+            yaw += 180.0;
+        }
+    }
+    state.insert("Yaw".into(), f32_tag(yaw));
+    state.insert("Pitch".into(), f32_tag(pitch));
+    let rotation = coupled_rotation(initial, yaw, pitch);
+    let _ = host.set_structure_pose(id, StructurePose { position, rotation });
+    let was_stalled = crate::kinetics::world::get_bool(state, "HorizonStalled");
+    let velocity = cart.velocity(&*host).unwrap_or([0.0; 3]);
+    let stalled = super::actors::tick(host, level, state, super::actors::Drive { bearing: None, mounted: true });
+    // The leading cart stands while stalled (the coupling holds the other), then goes on.
+    if stalled {
+        if !was_stalled {
+            state.insert("HorizonMotion".into(), Tag::List(velocity.iter().map(|v| Tag::Double(v.to_bits())).collect::<Vec<_>>().into()));
+        }
+        let _ = cart.set_velocity(host, [0.0; 3]);
+    } else if was_stalled
+        && let Some(Tag::List(l)) = state.remove(&"HorizonMotion".into())
+    {
+        let v: Vec<f64> = l.iter().map(|t| if let Tag::Double(d) = t { f64::from_bits(*d) } else { 0.0 }).collect();
+        if v.len() == 3 {
+            let _ = cart.set_velocity(host, [v[0], v[1], v[2]]);
+        }
+    }
+    state.insert("HorizonStalled".into(), crate::kinetics::world::bool_tag(stalled));
+    if !stalled {
+        for u in [main, partner] {
+            if let Some(e) = host.entity_by_uuid(EntityUuid(u)) {
+                power_furnace_cart(host, id, info, e);
+            }
+        }
+    }
+    let mut data = host.structure_info(id).map_or_else(|| info.data.clone(), |i| i.data);
+    if (get_f32(&data, "Yaw") - yaw).abs() > 0.01 || (get_f32(&data, "Pitch") - pitch).abs() > 0.01 {
+        data.insert("Yaw".into(), f32_tag(yaw));
+        data.insert("Pitch".into(), f32_tag(pitch));
+        let _ = host.set_structure_data(id, data);
+    }
+    true
+}
+
 /// `OrientedContraptionEntity.powerFurnaceCartWithFuelFromStorage`: a furnace cart with fuel
 /// runs at full speed along its rails, and one almost out burns a coal or charcoal from the
 /// contraption's inventories (3600 ticks).
@@ -743,7 +944,11 @@ fn put_down(
         let position = cart
             .and_then(|c| c.position(&*host))
             .unwrap_or(info.pose.position);
-        let rotation = mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw));
+        let rotation = if on_coupling(&info.data).is_some() {
+            coupled_rotation(initial, yaw, get_f32(state, "Pitch"))
+        } else {
+            mod_api::quaternion_axis_angle([0.0, 1.0, 0.0], f64::from(initial - yaw))
+        };
         let _ = host.set_structure_pose(id, StructurePose { position, rotation });
     }
     super::actors::stop(host, level, state);
