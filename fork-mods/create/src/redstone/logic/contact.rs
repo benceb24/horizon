@@ -86,8 +86,14 @@ pub fn actor_tick(host: &mut dyn ServerHost, ctx: &mut ActorTick<'_>) {
     ctx.data.insert(LAST_CONTACT.into(), Tag::IntArray(pos.to_vec()));
 }
 
-/// The direction the carried contact faces now (`context.rotation.apply(facing)`): its own
-/// facing; exact for contraptions that only move (pistons, pulleys, gantries, carts on a line).
+/// The direction the carried contact faces now (`context.rotation.apply(facing)`, then
+/// `Direction.getNearest`): its facing turned with the contraption (a bearing, a cart).
 fn rotated(ctx: &ActorTick<'_>) -> Dir {
-    ctx.facing
+    let n = ctx.facing.normal().map(f64::from);
+    let v = mod_api::quaternion_rotate(ctx.info.pose.rotation, n);
+    let dot = |d: &Dir| {
+        let m = d.normal();
+        v[0] * f64::from(m[0]) + v[1] * f64::from(m[1]) + v[2] * f64::from(m[2])
+    };
+    Dir::ALL.into_iter().max_by(|a, b| dot(a).total_cmp(&dot(b))).unwrap_or(ctx.facing)
 }
