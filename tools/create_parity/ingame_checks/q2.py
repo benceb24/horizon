@@ -453,7 +453,7 @@ def check_schematic_edit():
         ctl('key', 'backspace', 'tap')
         time.sleep(0.1)
     shot('edit_screen_cleared', hud=True)
-    ctl('type', 'a-')  # refused: not a number
+    ctl('type', 'a')  # refused: not a number (a lone '-' would be kept, as Create's filter)
     ctl('type', str(new_x))
     time.sleep(0.3)
     ctl('scroll-at', left + 100, top + 52, -1)

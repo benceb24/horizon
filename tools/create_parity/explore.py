@@ -930,9 +930,16 @@ def hose_lake(s):
     cmd(f'fill {x + 2} {Y} {z + 5} {x + 2} {Y + 2} {z + 5} create:fluid_tank')
 
     def water_left():
-        r = cmd(f'execute store result score @s q1 run clone {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} {x + 3} {Y - 4} {z + 3} filtered minecraft:water force')
+        # Sources only: a source taken leaves flowing water behind, which would still count.
+        r = cmd(f'execute store result score @s q1 run clone {x + 3} {Y - 4} {z + 3} {x + 7} {Y - 2} {z + 7} {x + 3} {Y - 4} {z + 3} filtered minecraft:water[level=0] force')
         m = re.search(r'(\d+) block', r)
-        return int(m.group(1)) if m else -1
+        if m:
+            return int(m.group(1))
+        return 0 if re.search(r'no blocks|0 blocks', r, re.I) else -1
+
+    def in_tanks():
+        cells = [(x + 3, Y, z + 5)] + [(x + 2, Y + dy, z + 5) for dy in range(3)]
+        return sum(int(a) for c in cells for a in re.findall(r'amount: (\d+)', nbt(*c)))
     left = water_left()
     tried = []
     # A west-facing motor at -64 turns the hose 64 (lowering); try that first.
@@ -955,8 +962,8 @@ def hose_lake(s):
     report(s, None, 'hose and pump directions tried (rpm, rpm, water left)', tried)
     report(s, None, 'the hose pulley and the pump', f'{nbt(x + 5, Y, z + 5)} || {nbt(x + 4, Y, z + 5)}')
     report(s, None, 'blocks under the hose', [block(x + 5, Y - d, z + 5) for d in (1, 2, 3)])
-    t = nbt(x + 2, Y, z + 5)
-    report(s, left < 75 and 'water' in t, 'the hose drains the lake into the tank in 30 s', f'water blocks left {left}/75; tank {t[:160]}; hose speed {speed(x + 5, Y, z + 5)} pump speed {speed(x + 4, Y, z + 5)} {block(x + 5, Y, z + 5)} {nbt(x + 5, Y, z + 5)[-200:]}')
+    held = in_tanks()
+    report(s, left < 75 and held > 0, 'the hose drains the lake into the tanks in 10 s', f'water sources left {left}/75; tanks {held} mB; hose speed {speed(x + 5, Y, z + 5)} pump speed {speed(x + 4, Y, z + 5)} {block(x + 5, Y, z + 5)} {nbt(x + 5, Y, z + 5)[-200:]}')
     shot(s, frm=(x + 9.5, Y + 3, z + 10.5), at=(x + 5, Y - 1, z + 5))
 
 
