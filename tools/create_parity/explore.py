@@ -1356,6 +1356,15 @@ def zinc_to_train(s):
     wait_ticks(5)
     report(s, all('belt' in block(bx + i, Y, bz) for i in range(9)), 'the belt laid with the connector',
            [block(bx + i, Y, bz).split('[')[0] for i in (0, 4, 8)])
+    # Items run west at positive speed on a belt facing east (`getMovementFacing`): turn the motor so the
+    # belt runs east, from the drop at the west end under the deployers and the press.
+    wait_ticks(10)
+    if speed(bx, Y, bz) > 0:
+        cmd(f'setblock {bx} {Y} {bz - 1} minecraft:air')
+        cmd(f'setblock {bx} {Y} {bz - 1} create:creative_motor[facing=south]{{ScrollValue:-32}}')
+        wait_ticks(10)
+    report(s, speed(bx, Y, bz) < 0, 'the belt runs east (negative speed on a belt facing east)',
+           f'speed {speed(bx, Y, bz)} {block(bx, Y, bz)}')
     cmd(f'setblock {bx + 1} {Y + 2} {bz} create:creative_motor[facing=east]{{ScrollValue:64}}')
     cmd(f'setblock {bx + 2} {Y + 2} {bz} create:shaft[axis=x]')
     cmd(f'setblock {bx + 3} {Y + 2} {bz} create:deployer[facing=down,axis_along_first=true]')
@@ -1381,13 +1390,21 @@ def zinc_to_train(s):
         time.sleep(0.3)
         ctl('drop', 'all')
         wait_ticks(200)
-        report(s, None, 'the belt line mid-run (items on it; deployer states)',
-               f'{all_items_near(bx + 4, Y, bz, 6)} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
-        wait_ticks(200)
+        report(s, None, 'the belt line mid-run (belt speed; items on it; deployer states)',
+               f'{speed(bx, Y, bz)} {nbt(bx, Y, bz, "Items")[:300]} {[nbt(bx + dx, Y + 2, bz, "State") for dx in (3, 4)]}')
+    # Until the slabs are used up: tracks come off the east end; collect them until none come for 400 ticks.
+    last, still = -1, 0
+    for _ in range(30):
+        wait_ticks(100)
         cmd(f'tp @s {bx + 9.5} {Y} {bz + 0.5}')
         ctl('collect', 4, check=False)
-        cmd(f'tp @s {bx - 1.5} {Y} {bz + 0.5}')
-        ctl('collect', 3, check=False)
+        n = count_of('create:track') - tracks_before
+        if n >= 60 or still >= 4:
+            break
+        still = still + 1 if n == last else 0
+        last = n
+    cmd(f'tp @s {bx - 1.5} {Y} {bz + 0.5}')
+    ctl('collect', 3, check=False)
     tracks = count_of('create:track') - tracks_before
     report(s, tracks >= 55, 'the belt line makes track from 60 stone slabs (two nugget deploys and a press each)',
            f'{tracks} tracks; slabs left {count_of("minecraft:stone_slab")}; incomplete {count_of("create:incomplete_track")}')

@@ -266,8 +266,8 @@ def check_ejector_funnel():
     wait_ticks(60)
     # A hopper beside it (the funnel covers its top) hands it the stack.
     cmd(f'setblock {e2[0] - 1} {Y} {e2[2]} minecraft:hopper[facing=east]{{Items:[{{Slot:0b,id:"minecraft:gold_ingot",count:8}}]}}')
-    ctl('tp', e2[0] + 3.5, Y, e2[2] + 2.5)
-    ctl('look-at', e2[0] + 0.5, Y + 1, e2[2] + 0.5)
+    ctl('tp', e2[0] + 2.5, Y + 1, e2[2] - 2.5)  # from the north-east: the funnel's face
+    ctl('look-at', e2[0] + 0.5, Y + 1.3, e2[2] + 0.5)
     wait_ticks(30)
     out.append(('(shot) the ejector with a belt funnel on top', True, shot('ejector_belt_funnel')))
     wait_ticks(160)
@@ -305,7 +305,7 @@ def check_shop_overlay():
     ctl('tp', c[0] + 0.5, Y, c[2] + 2.0)
     time.sleep(0.4)
     ctl('look-at', c[0] + 0.5, Y + 0.06, c[2] + 0.3)
-    wait_ticks(40)  # the ticker's stock reaches the client
+    wait_ticks(220)  # the ticker's stock reaches the client, and the chat fades
     SHOTS.mkdir(parents=True, exist_ok=True)
     path = SHOTS / 'shop_overlay.png'
     ctl('screenshot', str(path))
