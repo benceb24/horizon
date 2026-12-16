@@ -206,7 +206,7 @@ def check_drive():
     wait_ticks(10)
     key('shift', 'up')
     wait_ticks(5)
-    bar = action_bar()
+    bar = bar_showing('Stopped controlling')
     out.append(('sneaking lets go ("Stopped controlling")', 'Stopped controlling' in bar or 'stop_controlling' in bar, bar))
     out += carried_door(x, z, D, tid, want_front)
     return out
