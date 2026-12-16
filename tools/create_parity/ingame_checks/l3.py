@@ -127,6 +127,9 @@ def survival_hold(item, count=1):
 def place_on(x, y, z, face, stand, sneak=False):
     ctl('tp', *stand)
     time.sleep(0.4)
+    # F6: the server places with the look from before `interact` turns the player: turn first.
+    ctl('look-at-block', x, y, z, face)
+    time.sleep(0.3)
     if sneak:
         ctl('key', 'shift', 'down')
         time.sleep(0.4)

@@ -59,6 +59,23 @@ impl BlockPart for ClothEntity {
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for ClothEntity {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut mod_api::BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// `lazyTick` (every 10 ticks): `sideOccluded`, sent to clients when it changes.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut mod_api::BlockEntityTickEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else { return };
+        let pos = event.pos;
+        let time = level.game_time(&*host).unwrap_or(0);
+        let lazy = (time + i64::from(pos[0] ^ pos[1] ^ pos[2])).rem_euclid(10) == 0;
+        if lazy && cloth::lazy_tick(&*host, level, pos, &mut event.entity.nbt) {
+            crate::features::shared().kinetics.sync(level.dimension_id(), pos);
+        } else {
+            *event.reply = mod_api::BlockEntityTickReply::Unchanged;
+        }
+    }
+
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         Some(event.entity.nbt.clone())
     }
@@ -162,12 +179,12 @@ impl ItemPart for PostboxItem {
 // --- The price tag's value box (`TableClothFilterSlot`). ---
 
 fn price_slot(host: &dyn Host, level: LevelRef, pos: [i32; 3], _which: u8, _side: Dir) -> value_box::Offset {
-    let (c, _) = cloth::load(host, level, pos)?;
+    let (c, data) = cloth::load(host, level, pos)?;
     // `isActive`: only a shop has a price tag.
     if !c.is_shop() {
         return None;
     }
-    let occluded = cloth::side_occluded(host, level, pos, c.facing_dir());
+    let occluded = cloth::side_occluded_of(host, level, pos, c.facing_dir(), &data);
     Some(cloth::price_slot(&c, occluded))
 }
 

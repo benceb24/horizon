@@ -27,25 +27,31 @@ pub const PARTS: &[Part] = &[
     ("frogport_head", "create:block/package_frogport/head", UP),
     ("frogport_head_goggles", "create:block/package_frogport/head_goggles", UP),
     ("frogport_tongue", "create:block/package_frogport/tongue", UP),
-    ("create:cardboard_package_12x12", "create:item/package/cardboard_12x12", UP),
-    ("create:cardboard_package_10x12", "create:item/package/cardboard_10x12", UP),
-    ("create:cardboard_package_10x8", "create:item/package/cardboard_10x8", UP),
-    ("create:cardboard_package_12x10", "create:item/package/cardboard_12x10", UP),
-    ("create:rare_creeper_package", "create:item/rare_creeper_package", UP),
-    ("create:rare_darcy_package", "create:item/rare_darcy_package", UP),
-    ("create:rare_evan_package", "create:item/rare_evan_package", UP),
-    ("create:rare_jinx_package", "create:item/rare_jinx_package", UP),
-    ("create:rare_kryppers_package", "create:item/rare_kryppers_package", UP),
-    ("create:rare_simi_package", "create:item/rare_simi_package", UP),
-    ("create:rare_starlotte_package", "create:item/rare_starlotte_package", UP),
-    ("create:rare_thunder_package", "create:item/rare_thunder_package", UP),
-    ("create:rare_up_package", "create:item/rare_up_package", UP),
-    ("create:rare_vector_package", "create:item/rare_vector_package", UP),
+    ("cardboard_package_12x12", "create:item/package/cardboard_12x12", UP),
+    ("cardboard_package_10x12", "create:item/package/cardboard_10x12", UP),
+    ("cardboard_package_10x8", "create:item/package/cardboard_10x8", UP),
+    ("cardboard_package_12x10", "create:item/package/cardboard_12x10", UP),
+    ("rare_creeper_package", "create:item/rare_creeper_package", UP),
+    ("rare_darcy_package", "create:item/rare_darcy_package", UP),
+    ("rare_evan_package", "create:item/rare_evan_package", UP),
+    ("rare_jinx_package", "create:item/rare_jinx_package", UP),
+    ("rare_kryppers_package", "create:item/rare_kryppers_package", UP),
+    ("rare_simi_package", "create:item/rare_simi_package", UP),
+    ("rare_starlotte_package", "create:item/rare_starlotte_package", UP),
+    ("rare_thunder_package", "create:item/rare_thunder_package", UP),
+    ("rare_up_package", "create:item/rare_up_package", UP),
+    ("rare_vector_package", "create:item/rare_vector_package", UP),
     ("rigging_12x12", "create:item/package/rigging_12x12", UP),
     ("rigging_10x12", "create:item/package/rigging_10x12", UP),
     ("rigging_10x8", "create:item/package/rigging_10x8", UP),
     ("rigging_12x10", "create:item/package/rigging_12x10", UP),
 ];
+
+/// The box's part name: its item path. A part name goes into the model id
+/// (`create:port/<part>/<dir>`), so it can't hold the item id's `create:`.
+fn box_part(id: &str) -> &str {
+    id.trim_start_matches("create:")
+}
 
 fn rigging_part(width: u32, height: u32) -> &'static str {
     match (width, height) {
@@ -76,7 +82,7 @@ fn hanging_package(draw: &mut dyn BlockEntityDrawContext, pos: Pos, at: [f64; 3]
     let Some(style) = package::style(&id) else { return };
     let hook = style.rigging / 16.0;
     let off = [(at[0] - pos[0] as f64) as f32, (at[1] - pos[1] as f64) as f32, (at[2] - pos[2] as f64) as f32];
-    for name in [style.id, rigging_part(style.width, style.height)] {
+    for name in [box_part(style.id), rigging_part(style.width, style.height)] {
         draw.push();
         draw.translate([off[0], off[1] + 0.625, off[2]]);
         draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0, 0.0, 0.0]);
@@ -298,7 +304,7 @@ fn animated_package(draw: &mut dyn BlockEntityDrawContext, item: &Compound, diff
     let Some(style) = package::style(&id) else { return };
     let l = (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]).sqrt().max(1e-6);
     let n = [(diff[0] / l) as f32, (diff[1] / l) as f32, (diff[2] / l) as f32];
-    let names = if depositing { vec![style.id, rigging_part(style.width, style.height)] } else { vec![style.id] };
+    let names = if depositing { vec![box_part(style.id), rigging_part(style.width, style.height)] } else { vec![box_part(style.id)] };
     for name in names {
         draw.push();
         draw.translate([

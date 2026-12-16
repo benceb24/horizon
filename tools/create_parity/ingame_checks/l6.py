@@ -13,9 +13,9 @@
   packages". A package for L6PB put in postbox A is fetched there and delivered into postbox B; a reload
   on the way; the flag goes up when mail arrives.
 
-Everything happens at x 1700..1800, z 7600 (shop) and x -4400, z 4400 (trains). The frogport menu-click
-regression (F6) also hits the postbox: addresses and packages are set by block data when the click
-fails (noted in the result). Screenshots go to .local/create-95/shots/l6 (CREATE_SHOTS overrides).
+Everything happens at x 1700..1800, z 7600 (shop) and x -4400, z 4400 (trains). The postbox's address is
+typed on its screen (G2 gave the postbox its menu); if the screen doesn't open, the step fails and the
+address is set by block data so the rest still runs. The package goes into postbox A by block data. Screenshots go to .local/create-95/shots/l6 (CREATE_SHOTS overrides).
 """
 import math
 import os
@@ -220,11 +220,12 @@ def shop_steps(out):
     cmd('kill @e[type=item,distance=..20]')
     ensure_playing(out, 'breaking the shop')
     to_hand_empty()
-    mine(*c, seconds=2)
+    # `mine` lets go once the block is gone; a hand takes ~1.2 s on a cloth (G2: 2 s was tight).
+    mine(*c, seconds=4)
     wait_ticks(10)
     drop = cmd(f'data get entity @e[type=item,limit=1,sort=nearest,x={c[0]},y={Y},z={c[2]}] Item')
     out.append(('breaking the shop drops the cloth with its order', 'white_table_cloth' in drop and
-                'auto_request_data' in drop and 'gold_ingot' in drop, drop[:400]))
+                'auto_request_data' in drop and 'gold_ingot' in drop, f'{block(*c)} | {drop[:400]}'))
     cmd('gamemode creative')
     return out
 
@@ -261,6 +262,17 @@ def check_cloth_display():
     wait_ticks(10)
     drops = cmd(f'execute if entity @e[type=item,x={c[0]},y={Y},z={c[2]},distance=..3,nbt={{Item:{{id:"minecraft:apple"}}}}]')
     out.append(('breaking the cloth drops the apple on it', 'passed' in drops.lower(), drops))
+    # On a table (a raised block) the cloth hangs over its sides, corners included (`TableClothModel`).
+    t = (x + 10, Y, Z + 6)
+    cmd(f'setblock {t[0]} {t[1]} {t[2]} minecraft:oak_planks')
+    survival_hold(CLOTH, 1)
+    place_on(t[0], Y, t[2], 'up', (t[0] + 0.5, Y, t[2] + 2.5))
+    out.append(('a survival player places a cloth on a table', 'white_table_cloth' in block(t[0], Y + 1, t[2]),
+                block(t[0], Y + 1, t[2])))
+    ctl('tp', t[0] + 2.2, Y + 1.2, t[2] + 2.2)
+    ctl('look-at', t[0] + 0.5, Y + 0.6, t[2] + 0.5)
+    time.sleep(0.6)
+    out.append(('screenshot of the cloth draped over the table, corners closed (look at it)', True, shot('cloth_draped')))
     cmd('gamemode creative')
     return out
 
@@ -340,16 +352,18 @@ def place_postbox(station, at, out, label):
 
 
 def set_postbox_address(p, address, out, label):
-    """The postbox screen's address field. F6: the menu may not open on a click; then the address is set
-    by block data (a click at the header with no screen open would break the block)."""
+    """The postbox screen's address field. If the menu doesn't open, the address is set by block data (a click at the header with no screen open would break the block)."""
     from ingame_checks import l2
     to_hand_empty()
     l2.tp_to((p[0] + 0.5, Y, p[2] + 2.5))
-    ctl('interact', *p, 'up')
+    # F6: turn to the block first; `interact` alone can click with the look from before.
+    ctl('look-at-block', *p, 'south')
+    time.sleep(0.3)
+    ctl('interact', *p, 'south')
     ctl('wait-for', 'screen', 'container', '--timeout', 5, check=False)
     time.sleep(0.8)
     opened = (ctl('state', check=False) or {}).get('screen') == 'container'
-    out.append((f'(F6) {label}\'s screen opens on a click', opened, str((ctl('state', check=False) or {}).get('screen'))))
+    out.append((f'{label}\'s screen opens on a click', opened, str((ctl('state', check=False) or {}).get('screen'))))
     if opened:
         left, top = (427 - 220) // 2, (240 - 190) // 2
         raw_shot(f'{label.replace(" ", "_")}_screen')
@@ -362,7 +376,7 @@ def set_postbox_address(p, address, out, label):
         wait_ticks(6)
     if address not in nbt(*p, 'AddressFilter'):
         cmd(f'data merge block {p[0]} {p[1]} {p[2]} {{AddressFilter:"{address}"}}')
-        out.append((f'(F6 workaround) {label}\'s address set by block data', address in nbt(*p, 'AddressFilter'),
+        out.append((f'(fallback) {label}\'s address set by block data', address in nbt(*p, 'AddressFilter'),
                     nbt(*p, 'AddressFilter')))
 
 
@@ -399,7 +413,7 @@ def check_postbox_train():
     if not ok:
         return out
     train, front, off, _ = built
-    # A package for L6PB into postbox A (by data: F6).
+    # A package for L6PB into postbox A (by block data).
     cmd(f'data merge block {pa[0]} {pa[1]} {pa[2]} {{Items:[{{Slot:0b,id:"create:cardboard_package_12x12",count:1,'
         f'components:{{"create:package_address":"L6PB","create:package_contents":[{{slot:0,item:{{id:"minecraft:apple",'
         f'count:5}}}}]}}}}]}}')
@@ -452,10 +466,11 @@ def check_postbox_train():
     cmd('gamemode survival')
     to_hand_empty()
     cmd('kill @e[type=item,distance=..30]')
-    mine(*pb, seconds=3)
+    # A hand takes ~3 s on a postbox (spruce planks' strength): 3 s was the edge (G2).
+    mine(*pb, seconds=6)
     wait_ticks(10)
     drops = cmd(f'execute if entity @e[type=item,x={pb[0]},y={Y},z={pb[2]},distance=..3,nbt={{Item:{{id:"create:cardboard_package_12x12"}}}}]')
-    out.append(('breaking postbox B drops its package', 'passed' in drops.lower(), drops))
+    out.append(('breaking postbox B drops its package', 'passed' in drops.lower(), f'{block(*pb)} | {drops}'))
     cmd('gamemode creative')
     return out
 
