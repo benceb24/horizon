@@ -10,7 +10,8 @@ ingame_lib.py).
   keeps its air over a reload, is put on by an empty-handed click, and worn with a diving helmet
   keeps the player breathing under water while its air goes down once a second; the HUD shows the
   air left. Worn, it pays for a cannon shot (4 air) instead of the cannon's durability.
-- `extendo`: the grip in the off hand adds 3 to the block and entity reach, both hands 5; the player
+- `extendo`: the grip in the off hand adds 3 to the block reach, both hands 5, and the entity reach
+  becomes Create's (7 and 9 in survival, 8 and 10 in creative); the player
   places and breaks blocks 7 blocks away, which the grip pays for (durability or backtank air).
 
 Screenshots go to .local/create-95/shots/x1 (CREATE_SHOTS overrides).
@@ -294,13 +295,20 @@ def check_extendo():
     cmd('item replace entity @s weapon.offhand with create:extendo_grip')
     wait_ticks(5)
     single = reach()
-    out.append(('the grip in the off hand: block reach +3, entity reach +3',
-                single is not None and base is not None and abs(single - base - 3) < 1e-6 and abs(entity_reach() - 6) < 1e-6,
+    # Create picks entities out to the block reach (less 0.5 in survival): 4.5 + 3 - 0.5 = 7, so
+    # the entity range (3 in survival) gets +4 for one grip and +6 for two (9).
+    out.append(('the grip in the off hand: block reach +3, entity reach 7 (Create picks entities at block reach)',
+                single is not None and base is not None and abs(single - base - 3) < 1e-6 and abs(entity_reach() - 7) < 1e-6,
                 f'{base} -> {single}, entity {entity_reach()}'))
     cmd('item replace entity @s weapon.mainhand with create:extendo_grip')
     wait_ticks(5)
     dual = reach()
-    out.append(('a grip in each hand: +5', dual is not None and abs(dual - base - 5) < 1e-6, str(dual)))
+    out.append(('a grip in each hand: block +5, entity reach 9', dual is not None and abs(dual - base - 5) < 1e-6
+                and abs(entity_reach() - 9) < 1e-6, f'{dual}, entity {entity_reach()}'))
+    cmd('gamemode creative')
+    wait_ticks(5)
+    out.append(('in creative two grips give entity reach 10 (5 + 5)', abs(entity_reach() - 10) < 1e-6, str(entity_reach())))
+    cmd('gamemode survival')
     cmd('item replace entity @s weapon.mainhand with minecraft:dirt 16')
     wait_ticks(5)
     # Place on a block 7 blocks from the eye (beyond 4.5, within 7.5).

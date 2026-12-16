@@ -6,8 +6,8 @@
 //! and its water inertia), its hits found with `level_clip` and `level_ray_trace_entities`
 //! (`ProjectileUtil.getHitResultOnMoveVector`, margin 0.3). It is shown by an unsaved
 //! `minecraft:item_display` (ground context) moved each tick, turned the way its render mode
-//! (`AllPotatoProjectileRenderModes`) turns it. Projectiles live in memory only: a reload ends
-//! the ones in flight (their displays aren't saved).
+//! (`AllPotatoProjectileRenderModes`) turns it. The displays aren't saved: the projectiles in
+//! flight are kept in the world's data by [`super::saved_shots`] and started again on load.
 
 use std::sync::Mutex;
 
@@ -17,6 +17,7 @@ use mod_api::{
 };
 
 use super::backtank;
+use super::saved_shots;
 use super::types::{self, BlockHit, Hit, ProjectileType, Render};
 use crate::fx::{self, sounds};
 
@@ -36,11 +37,15 @@ struct Projectile {
     kind: &'static ProjectileType,
     stack: ItemStack,
     owner: Option<EntityRef>,
+    /// The owner's UUID: found again after a reload once they are back.
+    owner_uuid: Option<u128>,
     left_owner: bool,
     age: i32,
     recovery: f32,
     /// `stuckEntity`, `stuckOffset`, `stuckFallSpeed`.
     stuck: Option<(EntityRef, [f64; 3], f64)>,
+    /// The stuck entity's UUID, for the saved data.
+    stuck_uuid: Option<u128>,
     /// `entityRandom`: a per-projectile number for the tumbling and spinning modes.
     random: u32,
     dead: bool,
@@ -196,7 +201,12 @@ pub fn fire(host: &mut dyn ServerHost, player_uuid: u128, hand: Hand, held: &Ite
         }
         let r = rand.next_int(1 << 20) as u32;
         spawn(host, level, barrel, split, kind, &one, Some(entity), if i == 0 { recovery } else { 0.0 }, r);
+        if let Some(p) = FLYING.lock().unwrap().last_mut() {
+            p.owner_uuid = Some(player_uuid);
+        }
     }
+    // Listed for the save at once: a frozen world doesn't tick until it is saved.
+    snapshot(host);
     let creative = player.is_creative(&*host).unwrap_or(false);
     if !creative {
         let _ = player.set_inventory_slot(host, slot, ammo.shrink(1));
@@ -252,6 +262,36 @@ fn spawn(
     recovery: f32,
     random: u32,
 ) {
+    let Some(display) = summon_display(host, level, at, kind, stack) else { return };
+    let mut p = Projectile {
+        dimension: level.dimension_id().to_owned(),
+        display,
+        pos: at,
+        motion,
+        kind,
+        stack: stack.clone(),
+        owner,
+        owner_uuid: None,
+        left_owner: false,
+        age: 0,
+        recovery,
+        stuck: None,
+        stuck_uuid: None,
+        random,
+        dead: false,
+    };
+    turn(host, &mut p, 0.0);
+    FLYING.lock().unwrap().push(p);
+}
+
+/// The unsaved display that shows a projectile.
+fn summon_display(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: [f64; 3],
+    kind: &'static ProjectileType,
+    stack: &ItemStack,
+) -> Option<EntityRef> {
     let mut nbt = Compound::new();
     if let Some(item) = stack.to_nbt(&*host) {
         nbt.insert("item".into(), Tag::Compound(item));
@@ -263,26 +303,97 @@ fn spawn(
     nbt.insert("interpolation_duration".into(), Tag::Int(1));
     nbt.insert("Tags".into(), Tag::List(vec![Tag::String("create_potato_projectile".into())]));
     let dim = level.dimension_id().to_owned();
-    let Some(id) = host.summon(&dim, "minecraft:item_display", at, nbt) else { return };
-    let Some(display) = host.entity(id) else { return };
+    let id = host.summon(&dim, "minecraft:item_display", at, nbt)?;
+    let display = host.entity(id)?;
     let _ = display.set_saved(host, false);
-    let mut p = Projectile {
-        dimension: dim,
-        display,
-        pos: at,
-        motion,
-        kind,
-        stack: stack.clone(),
-        owner,
-        left_owner: false,
-        age: 0,
-        recovery,
-        stuck: None,
-        random,
-        dead: false,
+    Some(display)
+}
+
+/// Shots read from the world's data, waiting for their chunk to load.
+static PENDING: Mutex<Vec<saved_shots::Shot>> = Mutex::new(Vec::new());
+
+/// Starts again the saved shots of `level` whose chunk is loaded. On a world's first tick the
+/// file is read; projectiles of a world closed before are forgotten.
+fn restore(host: &mut dyn ServerHost, level: LevelRef) {
+    let fresh = saved_shots::SHOTS.with(&*host, |s| !s.restored);
+    if fresh {
+        let shots = saved_shots::SHOTS.with_mut(&*host, |s| {
+            s.restored = true;
+            s.shots.clone()
+        });
+        FLYING.lock().unwrap().clear();
+        *PENDING.lock().unwrap() = shots;
+    }
+    let dim = level.dimension_id().to_owned();
+    let ready: Vec<saved_shots::Shot> = {
+        let mut pending = PENDING.lock().unwrap();
+        if pending.is_empty() {
+            return;
+        }
+        let (ready, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut *pending)
+            .into_iter()
+            .partition(|s| s.dimension == dim && level.is_loaded(&*host, s.pos.map(|v| v.floor() as i32)));
+        *pending = wait;
+        ready
     };
-    turn(host, &mut p, 0.0);
-    FLYING.lock().unwrap().push(p);
+    for shot in ready {
+        let kind = types::by_name(&shot.kind).unwrap_or_else(types::fallback);
+        let Some(stack) = ItemStack::from_nbt(&*host, &shot.item) else { continue };
+        let Some(display) = summon_display(host, level, shot.pos, kind, &stack) else { continue };
+        let owner = shot.owner.and_then(|u| host.entity_by_uuid(mod_api::EntityUuid(u)));
+        let stuck = shot
+            .stuck
+            .and_then(|(u, offset, fall)| Some((host.entity_by_uuid(mod_api::EntityUuid(u))?, offset, fall)));
+        let mut p = Projectile {
+            dimension: dim.clone(),
+            display,
+            pos: shot.pos,
+            motion: shot.motion,
+            kind,
+            stack,
+            owner,
+            owner_uuid: shot.owner,
+            left_owner: shot.left_owner,
+            age: shot.age,
+            recovery: shot.recovery as f32,
+            stuck_uuid: stuck.and(shot.stuck.map(|s| s.0)),
+            stuck,
+            random: shot.random,
+            dead: false,
+        };
+        turn(host, &mut p, 0.0);
+        FLYING.lock().unwrap().push(p);
+    }
+}
+
+/// Writes the projectiles in flight (and those still waiting) to the world's data, while there
+/// are any or the file still lists some.
+fn snapshot(host: &mut dyn ServerHost) {
+    let flying = FLYING.lock().unwrap();
+    let pending = PENDING.lock().unwrap();
+    let listed = saved_shots::SHOTS.with(&*host, |s| !s.shots.is_empty());
+    if flying.is_empty() && pending.is_empty() && !listed {
+        return;
+    }
+    let mut shots = pending.clone();
+    for p in flying.iter().filter(|p| !p.dead) {
+        let Some(item) = p.stack.to_nbt(&*host) else { continue };
+        shots.push(saved_shots::Shot {
+            dimension: p.dimension.clone(),
+            pos: p.pos,
+            motion: p.motion,
+            kind: p.kind.name.to_owned(),
+            item,
+            owner: p.owner_uuid,
+            left_owner: p.left_owner,
+            age: p.age,
+            recovery: f64::from(p.recovery),
+            stuck: p.stuck.zip(p.stuck_uuid).map(|((_, offset, fall), u)| (u, offset, fall)),
+            random: p.random,
+        });
+    }
+    drop((flying, pending));
+    saved_shots::SHOTS.with_mut(&*host, |s| s.shots = shots);
 }
 
 /// `AllPotatoProjectileRenderModes`: the display's rotation for this tick.
@@ -351,6 +462,7 @@ fn item_particles(host: &mut dyn ServerHost, level: LevelRef, stack: &ItemStack,
 
 /// One server tick of every projectile in `level`.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
+    restore(host, level);
     let mut flying = std::mem::take(&mut *FLYING.lock().unwrap());
     let dim = level.dimension_id();
     for p in flying.iter_mut().filter(|p| p.dimension == dim) {
@@ -360,9 +472,12 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
         }
     }
     flying.retain(|p| !p.dead);
-    let mut guard = FLYING.lock().unwrap();
-    flying.append(&mut guard);
-    *guard = flying;
+    {
+        let mut guard = FLYING.lock().unwrap();
+        flying.append(&mut guard);
+        *guard = flying;
+    }
+    snapshot(host);
 }
 
 fn tick_one(host: &mut dyn ServerHost, level: LevelRef, p: &mut Projectile) {
@@ -396,6 +511,11 @@ fn tick_one(host: &mut dyn ServerHost, level: LevelRef, p: &mut Projectile) {
 /// `AbstractHurtingProjectile.tick` after Create's part.
 fn finish_tick(host: &mut dyn ServerHost, level: LevelRef, p: &mut Projectile) {
     let block = p.pos.map(|v| v.floor() as i32);
+    if p.owner.is_none()
+        && let Some(u) = p.owner_uuid
+    {
+        p.owner = host.entity_by_uuid(mod_api::EntityUuid(u));
+    }
     let owner_gone = p.owner.is_some_and(|o| o.position(&*host).is_none());
     if owner_gone || !level.is_loaded(&*host, block) {
         p.dead = true;
@@ -552,6 +672,7 @@ fn hit_entity(host: &mut dyn ServerHost, level: LevelRef, p: &mut Projectile, ta
         // `setStuckEntity`.
         let tpos = target.position(&*host).unwrap_or(p.pos);
         p.stuck = Some((target, sub(p.pos, tpos), 0.0));
+        p.stuck_uuid = mod_api::backend_mut_of(host).and_then(|b| b.entity_uuid(target));
         p.motion = [0.0; 3];
     } else {
         p.dead = true;
