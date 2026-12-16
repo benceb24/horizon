@@ -6,6 +6,7 @@
 //! - [`select`]: the client's chain picking, chain laying and the packets.
 //! - [`render`]: the conveyor's and the frogport's drawing.
 //! - [`screen`]: the frogport's screen.
+//! - [`ride`]: riding the chains with a wrench.
 //!
 //! Also the funnel swap L1 needed: a funnel placed facing sideways over a belt or a depot
 //! becomes the belt funnel right after it is placed ([`funnel_place`]), since the placement
@@ -15,6 +16,7 @@ pub mod chain;
 pub mod conveyor;
 pub mod port;
 pub mod render;
+pub mod ride;
 pub mod screen;
 pub mod select;
 
@@ -143,6 +145,7 @@ impl Feature for Conveyors {
         });
         let _ = conveyor::CHAIN_KEY.set(registrar.item_key(conveyor::CHAIN_ITEM));
         select::register(registrar);
+        ride::register(registrar);
     }
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
@@ -211,6 +214,7 @@ impl Feature for Conveyors {
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
         select::client_tick(host);
+        ride::client_tick(host);
         screen::client_tick(host);
     }
 

@@ -292,8 +292,9 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
             (shown_value(host, &t, found), VALUE)
         };
         if !value.is_empty() {
-            // A gauge's label goes in front of the panel's item (drawn off the plate).
-            let off = if t.id == crate::packages::gauge::panel::GAUGE { 0.08 } else { 0.02 };
+            // A gauge's label goes in front of the panel's item (drawn off the plate), and so
+            // does a shop's price, over the tag's item.
+            let off = if t.id == crate::packages::gauge::panel::GAUGE || t.id.ends_with("_table_cloth") { 0.08 } else { 0.02 };
             texts.push(
                 WorldText::new(
                     [c[0] + n[0] * off, c[1] + n[1] * off, c[2] + n[2] * off],

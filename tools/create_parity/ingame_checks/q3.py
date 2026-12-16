@@ -319,10 +319,176 @@ def check_shop_overlay():
     return out
 
 
+def check_craft_order():
+    """A ticker on a network whose chest holds 18 iron; a packager above a chute above a second packager
+    in front of a 3x3 wall of joined crafters. In the request screen the player searches "iron_block",
+    clicks the offered recipe (it goes to the blueprint row, 9 iron to the order) and sends: the package
+    carries the recipe, the second packager spreads it over the crafters and they craft a block of iron
+    into the chest below (`CraftableBigItemStack`, `CrafterUnpackingHandler`)."""
+    from ingame_checks import l3, l4
+    x, z = 160, Z0
+    l4.arena(x, z)
+    out = []
+    xa, za = x + 5, z + 4
+    cmd(f'setblock {xa} {Y + 4} {za} minecraft:chest[facing=south]{{Items:[{{Slot:0b,id:"minecraft:iron_ingot",count:18}}]}}')
+    cmd(f'setblock {xa} {Y + 4} {za + 1} create:packager[facing=south]')
+    cmd(f'setblock {xa} {Y + 3} {za + 1} create:chute')
+    cmd(f'setblock {xa} {Y + 2} {za + 1} create:chute')
+    cmd(f'setblock {xa} {Y + 1} {za + 1} create:packager[facing=north]')
+    # The crafter wall facing north behind the second packager; the input joined as the wrench joins
+    # it (set in one frozen tick: each crafter's tick drops a half-made group).
+    zc = za + 2
+    rows = [Y + 3, Y + 2, Y + 1]
+    ctrl = (xa - 1, Y + 1, zc)
+    members = [(xa + dx, y, zc) for y in rows for dx in (-1, 0, 1)]
+    cmd('tick freeze')
+    for (cx, cy, cz) in members:
+        if cy > Y + 1:
+            pointing = 'down'
+        else:
+            pointing = {xa - 1: 'left', xa: 'down', xa + 1: 'right'}[cx]
+        if (cx, cy, cz) == ctrl:
+            data = ','.join(f'{{X:{m[0] - ctrl[0]},Y:{m[1] - ctrl[1]},Z:0}}' for m in [ctrl] + [m for m in members if m != ctrl])
+            ci = f'{{Controller:1b,Data:[{data}]}}'
+        else:
+            ci = f'{{Controller:0b,Data:[{{X:{ctrl[0] - cx},Y:{ctrl[1] - cy},Z:0}}]}}'
+        cmd(f'setblock {cx} {cy} {cz} create:mechanical_crafter[facing=north,pointing={pointing}]{{ConnectedInput:{ci}}}')
+    cmd('tick unfreeze')
+    cmd(f'setblock {xa} {Y} {zc} minecraft:chest[facing=north]')
+    cmd(f'setblock {xa - 2} {Y + 1} {zc} create:cogwheel[axis=z]')
+    cmd(f'setblock {xa - 2} {Y + 1} {zc + 1} create:creative_motor[facing=north]{{ScrollValue:64}}')
+    wait_ticks(10)
+    joined = nbt(*ctrl, 'ConnectedInput')
+    out.append(('the nine crafters share one input', joined.count('X:') == 9, joined[:300]))
+    # The network: a stock link on the first packager, a ticker tuned from it, a keeper (as in l4).
+    cmd('gamemode survival')
+    l3.survival_hold(l3.LINK)
+    l3.place_on(xa, Y + 4, za + 1, 'east', (xa + 2.5, Y, za + 0.5))
+    link = (xa + 1, Y + 4, za + 1)
+    out.append(('a stock link hangs on the packager', 'stock_link' in block(*link), block(*link)))
+    t = (xa + 4, Y, za + 6)
+    l3.survival_hold(l4.TICKER)
+    l3.click_block(link, (xa + 2.5, Y, za + 0.5))
+    tuned = l3.freq_value(l3.mainhand())
+    l3.place_on(t[0], Y - 1, t[2], 'up', (t[0] + 0.5, Y, t[2] + 3.5))
+    out.append(('a ticker tuned on the link is on its network',
+                tuned is not None and l3.freq_value(l3.freq(*t)) == l3.freq_value(l3.freq(*link)), l3.freq(*t)))
+    seat = (t[0] - 1, Y, t[2])
+    sat, said = l4.seat_pig(seat)
+    out.append(('a keeper sits beside the ticker', sat, said))
+    cmd('gamemode survival')
+    opened = l4.open_by_pig(seat)
+    out.append(('the request screen opens on the keeper', opened, l4.screen()))
+    time.sleep(0.6)
+    ctl('click-at', *l4.SEARCH)
+    ctl('type', 'iron_block')
+    time.sleep(0.8)
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    out.append(('(shot) searching "iron_block" offers its recipe under "Craft iron_block" (look at it)', True,
+                raw(SHOTS / 'craft_offer.png')))
+    # The first offer: below the "Craft ..." header (items at (124, 45), 20 down).
+    ctl('click-at', l4.RX + 24 + 8, l4.RY + 33 + 20 + 8)
+    time.sleep(0.6)
+    out.append(('(shot) the recipe in the blueprint row, 9 iron in the order (look at it)', True, raw(SHOTS / 'craft_row.png')))
+    ctl('click-at', *l4.SEND)
+    wait_ticks(10)
+    l4.escape()
+    got = 0
+    for _ in range(20):
+        wait_ticks(40)
+        got = chest_count(xa, Y, zc, 'minecraft:iron_block')
+        if got:
+            break
+    left = chest_count(xa, Y + 4, za, 'minecraft:iron_ingot')
+    out.append(('a block of iron comes out of the crafters into the chest', got == 1,
+                f'iron blocks {got}; crafters {[nbt(*m, "Inventory")[:60] for m in members[:3]]}; '
+                f'packager B {nbt(xa, Y + 1, za + 1)[:200]}'))
+    out.append(('the network chest gave exactly 9 iron', left == 9, f'{left} left'))
+    ctl('tp', xa - 3.5, Y + 1, za - 3.5)
+    ctl('look-at', xa + 0.5, Y + 2, zc)
+    wait_ticks(10)
+    out.append(('(shot) the packagers, chute and crafter wall', True, shot('craft_wall')))
+    cmd('gamemode creative')
+    return out
+
+
+def player_pos():
+    p = ctl('state').get('player', {})
+    pos = p.get('pos') or p.get('position') or [0, 0, 0]
+    if isinstance(pos, dict):
+        pos = [pos.get('x', 0), pos.get('y', 0), pos.get('z', 0)]
+    return [float(v) for v in pos]
+
+
+def check_chain_ride():
+    """Two chain conveyors three blocks up, ten apart, joined by a survival player with chains and turned
+    by a motor. With a wrench the player right-clicks the chain: they hang from it and are carried along
+    it to the other conveyor (`ChainConveyorRidingHandler`), staying off the floor; a sneak lets go and
+    they drop to the floor unhurt."""
+    from ingame_checks import l2
+    x, z = 200, Z0
+    l2.arena(x, z)
+    out = []
+    a, b = (x + 2, Y + 3, z + 8), (x + 12, Y + 3, z + 8)
+    cmd(f'fill {a[0]} {Y} {a[2]} {a[0]} {Y + 1} {a[2]} minecraft:stone')
+    cmd(f'setblock {a[0]} {Y + 2} {a[2]} create:creative_motor[facing=up]{{ScrollValue:64}}')
+    cmd(f'fill {b[0]} {Y} {b[2]} {b[0]} {Y + 2} {b[2]} minecraft:stone')
+    cmd(f'setblock {a[0]} {a[1]} {a[2]} create:chain_conveyor')
+    cmd(f'setblock {b[0]} {b[1]} {b[2]} create:chain_conveyor')
+    l2.survival([(l2.CHAIN, 8), ('create:wrench', 1)])
+    cmd('effect clear @s')
+    to_hand(l2.CHAIN)
+    l2.place_on(*a, 'south', (a[0] + 0.5, Y, a[2] + 2.5))
+    l2.place_on(*b, 'south', (b[0] + 0.5, Y, b[2] + 2.5))
+    wait_ticks(20)
+    joined = nbt(*a, 'Connections')
+    out.append(('the player joins the two conveyors with chains', '10, 0, 0' in joined, joined[:200]))
+    out.append(('the motor turns them', speed_of(*b) != 0, speed_of(*b)))
+    # The chain from A to B runs on the south side (z + 9.22), 3.375 above A's floor.
+    to_hand('create:wrench')
+    cmd(f'tp @s {x + 4.5} {Y} {z + 11}')
+    time.sleep(0.5)
+    ctl('look-at', x + 4.5, Y + 3.375, z + 9.22)
+    time.sleep(0.5)
+    start = player_pos()
+    ctl('mouse', 'right', 'click')
+    wait_ticks(10)
+    said = action_bar()
+    out.append(('a wrench click on the chain hangs the player from it ("Press Shift to dismount")',
+                'shift' in said.lower() or 'dismount' in said.lower() or 'sneak' in said.lower(), said))
+    track = []
+    for _ in range(12):
+        wait_ticks(10)
+        track.append([round(v, 1) for v in player_pos()])
+    xs = [p[0] for p in track]
+    off_floor = all(p[1] > Y + 0.4 for p in track[1:])
+    out.append(('the chain carries the player along towards the other conveyor (6+ blocks)',
+                max(abs(v - start[0]) for v in xs) >= 6, f'start {start}; track {track}'))
+    out.append(('they hang off the floor while riding', off_floor, str(track)))
+    out.append(('(shot) riding the chain', True, raw(SHOTS / 'chain_ride.png')))
+    health = cmd('data get entity @s Health')
+    ctl('key', 'shift', 'down')
+    wait_ticks(30)
+    ctl('key', 'shift', 'up')
+    end = player_pos()
+    after = cmd('data get entity @s Health')
+    out.append(('a sneak lets go: the player drops to the floor', abs(end[1] - Y) < 0.1, f'{end}'))
+    out.append(('unhurt (fall distance reset while hanging)', health.split()[-1:] == after.split()[-1:], f'{health} -> {after}'))
+    cmd('gamemode creative @s')
+    return out
+
+
+def raw(path):
+    ctl('screenshot', str(path))
+    return str(path)
+
+
 CHECKS = {
     'track_line': check_track_line,
     'chute_belt': check_chute_belt,
     'ejector_funnel': check_ejector_funnel,
     'shop_overlay': check_shop_overlay,
+    'craft_order': check_craft_order,
+    'chain_ride': check_chain_ride,
 }
 SMOKE = []

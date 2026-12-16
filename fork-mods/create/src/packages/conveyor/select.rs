@@ -673,7 +673,11 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut mod_api::Interacti
         }
         return Flow::Cancel;
     }
-    // Riding the chain (`ChainConveyorRidingHandler`) isn't ported.
+    // `ChainConveyorRidingHandler.embark`.
+    if super::ride::holds_rideable(host) && !sneaking {
+        super::ride::embark(host, &sel);
+        return Flow::Cancel;
+    }
     Flow::Continue
 }
 
