@@ -1,0 +1,385 @@
+{
+  "feature": "q2",
+  "scenarios": [
+    {
+      "name": "motor_later_opposed_same_speed",
+      "what": "A (east, 16) drives a line; B (west, 16 = -16 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:16}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:16}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_opposed_faster",
+      "what": "A (east, 16) drives a line; B (west, 32 = -32 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:16}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:32}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_same_way_faster",
+      "what": "A (east, 16) drives a line; B (west, -32 = +32 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:16}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:-32}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_same_way_slower",
+      "what": "A (east, 32) drives a line; B (west, -16 = +16 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:32}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:-16}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    },
+    {
+      "name": "motor_later_opposed_slower",
+      "what": "A (east, 32) drives a line; B (west, 16 = -16 rpm) placed against it later.",
+      "setup": [
+        "setblock @(0,0,0) create:creative_motor[facing=east]{ScrollValue:32}",
+        "fill @(1,0,0) @(4,0,0) create:shaft[axis=x]"
+      ],
+      "steps": [
+        {
+          "tick": 5
+        },
+        {
+          "cmd": "setblock @(5,0,0) create:creative_motor[facing=west]{ScrollValue:16}"
+        },
+        {
+          "tick": 15
+        },
+        {
+          "probe": "motor A speed",
+          "kinetic": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "shaft 2 speed",
+          "kinetic": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor B speed",
+          "kinetic": [
+            5,
+            0,
+            0
+          ]
+        },
+        {
+          "probe": "motor A",
+          "block": [
+            0,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "motor B",
+          "block": [
+            5,
+            0,
+            0
+          ],
+          "is": [
+            "create:creative_motor",
+            "minecraft:air"
+          ]
+        },
+        {
+          "probe": "drops",
+          "items": [
+            3,
+            0,
+            0
+          ],
+          "r": 4
+        }
+      ]
+    }
+  ]
+}

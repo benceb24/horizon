@@ -388,10 +388,69 @@ def check_print_waterlogged():
     return out
 
 
+def check_schematic_edit():
+    """`SchematicEditScreen`: sneak-use with a deployed schematic opens it; the player types an x,
+    turns the rotation by scrolling over it and confirms: the schematic moves there, turned."""
+    out = []
+    name = 'q2_belt.nbt'
+    write_file(name, BELT, (3, 1, 1))
+    x0 = X0 + 1200
+    _sc2.setup_area(x0, Z0)
+    floor = (x0 + 3, Y - 1, Z0 - 14)
+    old = _sc2.FILE, _sc2.Z0
+    _sc2.FILE, _sc2.Z0 = name, Z0
+    try:
+        anchor = _sc2.prepare_schematic(floor, x0)
+    finally:
+        _sc2.FILE, _sc2.Z0 = old
+    out.append(('the schematic deploys', anchor is not None, str(anchor)))
+    if not anchor:
+        return out
+    to_hand('create:schematic')
+    ctl('look-at', anchor[0] + 1.5, Y + 3, anchor[2] + 6.5)
+    time.sleep(0.4)
+    ctl('key', 'shift', 'down')
+    time.sleep(0.3)
+    ctl('mouse', 'right', 'click')
+    time.sleep(0.3)
+    ctl('key', 'shift', 'up')
+    time.sleep(1.0)
+    screen = ctl('status', check=False).get('screen')
+    out.append(('sneak-use with the schematic opens the edit screen', screen == 'mod', str(screen)))
+    if screen != 'mod':
+        return out
+    sw, sh = _sc1.gui_size()
+    left, top = (sw - 192) // 2 - 6, (sh - 123) // 2 + 2
+    shot('edit_screen', hud=True)
+    new_x = anchor[0] + 5
+    ctl('click-at', left + 52, top + 30)
+    time.sleep(0.3)
+    for _ in range(8):
+        ctl('key', 'backspace', 'tap')
+    ctl('type', 'a-')  # refused: not a number
+    ctl('type', str(new_x))
+    time.sleep(0.3)
+    ctl('scroll-at', left + 100, top + 52, -1)
+    time.sleep(0.4)
+    shot('edit_screen_typed', hud=True)
+    ctl('click-at', left + 192 - 33 + 8, top + 123 - 26 + 8)
+    time.sleep(1.0)
+    wait_ticks(20)
+    screen = ctl('status', check=False).get('screen')
+    moved = _sc1.item_anchor()
+    comps = _sc1.held_components()
+    out.append(('confirm closes it and moves the schematic to the typed x', screen in (None, 'playing') and moved is not None
+                and moved[0] == new_x and moved[1] == anchor[1] and moved[2] == anchor[2], f'{screen} {anchor} -> {moved}'))
+    out.append(('the rotation scrolled to clockwise 90 is kept', 'clockwise_90' in comps.lower() or '_rotation": 1' in comps
+                or 'rotation: 1' in comps.lower(), comps[:300]))
+    return out
+
+
 CHECKS = {
     'q2_hose_lake': check_hose_lake,
     'q2_motors': check_motors,
     'q2_print_belt': check_print_belt,
     'q2_print_waterlogged': check_print_waterlogged,
+    'q2_schematic_edit': check_schematic_edit,
 }
 SMOKE = []
