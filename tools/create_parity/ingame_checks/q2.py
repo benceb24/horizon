@@ -281,13 +281,17 @@ def check_motors():
     look, stand_at = motor_box(b2, 'west')
     cmd(f'tp @s {stand_at[0]} {stand_at[1]} {stand_at[2]}')
     time.sleep(0.5)
+    held_before = count_of('create:creative_motor')
     set_speed(b2, look, 1, 32)
     wait_ticks(10)
     out.append(('set to 32 the other way, the second motor pops off (the line keeps the first one\'s 16)',
                 'air' in block(*b2) and speed(x + 5, Y, z2) == 16 and 'creative_motor' in block(*a2),
                 f'{block(*b2)} line {speed(x + 5, Y, z2)}'))
     drops = cmd(f'execute as @e[type=item,x={b2[0]},y={Y},z={z2},distance=..4] run data get entity @s Item.id')
-    out.append(('the popped motor drops as an item', 'creative_motor' in drops, drops[:200]))
+    # The player stands next to it and may pick the drop up at once.
+    picked = count_of('create:creative_motor') > held_before
+    out.append(('the popped motor drops as an item (or the player beside it picked it up)',
+                'creative_motor' in drops or picked, f'{drops[:200]} picked up {picked}'))
     ctl('tp', x + 5.5, Y + 3, z + 14.5)
     ctl('look-at', x + 5, Y, z + 6)
     shot('motors')
@@ -443,7 +447,8 @@ def check_schematic_edit():
     ctl('click-at', left + 60, top + 30)
     time.sleep(0.6)
     wait_ticks(2)
-    ctl('key', 'end', 'tap')
+    for _ in range(8):  # the caret to the end (horizon-ctl has no End key)
+        ctl('key', 'right', 'tap')
     for _ in range(8):
         ctl('key', 'backspace', 'tap')
         time.sleep(0.1)
