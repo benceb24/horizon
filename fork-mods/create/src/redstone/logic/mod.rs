@@ -11,9 +11,11 @@ pub mod observer;
 pub mod threshold;
 pub mod nixie;
 pub mod controller;
+pub mod controller_menu;
 
 pub mod contact;
 pub mod diodes;
+pub mod lamp;
 pub mod lever;
 
 use std::collections::HashMap;
@@ -608,10 +610,13 @@ impl Feature for Logic {
         debug_assert!(attached.is_ok(), "analog_lever: {attached:?}");
         let key = registrar.block_key("create:redstone_contact");
         registrar.block_part(key, ContactPart { key });
+        let key = registrar.block_key(lamp::ID);
+        registrar.block_part(key, lamp::LampPart { key });
     }
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         level_tick(host, level);
+        lamp::level_tick(host, level);
     }
 
     /// `AnalogLeverBlock.useWithoutItem` for a sneaking empty hand, which the engine doesn't

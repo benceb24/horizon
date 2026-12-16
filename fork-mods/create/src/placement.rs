@@ -182,6 +182,8 @@ pub fn rule_for(path: &str, declared: Option<Placement>) -> Option<Rule> {
         p if p.ends_with("_nixie_tube") => return None,
         // `decoration` places these (placard: face and facing; girder: beams from neighbours).
         "placard" | "metal_girder" | "peculiar_bell" | "haunted_bell" => return None,
+        // `decoration::copycat` places the step (facing the look, top or bottom half by the click).
+        "copycat_step" => return None,
         _ => Rule::Generic(declared?),
     })
 }

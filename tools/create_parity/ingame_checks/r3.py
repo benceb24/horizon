@@ -289,12 +289,15 @@ def check_time():
     c = (x + 3, Y + 1, Z + 4)
 
     def setup():
+        # Frozen at noon: an earlier check (p2_clock) may have left the clock elsewhere.
+        cmd('gamerule advance_time false')
+        cmd('time set noon')
         cmd(f'setblock {c[0]} {c[1]} {c[2] - 1} create:creative_motor[facing=south]{{ScrollValue:32}}')  # its shaft is at the back
         cmd(f'setblock {c[0]} {c[1]} {c[2]} create:cuckoo_clock[facing=south]')
         wait_ticks(10)
 
     return simple_source(x, setup, c, 'east', 'the board shows the time of day (12:00)',
-                         lambda d: '12:00' in d or '12:0' in d, 'board_time')
+                         lambda d: '12:00' in d, 'board_time')
 
 
 def check_boiler():
