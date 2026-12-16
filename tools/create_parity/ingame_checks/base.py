@@ -390,6 +390,7 @@ def check_gauge():
     hold('minecraft:comparator', 1)
     # Looking east (yaw -90) at the floor beyond: the comparator's input faces the gauge.
     ctl('look-at-block', x + 6, Y - 1, z + 4, 'up')
+    time.sleep(0.3)  # the look reaches the server first (placement uses the yaw from before the click)
     ctl('mouse', 'right', 'click')
     wait_ticks(6)
     comparator = block(x + 6, Y, z + 4)
