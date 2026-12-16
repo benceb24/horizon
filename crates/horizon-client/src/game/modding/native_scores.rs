@@ -45,13 +45,42 @@ impl Game<'_> {
         criteria: &str,
         display_name: &str,
     ) -> Result<bool, ScoreError> {
+        if !saves_intact(display_name) {
+            return Err(ScoreError::Invalid);
+        }
+        self.add_objective_shown(name, criteria, sb::literal(display_name))
+    }
+
+    /// `Scoreboard.addObjective` with a text display name (`/scoreboard objectives add` with a
+    /// component).
+    pub(super) fn add_score_objective_text(
+        &mut self,
+        name: &str,
+        criteria: &str,
+        display_name: &mod_api::Text,
+    ) -> Result<bool, ScoreError> {
+        let Ok(shown) = horizon_client::api_text::to_component(display_name) else {
+            return Err(ScoreError::Invalid);
+        };
+        // The saved scoreboard keeps the display name as its JSON string.
+        if !saves_intact(&shown.to_string()) {
+            return Err(ScoreError::Invalid);
+        }
+        self.add_objective_shown(name, criteria, shown)
+    }
+
+    fn add_objective_shown(
+        &mut self,
+        name: &str,
+        criteria: &str,
+        display_name: sb::Comp,
+    ) -> Result<bool, ScoreError> {
         if self.remote.is_some() {
             return Err(ScoreError::Unavailable);
         }
         if name.is_empty()
             || name.contains(char::is_whitespace)
             || !saves_intact(name)
-            || !saves_intact(display_name)
             || !sb::criteria_exists(criteria, &self.ui.registries)
         {
             return Err(ScoreError::Invalid);
@@ -60,14 +89,9 @@ impl Game<'_> {
             return Ok(false);
         }
         let render = sb::criteria_render_type(criteria);
-        self.score.board.add_objective(
-            name,
-            criteria,
-            sb::literal(display_name),
-            render,
-            false,
-            None,
-        );
+        self.score
+            .board
+            .add_objective(name, criteria, display_name, render, false, None);
         self.sync_score_registries();
         Ok(true)
     }

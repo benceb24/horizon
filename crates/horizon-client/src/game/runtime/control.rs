@@ -1124,38 +1124,7 @@ impl Game<'_> {
                     )
                     .into());
                 }
-                // As a window's click: the radial menu closes, and the click goes on.
-                if arg(2)? != "up" {
-                    self.pad_radial_cancel();
-                }
-                let action = arg(2)?;
-                if matches!(action, "down" | "click") {
-                    self.mod_mappings_button(button, true);
-                }
-                if matches!(action, "up" | "click") {
-                    self.mod_mappings_button(button, false);
-                }
-                match action {
-                    "down" => {
-                        self.extras_mouse(button, true);
-                        self.mouse_mapping(button, true, Source::Agent)?
-                    }
-                    "up" => {
-                        self.extras_mouse(button, false);
-                        self.mouse_mapping(button, false, Source::Agent)?
-                    }
-                    "click" => {
-                        self.extras_mouse(button, true);
-                        self.extras_mouse(button, false);
-                        self.mouse_mapping(button, true, Source::Agent)?;
-                        self.mouse_mapping(button, false, Source::Agent)?;
-                    }
-                    other => {
-                        return Err(
-                            format!("mouse action must be down, up or click, not {other}").into(),
-                        );
-                    }
-                }
+                self.control_mouse(button, arg(2)?)?;
                 ok()
             }
             "look" => {
@@ -1981,6 +1950,40 @@ impl Game<'_> {
             .fill_summary(&mut input, self.input_trace.events());
         status["input"] = input;
         status
+    }
+
+    /// `mouse BUTTON down|up|click` on the playing screen, as the window's button.
+    pub(super) fn control_mouse(&mut self, button: MouseButton, action: &str) -> Result<()> {
+        // As a window's click: the radial menu closes, and the click goes on.
+        if action != "up" {
+            self.pad_radial_cancel();
+        }
+        if matches!(action, "down" | "click") {
+            self.mod_mappings_button(button, true);
+        }
+        if matches!(action, "up" | "click") {
+            self.mod_mappings_button(button, false);
+        }
+        match action {
+            "down" => {
+                self.extras_mouse(button, true);
+                self.mouse_mapping(button, true, Source::Agent)?
+            }
+            "up" => {
+                self.extras_mouse(button, false);
+                self.mouse_mapping(button, false, Source::Agent)?
+            }
+            "click" => {
+                self.extras_mouse(button, true);
+                self.extras_mouse(button, false);
+                self.mouse_mapping(button, true, Source::Agent)?;
+                self.mouse_mapping(button, false, Source::Agent)?;
+            }
+            other => {
+                return Err(format!("mouse action must be down, up or click, not {other}").into());
+            }
+        }
+        Ok(())
     }
 }
 

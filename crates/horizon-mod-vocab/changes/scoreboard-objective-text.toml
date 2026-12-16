@@ -1,0 +1,3 @@
+ids = ["method:ScoreboardServerHost::add_score_objective_text"]
+why = "Create's display link names the death counter objective with a translated, coloured text; add_score_objective only takes plain words."
+migrate = "Additive. add_score_objective is unchanged; call add_score_objective_text with a Text for a styled or translated display name."

@@ -721,12 +721,16 @@ impl Game<'_> {
             .collect();
         // Create's `removeBlocksFromWorld`: first every block goes as a piston moves it (no
         // drops, no neighbour told), then the neighbours of each hear of it, so nothing attached
-        // to another carried block pops off on the way.
+        // to another carried block pops off on the way. Create calls `removeBlockEntity` before
+        // each `setBlock`, so the block entity leaves without its removal side effects: a chest
+        // spills nothing (its items ride along in the carried data), and a mod's
+        // `pre_remove_side_effects` (Create's `destroy`) isn't heard.
         use horizon_world::level::flags as f;
         let quiet = f::UPDATE_CLIENTS
             | f::UPDATE_KNOWN_SHAPE
             | f::UPDATE_SUPPRESS_DROPS
-            | f::UPDATE_MOVE_BY_PISTON;
+            | f::UPDATE_MOVE_BY_PISTON
+            | f::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
         let dimension = self.dim.id();
         for &(pos, state) in &taken {
             // A waterlogged block leaves its water, as Create leaves it.
@@ -1622,6 +1626,7 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::turn_direction;
+    use horizon_core::nbt::Tag;
 
     #[test]
     fn quarter_turns_take_directions_round_their_axis() {
@@ -1634,5 +1639,50 @@ mod tests {
         assert_eq!(turn_direction("up", 2), Some("west"));
         assert_eq!(turn_direction("north", 2), Some("north"));
         assert_eq!(turn_direction("x", 2), None);
+    }
+
+    /// Create's `removeBlocksFromWorld` takes the block entity away before the block: a carried
+    /// chest spills nothing, carries its items, and disassembly puts them back.
+    #[test]
+    #[ignore = "daily"]
+    fn a_carried_chest_takes_its_items_and_drops_none() {
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            // A server's level: mod writes reach it (`native_set_block`).
+            game.options.dedicated = Some(Vec::new());
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+            );
+            assert!(game.run_command(
+                "setblock 1 64 0 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:5}]}"
+            ));
+            let level = game.level(game.dim.id()).unwrap();
+            let items = |game: &mut super::Game<'_>| {
+                let entity = game.block_entity(level, [1, 64, 0])?;
+                let data = game.block_entity_data(entity)?;
+                data.get(&"Items".into()).cloned()
+            };
+            let before = items(game);
+            assert!(
+                matches!(&before, Some(Tag::List(l)) if l.len() == 1),
+                "{before:?}"
+            );
+            let dropped = game.dropped.len();
+            let assembly = mod_api::StructureAssembly::new([1, 64, 0], vec![[1, 64, 0]], [0.5; 3]);
+            let id = game.assemble_structure(level, &assembly).unwrap();
+            assert!(game.res.facts().is_air(game.world.block(1, 64, 0)));
+            assert_eq!(game.dropped.len(), dropped, "the chest spilled its items");
+            let carried = game.structure_blocks(id).unwrap();
+            let held = carried[0].nbt.as_ref().and_then(|c| c.get(&"Items".into()));
+            assert!(
+                matches!(held, Some(Tag::List(l)) if l.len() == 1),
+                "{held:?}"
+            );
+            game.disassemble_structure(id).unwrap();
+            assert_eq!(items(game), before);
+            assert_eq!(game.dropped.len(), dropped);
+        });
     }
 }
