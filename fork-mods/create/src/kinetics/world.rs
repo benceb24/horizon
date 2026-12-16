@@ -114,10 +114,9 @@ pub fn describe_state(host: &dyn mod_api::Host, state: BlockState) -> Option<Des
 impl Kinetics {
     /// A player set a creative motor's speed (`ScrollValue`) through its value box:
     /// `GeneratingKineticBlockEntity.updateGeneratedRotation` for a motor that follows its
-    /// network ([`Node::driven`]). Turning it to a speed no faster than the network's, the other
-    /// way, breaks it (`applyNewSpeed`'s `destroyBlock`); the same way, it keeps following; faster
-    /// than the network, it drives it (the old sources then follow). Other blocks are solved as any
-    /// change.
+    /// network ([`Node::driven`]). Turned the other way, it breaks; the same way, it keeps
+    /// following unless it is now faster than the network, which it then drives (the old sources
+    /// follow). Other blocks are solved as any change.
     pub fn speed_set(&self, host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         let dimension = level.dimension_id().to_owned();
         let desc = level.block_state(&*host, pos).and_then(|s| self.desc(&*host, s));
@@ -132,10 +131,13 @@ impl Kinetics {
             self.changed(&dimension, pos);
             return;
         }
+        if prev.signum() != generated.signum() {
+            // No faster: `applyNewSpeed` breaks it. Faster: it drives, and its first neighbour
+            // turning the other way breaks it (`propagateNewSource`'s incompatible branch).
+            let _ = level.destroy_block(host, pos, true, None, false);
+            return;
+        }
         if prev.abs() >= generated.abs() {
-            if prev.signum() != generated.signum() {
-                let _ = level.destroy_block(host, pos, true, None, false);
-            }
             return;
         }
         if let Some(entity) = host.block_entity(level, pos) {
