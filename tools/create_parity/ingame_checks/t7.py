@@ -138,7 +138,7 @@ def assemble_conducted(x, z, station, stand):
     cmd(f'setblock {xa} {Y + 3} {zl} create:controls[facing=east]')
     cmd(f'setblock {xa + 1} {Y + 3} {zl} create:blaze_burner[blaze=smouldering,facing=north]')
     wait_ticks(3)
-    glue((xb, Y + 1, zl), (xa, Y + 3, zl), ((xa + xb) / 2 + 0.5, Y + 1, z + 8.5))
+    glued = glue((xb, Y + 1, zl), (xa, Y + 3, zl), ((xa + xb) / 2 + 0.5, Y + 1, z + 8.5))
     open_station(station, stand)
     left, top = window(200, 178)
     time.sleep(0.5)
@@ -149,7 +149,7 @@ def assemble_conducted(x, z, station, stand):
     wait_ticks(5)
     new = [i for i in train_ids() if i not in known]
     if not new:
-        return None, ('no new train', nbt(*station, 'LastException')[-160:])
+        return None, ('no new train', nbt(*station, 'LastException')[-160:], f'glue: {glued}')
     _, front, line = train_line(new[0])
     if front is None:
         return None, line
@@ -184,10 +184,27 @@ def hand_over(train, bx, zl, a, b):
     wait_ticks(4)
     to_hand('create:schedule')
     bar = click_blaze(bx, zl)
-    n = nav(train)
-    left = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
+    n = nav_until(train, 2)
+    if 'following' not in bar:
+        bar = action_bar()
+    left = count_of('create:schedule')
     cmd('gamemode creative')
     return n.get('schedule') == 2 and left == 0, f'{bar} schedule left {left} (at the click: {CLICK_AT[0]}); {n.get("text", "")[:300]}'
+
+
+def nav_until(train, schedule, ticks=60):
+    """`nav(train)` once its schedule count is `schedule`, or after `ticks` game ticks. A click on a
+    carried blaze burner is a mod payload the server runs on its next tick; on a loaded machine the
+    check's next commands were answered first (the game log had "Nav ... schedule 0" before the
+    server took the click, and the client's inventory still showed the schedule). This waits for
+    the train's answer; it never clicks again."""
+    n = nav(train)
+    for _ in range(ticks // 2):
+        if n.get('schedule') == schedule:
+            break
+        wait_ticks(2)
+        n = nav(train)
+    return n
 
 
 def wait_for(train, pred, timeout):
@@ -259,8 +276,10 @@ def check_conductor_handover():
     cmd('gamemode survival')
     wait_ticks(2)
     bar = click_blaze(math.floor(f[0] + off) if f else math.floor(front[0] + off), zl, hand_empty=True)
-    n = nav(train)
-    have = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
+    n = nav_until(train, 0)
+    if 'retrieved' not in bar.lower():
+        bar = action_bar()
+    have = count_of('create:schedule')
     cmd('gamemode creative')
     out.append(('an empty hand on the blaze burner takes the schedule back into the hand',
                 n.get('schedule') == 0 and have == 1, f'{bar}; have {have}; {n.get("text", "")[:200]}'))
@@ -272,8 +291,7 @@ def put_sig(tx, tz, look_dx, fx, fz):
     track looking that way), its block on the floor at (fx, fz)."""
     hold(SIGNAL, 16)
     side = 1 if fz > tz else -1
-    click_track(tx, tz, -look_dx, side)
-    picked = action_bar()
+    picked = t1.select_track(tx, tz, -look_dx, side)
     place_on_floor(fx, fz)
     wait_ticks(4)
     # What happened, for the detail of a missing signal: the bar after the track click, the player

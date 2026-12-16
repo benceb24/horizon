@@ -425,7 +425,7 @@ def check_postbox_train():
     cmd('gamemode survival')
     to_hand('create:schedule')
     bar = t7.click_blaze(math.floor(front[0] + off), zl)
-    n = t7.nav(train)
+    n = t7.nav_until(train, 2)
     cmd('gamemode creative')
     out.append(('a survival player hands the train the schedule "fetch L6PB, deliver"', n.get('schedule') == 2,
                 f'{bar}; {n.get("text", "")[:300]}'))
@@ -466,11 +466,15 @@ def check_postbox_train():
     cmd('gamemode survival')
     to_hand_empty()
     cmd('kill @e[type=item,distance=..30]')
+    held = count_of('create:cardboard_package_12x12')
     # A hand takes ~3 s on a postbox (spruce planks' strength): 3 s was the edge (G2).
     mine(*pb, seconds=6)
     wait_ticks(10)
     drops = cmd(f'execute if entity @e[type=item,x={pb[0]},y={Y},z={pb[2]},distance=..3,nbt={{Item:{{id:"create:cardboard_package_12x12"}}}}]')
-    out.append(('breaking postbox B drops its package', 'passed' in drops.lower(), f'{block(*pb)} | {drops}'))
+    # The player mines from 1.5 blocks away: the drop can be picked up before it is looked for.
+    picked = count_of('create:cardboard_package_12x12') - held
+    out.append(('breaking postbox B drops its package (on the ground or picked up)', 'passed' in drops.lower() or picked > 0,
+                f'{block(*pb)} | {drops}; picked up {picked}'))
     cmd('gamemode creative')
     return out
 

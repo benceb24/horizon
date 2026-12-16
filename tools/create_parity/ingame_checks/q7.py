@@ -73,9 +73,18 @@ def check_cannon_save():
                 f'projectiles {in_air}, pig {health("@e[tag=q7pig,limit=1]")}'))
     shot('cannon_frozen')
     # Save and quit with it in flight, then open the world again (the freeze isn't saved).
-    reload_world()
-    dat = Path(os.environ.get('CREATE_INGAME_WORK', '.')) / 'game/saves/ingame/horizon-mod-data/create/potato_projectiles.dat'
+    # The file is read on the title screen: the game writes it every tick while a shot flies, and a
+    # read during a write found it empty.
+    ctl('pause')
+    time.sleep(0.5)
+    ctl('click-button', 'Save and Quit to Title')
+    ctl('wait-for', 'screen', 'title', '--timeout', 60, check=False)
+    time.sleep(2)
+    dat = WORK / 'game/saves/ingame/horizon-mod-data/create/potato_projectiles.dat'
     size = dat.stat().st_size if dat.exists() else 0
+    ctl('open', 'ingame')
+    ctl('wait-ready', 120)
+    time.sleep(2)
     out.append(("the world's potato_projectiles.dat lists a shot", size > 60, f'{size} bytes'))
     cmd('tick unfreeze')
     time.sleep(3.0)

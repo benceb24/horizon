@@ -153,6 +153,11 @@ def items_near(x, y, z, r=3):
     return cmd(f'execute if entity @e[type=item,x={x},y={y},z={z},distance=..{r}]')
 
 
+def num_or_zero(text):
+    m = re.search(r'(-?\d+(?:\.\d+)?)[fdbsL]?\s*$', text.strip())
+    return float(m.group(1)) if m else 0.0
+
+
 def check_crusher_orientations():
     """Crushing wheels standing up (axis y) crush sideways; wheels lying across x and turned the
     other way crush upwards. An item at the gap's intake side is pulled through, crushed and thrown
@@ -173,8 +178,16 @@ def check_crusher_orientations():
     out.append(('upright wheels make a sideways controller', facing in ('north', 'south'), ctrl))
     if facing in ('north', 'south'):
         dz = 1 if facing == 'south' else -1
-        cmd(f'summon minecraft:item {x + 5.5} {Y + 0.1} {z + 4.5 - dz * 0.35} '
-            f'{{Item:{{id:"minecraft:cobblestone",count:1}},PickupDelay:32767}}')
+        # Both wheels up to speed first (a wheel standing still pulls nothing).
+        for _ in range(20):
+            if all(abs(num_or_zero(nbt(x + dx, Y, z + 4, 'Speed'))) > 1 for dx in (4, 6)):
+                break
+            wait_ticks(2)
+        # Slid in from the back, as off a belt's end: the controller's collision box fills 13 of
+        # the gap's 16 pixels and leaves the intake side open. An item summoned at the box's edge
+        # was pushed back out by the game as often as the wheels pulled it in.
+        cmd(f'summon minecraft:item {x + 5.5} {Y + 0.1} {z + 4.5 - dz * 0.75} '
+            f'{{Item:{{id:"minecraft:cobblestone",count:1}},PickupDelay:32767,Motion:[0.0,0.0,{dz * 0.15}]}}')
         wait_ticks(160)
         far = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y},z={z + 4.5 + dz * 2},distance=..1.8] run data get entity @s Item.id')
         where = cmd(f'execute as @e[type=item,x={x + 5.5},y={Y},z={z + 4.5},distance=..6] run data get entity @s Pos')

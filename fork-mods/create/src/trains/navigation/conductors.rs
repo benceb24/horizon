@@ -32,6 +32,12 @@ pub struct Places {
 
 static PLACES: Mutex<BTreeMap<u64, Places>> = Mutex::new(BTreeMap::new());
 
+/// Forgets the cached places when the world closes: another world opened next numbers its
+/// structures from its own counter, so a number can come back (`lib.rs` `server_stopping`).
+pub fn forget() {
+    PLACES.lock().unwrap().clear();
+}
+
 /// The structure data key the blaze burner conductors go in (local positions, for clients).
 pub const BLAZES_KEY: &str = "HorizonBlazeConductors";
 

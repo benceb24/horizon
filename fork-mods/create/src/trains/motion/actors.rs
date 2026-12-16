@@ -23,6 +23,12 @@ static STATE: Mutex<BTreeMap<u64, Compound>> = Mutex::new(BTreeMap::new());
 /// Carriages whose actors stalled them on their last tick.
 static STALLED: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
 
+/// Forgets the carriages' actor state when the world closes (`motion::forget`).
+pub fn forget() {
+    STATE.lock().unwrap().clear();
+    STALLED.lock().unwrap().clear();
+}
+
 /// Whether a carriage of `structures` was stalled by its actors last tick (`carriage.stalled`).
 pub fn stalled(structures: impl IntoIterator<Item = u64>) -> bool {
     let s = STALLED.lock().unwrap();

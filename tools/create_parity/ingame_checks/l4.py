@@ -309,7 +309,10 @@ def check_ticker_categories():
     wait_ticks(10)
     out.append(('a survival player breaks the ticker', 'air' in block(*t), block(*t)))
     drops = cmd(f'execute if entity @e[type=item,x={t[0]},y={Y},z={t[2]},distance=..4,nbt={{Item:{{id:"create:filter"}}}}]')
-    out.append(('its category filter drops', 'passed' in drops.lower(), drops))
+    # The player mines from 1.5 blocks away: the drop can be picked up before it is looked for.
+    picked = count_of('create:filter')
+    out.append(('its category filter drops (on the ground or picked up)', 'passed' in drops.lower() or picked > 0,
+                f'{drops}; picked up {picked}'))
     cmd('gamemode creative')
     return out
 

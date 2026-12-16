@@ -495,6 +495,10 @@ fn set_bypass(state: &mut Compound, list: &[i32]) {
 /// The results of a sideways or upward pair: into a depot under the next block along the facing
 /// (not upwards), else out of the far side at `centre + .55 * facing`, moving
 /// `.25` along a horizontal facing or `.5` up.
+/// How far past the gap's centre a sideways result starts: the gap's half (.5), an item's half
+/// width (.125) and a margin, so it touches no part of the controller's collision.
+const OUT_SIDEWAYS: f64 = 0.64;
+
 fn throw_out(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -525,10 +529,16 @@ fn throw_out(
         }
     }
     let n = facing.normal().map(f64::from);
+    // Create throws from .55 past the centre and lets the result through the controller's
+    // collision (`BypassCrushingWheel`). The engine has one collision shape for every entity, and
+    // a result overlapping it by a hair was pushed by the game towards the nearest open block,
+    // which is the gap: the wheels pulled it in and crushed it again (cobblestone came out as
+    // sand). Sideways, it starts just clear of the gap (half an item's width and a little more).
+    let out = if facing == Dir::Up { 0.55 } else { OUT_SIDEWAYS };
     let at = [
-        gap[0] as f64 + 0.5 + 0.55 * n[0],
-        gap[1] as f64 + 0.5 + 0.55 * n[1],
-        gap[2] as f64 + 0.5 + 0.55 * n[2],
+        gap[0] as f64 + 0.5 + out * n[0],
+        gap[1] as f64 + 0.5 + out * n[1],
+        gap[2] as f64 + 0.5 + out * n[2],
     ];
     let motion = [0.25 * n[0], if facing == Dir::Up { 0.5 } else { 0.0 }, 0.25 * n[2]];
     for slot in slots.iter_mut() {

@@ -57,22 +57,10 @@ def lay(x, z, dx, dz, y=Y):
 
 
 def tp_settled(x, y, z, timeout=3.0):
-    """`/tp`s the player to (x, y, z), then waits until the client has the player there. A look-at
-    sent before the client applies the teleport aims from the old spot; a fixed 0.4 s sleep wasn't
-    always enough on a loaded machine (Q5: a click on a carried blaze burner missed twice in five
-    two_trains runs). Returns the client's position."""
-    cmd(f'tp @s {x} {y} {z}')
-    end = time.time() + timeout
-    p = None
-    while time.time() < end:
-        p = (ctl('status', check=False).get('player') or {}).get('position')
-        if isinstance(p, dict):
-            p = (p.get('x'), p.get('y'), p.get('z'))
-        if p and None not in p and abs(p[0] - x) < 0.05 and abs(p[2] - z) < 0.05 and abs(p[1] - y) < 0.6:
-            break
-        time.sleep(0.05)
-    time.sleep(0.15)
-    return p
+    """ingame_lib.tp_settled (Q5 found a fixed 0.4 s sleep after a `tp` let a click on a carried
+    blaze burner miss)."""
+    import ingame_lib
+    return ingame_lib.tp_settled(x, y, z, timeout)
 
 
 def click_track(x, z, from_dx, from_dz, y=Y, sneak=False):
@@ -89,6 +77,22 @@ def click_track(x, z, from_dx, from_dz, y=Y, sneak=False):
         time.sleep(0.2)
         ctl('key', 'shift', 'up')
     wait_ticks(3)
+
+
+def select_track(x, z, from_dx, from_dz, y=Y, ticks=40):
+    """A track-targeting item (signal, station, observer) clicked on the track at x y z, then the
+    action bar once it says the track is selected (or after `ticks`). The client keeps the
+    selection in the held item, which the server's answer updates: a placement clicked before the
+    answer arrived placed nothing (two_trains lost one signal of twelve so). Never clicks again."""
+    cmd('title @s actionbar ""')
+    click_track(x, z, from_dx, from_dz, y)
+    bar = action_bar()
+    for _ in range(ticks // 2):
+        if 'selected' in bar.lower():
+            break
+        wait_ticks(2)
+        bar = action_bar()
+    return bar
 
 
 def connections(x, y, z):

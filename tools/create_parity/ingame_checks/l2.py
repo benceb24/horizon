@@ -255,6 +255,12 @@ def set_address(p, stand, text):
     ctl('close', check=False)
     wait_ticks(6)
     LAST['after_address'] = (ctl('state', check=False) or {}).get('screen')
+    # The address reaches the block entity with the screen's packet: on a loaded machine that can be
+    # after the next read.
+    for _ in range(20):
+        if text in nbt(*p, 'AddressFilter'):
+            break
+        wait_ticks(2)
     return screen, path
 
 
@@ -280,11 +286,25 @@ def put_package(p, stand):
     return opened, count_of('create:cardboard_package_12x12') < before
 
 
-def follow_delivery(fa, a, fb, chest, ticks=400):
+def follow_delivery(fa, a, fb, chest, ticks=400, frozen=False):
     """Watch one package from frogport A to the chest under B, a sample every 2 ticks.
-    Returns what was seen: a_anim, on_chain, b_anim, delivered (each the first sample's detail)."""
+    Returns what was seen: a_anim, on_chain, b_anim, delivered (each the first sample's detail).
+    `frozen`: the caller froze the game before handing frogport A the package. A's catch lasts 10
+    ticks, which a loaded machine's samples could miss, so the game steps 2 ticks a sample until A
+    animates (at most 60 ticks), then runs on."""
     seen = {}
     chest_before = nbt(*chest, 'Items').count('cardboard_package')
+    if frozen:
+        try:
+            for _ in range(30):
+                cmd('tick step 2')
+                time.sleep(0.25)
+                data = nbt(*fa)
+                if 'AnimatedPackage' in data:
+                    seen['a_anim'] = data[:300]
+                    break
+        finally:
+            cmd('tick unfreeze')
     for _ in range(ticks // 2):
         if 'a_anim' not in seen and 'AnimatedPackage' in nbt(*fa):
             seen['a_anim'] = nbt(*fa)[:300]
@@ -357,10 +377,11 @@ def check_frogport_delivery():
     out.append(('the address screen closes (state after)', LAST.get('after_address') == 'playing', LAST.get('after_address')))
     package_give('Base', 3)
     ctl('look-at', x + 7.5, Y + 1, z + 9)
+    cmd('tick freeze')  # follow_delivery steps it: A's 10-tick catch isn't missed
     opened, put = put_package(fa, (fa[0] + 0.5, Y, z + 12.5))
     out.append(('the frogport menu opens with a package in hand (Create opens it)', opened, ''))
     out.append(('the player shift-clicks the package for "Base" into frogport A', put, ''))
-    seen = follow_delivery(fa, a, fb, chest)
+    seen = follow_delivery(fa, a, fb, chest, frozen=True)
     out.append(('frogport A takes it onto the chain (tongue animation)', 'a_anim' in seen, seen.get('a_anim', nbt(*fa)[:300])))
     out.append(('the package travels on A\'s chain', 'on_chain' in seen, seen.get('on_chain', '')))
     if 'shot' in seen:

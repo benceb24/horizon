@@ -82,6 +82,11 @@ fn claimed(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3], kind: &str, id
 /// Structures seen once without their controller (level, id).
 static SEEN: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
+/// Forgets the structures seen without a controller when the world closes (`cart::forget`).
+pub fn forget() {
+    SEEN.lock().unwrap().clear();
+}
+
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     if level.game_time(&*host).unwrap_or(0) % EVERY != 0 {
         return;

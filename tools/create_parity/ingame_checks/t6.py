@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ingame_lib import *  # noqa: F401,F403
 from ingame_checks.t2 import click_track, place_on_floor, report, row
+from ingame_checks import t1
 
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/t6'))
 SIGNAL = 'create:track_signal'
@@ -52,7 +53,7 @@ def put_signal(item, x, z, side_dz, from_dx=-1):
     """The item clicked on the track at x z (standing off to the west and to `side_dz`), then placed on
     the floor two blocks to that side."""
     hold(item, 8)
-    click_track(x, z, from_dx, side_dz)
+    t1.select_track(x, z, from_dx, side_dz)
     place_on_floor(x, z + 2 * side_dz)
     wait_ticks(5)
     return (x, z + 2 * side_dz)

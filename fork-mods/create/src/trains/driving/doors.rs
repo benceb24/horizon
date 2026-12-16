@@ -111,6 +111,12 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, moved: &[(u128, f64)]) {
 static DOORS: std::sync::Mutex<std::collections::BTreeMap<u64, Vec<([i32; 3], Dir)>>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
+/// Forgets the carriages' doors when the world closes (kept by structure number, which another
+/// world reuses).
+pub fn forget() {
+    DOORS.lock().unwrap().clear();
+}
+
 fn doors_of(host: &dyn ServerHost, sid: MovingStructureId) -> Vec<([i32; 3], Dir)> {
     if let Some(d) = DOORS.lock().unwrap().get(&sid.raw()) {
         return d.clone();

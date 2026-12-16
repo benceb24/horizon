@@ -80,13 +80,19 @@ def bar_showing(want, ticks=40):
 def take_control(controls, stand):
     """Stands at `stand` on the carriage and right-clicks the controls with an empty hand."""
     to_hand_empty()
-    cmd(f'tp @s {stand[0]} {stand[1]} {stand[2]}')
-    wait_ticks(10)
+    tp_settled(*stand)
+    wait_ticks(4)
     ctl('look-at', controls[0] + 0.5, controls[1] + 0.4, controls[2] + 0.5)
     wait_ticks(4)
+    st = ctl('state', check=False) or {}
     ctl('mouse', 'right', 'click')
     wait_ticks(2)
-    return bar_showing('Now controlling')
+    bar = bar_showing('Now controlling')
+    if 'Now controlling' not in bar:
+        # Where the client had the player and what it aimed at, for the failed check's detail.
+        pos = (ctl('status', check=False).get('player') or {}).get('position')
+        bar = f'{bar} (client player {pos}, looking at {st.get("looking_at")})'
+    return bar
 
 
 def check_drive():
