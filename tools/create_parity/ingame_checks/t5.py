@@ -84,9 +84,15 @@ def take_control(controls, stand):
     wait_ticks(4)
     ctl('look-at', controls[0] + 0.5, controls[1] + 0.4, controls[2] + 0.5)
     wait_ticks(4)
+    st = ctl('state', check=False) or {}
     ctl('mouse', 'right', 'click')
     wait_ticks(2)
-    return bar_showing('Now controlling')
+    bar = bar_showing('Now controlling')
+    if 'Now controlling' not in bar:
+        # Where the client had the player and what it aimed at, for the failed check's detail.
+        pos = (ctl('status', check=False).get('player') or {}).get('position')
+        bar = f'{bar} (client player {pos}, looking at {st.get("looking_at")})'
+    return bar
 
 
 def check_drive():
@@ -382,6 +388,11 @@ def check_junction():
         if s == 0.0:
             break
         time.sleep(0.5)
+    # The client eases a carriage into the server's poses over a few ticks: the coast after the
+    # reload (a train saved moving) ends about a block further on, and a click aimed at the server's
+    # last pose at once missed the controls the client still drew behind it (seen only when the
+    # train coasted: 8429.73 failed, 8411 passed).
+    wait_ticks(20)
     _, f, _ = speed_of(tid)
     shift = (f[0] - front[0]) if f else 0.0
     bar = take_control((controls[0] + shift, Y + 3, z + 4), (x + 0.5 + shift, Y + 3, z + 4.5))
