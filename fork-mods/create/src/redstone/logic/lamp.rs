@@ -103,6 +103,14 @@ impl BlockPart for LampPart {
         Flow::Cancel
     }
 
+    /// The wrench (`IWrenchable.onWrenched`): the port's generic Create block part isn't on lamps.
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        if !event.click.stack.is_some_and(|s| s.item().id(&*host) == "create:wrench") {
+            return None;
+        }
+        wrench(host, event.click)
+    }
+
     fn on_block_state_change(&self, level: mod_api::LevelSide, event: &mut mod_api::OnBlockStateChangeEvent) {
         let mod_api::LevelSide::Server(level) = level else { return };
         if event.predicted || level.state_block(event.old) == level.state_block(event.new) {

@@ -17,8 +17,9 @@
 //! contents (`[{slot, item}]`, control `i` in slots `2i` and `2i + 1`). The lectern keeps them
 //! in `ControllerData`, its user in `User`.
 //!
-//! Not ported: the manual configuration menu (sneak-use; `LinkedControllerMenu`, its 12 ghost
-//! slots), the bind-mode outline around the link, and the controller's pressed-button model
+//! - A sneaking use (main hand) opens the frequency menu: [`super::controller_menu`].
+//!
+//! Not ported: the bind-mode outline around the link, and the controller's pressed-button model
 //! (`LinkedControllerItemRenderer`).
 
 use std::sync::{Mutex, OnceLock};
@@ -783,8 +784,10 @@ fn use_item(host: HostSide<'_>, hand: Hand, player_entity_id: i32) -> Option<Int
             let sneaking = crate::wrench::sneaking(&*h, player_entity_id);
             if !sneaking {
                 CLIENT.lock().unwrap().toggle();
+            } else if hand == Hand::Main {
+                // A sneaking use opens the frequency menu (`openMenu`).
+                super::controller_menu::request_open();
             }
-            let _ = hand;
             Some(InteractionResult::Success)
         }
         HostSide::Server(h) => {
@@ -806,6 +809,7 @@ impl mod_api::ItemPart for ControllerItem {
         use_item(host, event.hand, event.player_entity_id)
     }
 
+    /// On a block too: Create's `useOn` passes and the client then uses the item in the air.
     fn use_on(&self, host: HostSide<'_>, event: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
         use_item(host, event.hand, event.player_entity_id)
     }
@@ -884,6 +888,7 @@ impl crate::features::Feature for Controller {
             Ok(())
         });
         let _ = SEND_STOP.set(t);
+        super::controller_menu::register(registrar);
     }
 
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
@@ -909,6 +914,21 @@ impl crate::features::Feature for Controller {
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
         client_tick(host);
+        super::controller_menu::client_tick(host);
+    }
+
+    fn screen_render(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        super::controller_menu::render(host, event);
+    }
+
+    fn screen_mouse_pressed(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if host.mod_screen() == Some("create")
+            && super::controller_menu::is_open()
+            && super::controller_menu::clicked(host, event.button as i32, event.screen.mouse, host.modifiers().shift())
+        {
+            return Flow::Cancel;
+        }
+        Flow::Continue
     }
 
     fn movement_input(&self, _host: &dyn ClientHost, event: &mut mod_api::MovementInputEvent) {

@@ -293,6 +293,7 @@ def p2_clock():
     wait_ticks(70)
     anim = nbt(x, Y, z, 'HorizonAnimation')
     out.append(('the show ends after 100 ticks', anim.rstrip().endswith('0'), anim))
+    cmd('time set noon')  # later checks (r3_time) expect the session's noon
     return out
 
 

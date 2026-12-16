@@ -11,6 +11,7 @@ pub mod observer;
 pub mod threshold;
 pub mod nixie;
 pub mod controller;
+pub mod controller_menu;
 
 pub mod contact;
 pub mod diodes;
@@ -616,10 +617,6 @@ impl Feature for Logic {
     fn level_tick(&self, host: &mut dyn ServerHost, level: LevelRef) {
         level_tick(host, level);
         lamp::level_tick(host, level);
-    }
-
-    fn wrench(&self, host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
-        lamp::wrench(host, click)
     }
 
     /// `AnalogLeverBlock.useWithoutItem` for a sneaking empty hand, which the engine doesn't
