@@ -44,6 +44,8 @@ pub struct OrderRequest {
     pub stacks: Vec<Vec<u8>>,
     pub address: String,
     pub encode: bool,
+    /// `orderedCrafts`, as an order context's NBT (empty for none).
+    pub crafts: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PayloadCodec)]
@@ -106,7 +108,7 @@ pub fn decode_big(host: &dyn Host, b: &[u8]) -> Option<Big> {
 /// Client → server messages, applied on the server thread.
 enum ToTicker {
     Stock([i32; 3]),
-    Order([i32; 3], Vec<Vec<u8>>, String, bool),
+    Order([i32; 3], Vec<Vec<u8>>, String, bool, Vec<u8>),
     Lock([i32; 3], bool),
     Hide([i32; 3], Vec<i32>),
     Edit([i32; 3], Vec<Vec<u8>>),
@@ -138,9 +140,13 @@ fn apply(host: &mut dyn ServerHost, player: PlayerRef, msg: ToTicker) {
                 entity::send_stock(host, player, p, freq);
             }
         }
-        ToTicker::Order(p, stacks, address, encode) => {
+        ToTicker::Order(p, stacks, address, encode, crafts) => {
             let list: Vec<Big> = stacks.iter().filter_map(|b| decode_big(&*host, b)).filter(|b| b.count > 0).take(64).collect();
-            entity::order(host, player, p, network::Order::simple(list), &address, encode);
+            let mut order = network::Order::simple(list);
+            if let Some(c) = decode(&crafts) {
+                order.crafts = network::Order::load(&*host, Some(&Tag::Compound(c))).crafts.into_iter().take(64).collect();
+            }
+            entity::order(host, player, p, order, &address, encode);
         }
         ToTicker::Lock(p, lock) => entity::lock(host, player, p, lock),
         ToTicker::Hide(p, indices) => entity::hide(host, player, p, indices.into_iter().take(64).collect()),
@@ -161,7 +167,7 @@ pub fn register(registrar: &mut dyn Registrar) {
     let _ = ASK_STOCK.set(t);
     let t = view.play_to_server_typed::<OrderRequest>(PayloadId("create:logistics_package_request".into()), |m, cx| {
         let Some(p) = parse_pos(&m.pos) else { return Ok(()) };
-        server(cx, ToTicker::Order(p, m.stacks.clone(), m.address.clone(), m.encode))
+        server(cx, ToTicker::Order(p, m.stacks.clone(), m.address.clone(), m.encode, m.crafts.clone()))
     });
     let _ = ORDER.set(t);
     let t = view.play_to_server_typed::<Lock>(PayloadId("create:lock_stock_keeper".into()), |m, cx| {
@@ -252,7 +258,7 @@ pub static INBOX: Mutex<Vec<FromTicker>> = Mutex::new(Vec::new());
 /// Client → server messages queued by screen hooks, sent from the client tick.
 pub enum Outgoing {
     Stock([i32; 3]),
-    Order([i32; 3], Vec<Big>, String, bool),
+    Order([i32; 3], Vec<Big>, String, bool, Vec<(Vec<Option<Big>>, i32)>),
     Lock([i32; 3], bool),
     Hide([i32; 3], Vec<i32>),
     Edit([i32; 3], Vec<Option<ItemStack>>),
@@ -273,10 +279,18 @@ pub fn flush(host: &mut dyn mod_api::ClientHost) {
                     let _ = t.send(host, &StockRequest { pos: pos_string(p) });
                 }
             }
-            Outgoing::Order(p, stacks, address, encode_requester) => {
+            Outgoing::Order(p, stacks, address, encode_requester, crafts) => {
                 let stacks = stacks.iter().map(|b| encode_big(&*host, b)).collect();
+                let crafts = if crafts.is_empty() {
+                    Vec::new()
+                } else {
+                    match (network::Order { stacks: Vec::new(), crafts }).save_context(&*host) {
+                        Tag::Compound(c) => encode(&c),
+                        _ => Vec::new(),
+                    }
+                };
                 if let Some(t) = ORDER.get() {
-                    let _ = t.send(host, &OrderRequest { pos: pos_string(p), stacks, address, encode: encode_requester });
+                    let _ = t.send(host, &OrderRequest { pos: pos_string(p), stacks, address, encode: encode_requester, crafts });
                 }
             }
             Outgoing::Lock(p, lock) => {

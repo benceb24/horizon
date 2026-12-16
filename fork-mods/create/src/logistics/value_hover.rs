@@ -215,6 +215,14 @@ fn shown_value(host: &dyn ClientHost, t: &Target, found: Found) -> String {
             v.to_string()
         }
         Kind::Range => (value_box::current(found, nbt).1 + 1).to_string(),
+        // `TableClothFilteringBehaviour.getCountLabelForValueBox`: the price, once there is a
+        // payment item (`isCountVisible`).
+        Kind::Filter if t.id.ends_with("_table_cloth") => match nbt {
+            Some(d) if crate::packages::shop::cloth::payment_item(host, d).is_some() => {
+                crate::packages::shop::cloth::payment_amount(host, d).to_string()
+            }
+            _ => String::new(),
+        },
         Kind::Filter if found.settings => {
             let board = value_box::board(host, &t.id, found, nbt);
             let (row, v) = value_box::current(found, nbt);
@@ -284,17 +292,13 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
             (shown_value(host, &t, found), VALUE)
         };
         if !value.is_empty() {
-            // A gauge's label goes in front of the panel's item (drawn off the plate).
-            let off = if t.id == crate::packages::gauge::panel::GAUGE { 0.08 } else { 0.02 };
-            texts.push(
-                WorldText::new(
-                    [c[0] + n[0] * off, c[1] + n[1] * off, c[2] + n[2] * off],
-                    value,
-                    colour,
-                    WorldDepth::Tested,
-                )
-                .scale(0.45),
-            );
+            // A gauge's label goes in front of the panel's item (drawn off the plate), and so
+            // does a shop's price, over the tag's item.
+            let cloth = t.id.ends_with("_table_cloth");
+            let off = if t.id == crate::packages::gauge::panel::GAUGE || cloth { 0.08 } else { 0.02 };
+            // The price sits on a flat tag under its item: drawn over it, not tested against it.
+            let depth = if cloth { WorldDepth::ThroughWalls } else { WorldDepth::Tested };
+            texts.push(WorldText::new([c[0] + n[0] * off, c[1] + n[1] * off, c[2] + n[2] * off], value, colour, depth).scale(0.45));
         }
     }
     if !lines.is_empty() {

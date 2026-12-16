@@ -456,3 +456,90 @@ mod tests {
         assert_eq!(motion, [0.0, 0.25, 0.0]);
     }
 }
+
+/// Whether `id` is a funnel on an inventory (`FunnelBlock`, not a belt funnel).
+fn is_plain_funnel(id: &str) -> bool {
+    matches!(id, "create:andesite_funnel" | "create:brass_funnel")
+}
+
+/// `FunnelBlock.tryInsert`: `stack` through the funnel at `pos` into the inventory behind it (a
+/// brass funnel's filter first); what is left (None: all of it). A transfer flaps the funnel.
+fn try_insert(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    facing: Dir,
+    stack: mod_api::ItemStack,
+    simulate: bool,
+) -> Option<mod_api::ItemStack> {
+    if !crate::logistics::filter::accepts(&*host, level, pos, &stack) {
+        return Some(stack);
+    }
+    let behind = add(pos, facing.opposite().normal());
+    let side = Some(api_dir(facing));
+    let before = stack.count();
+    let rest = if simulate {
+        inventory::insert_in_order(host, level, behind, side, stack.clone(), true)
+    } else {
+        inventory::insert(host, level, behind, side, stack.clone())
+    };
+    if !simulate && rest.as_ref().is_none_or(|r| r.count() < before) {
+        // `onTransfer`, `flap(true)`.
+        crate::redstone::logic::observer::funnel_transfer(&*host, level, pos, &stack);
+        if !matches!(facing, Dir::Up | Dir::Down) {
+            crate::fx::machines::funnel_flap(host, level, pos);
+            super::funnel_flap::flap_at(host, level, pos, true);
+        }
+    }
+    rest
+}
+
+/// `FunnelBlockEntity`'s `DirectBeltInputBehaviour` (an ejector's target, from above): a funnel
+/// facing up that isn't extracting takes `stack` into the inventory under it, unless powered
+/// (`Mode.PAUSED`). Outer None: the block takes nothing handed to it; inner: what is left.
+pub fn direct_input(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    stack: mod_api::ItemStack,
+    simulate: bool,
+) -> Option<Option<mod_api::ItemStack>> {
+    let id = level.block(&*host, pos).map(|b| b.id(&*host))?;
+    let prop = |host: &dyn mod_api::Host, k: &str| level.block_property(host, pos, k);
+    if !is_plain_funnel(&id)
+        || prop(&*host, "facing").as_deref() != Some("up")
+        || prop(&*host, "extracting").as_deref() == Some("true")
+    {
+        return None;
+    }
+    if prop(&*host, "powered").as_deref() == Some("true") {
+        return Some(Some(stack));
+    }
+    Some(try_insert(host, level, pos, Dir::Up, stack, simulate))
+}
+
+/// `DirectBeltInputBehaviour.tryExportingToBeltFunnel`: a pulling belt funnel on top of the depot
+/// or ejector at `pos`, facing `side`, takes `stack`. Outer None: no such funnel (Java's null);
+/// a powered one takes nothing; inner: what is left.
+pub fn export_to_belt_funnel(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    stack: mod_api::ItemStack,
+    side: Dir,
+    simulate: bool,
+) -> Option<Option<mod_api::ItemStack>> {
+    let funnel = [pos[0], pos[1] + 1, pos[2]];
+    let id = level.block(&*host, funnel).map(|b| b.id(&*host))?;
+    let prop = |host: &dyn mod_api::Host, k: &str| level.block_property(host, funnel, k);
+    if !is_belt_funnel(&id) || prop(&*host, "shape").as_deref() != Some("pulling") {
+        return None;
+    }
+    if prop(&*host, "facing").and_then(|f| Dir::parse(&f)) != Some(side) {
+        return None;
+    }
+    if prop(&*host, "powered").as_deref() == Some("true") {
+        return Some(Some(stack));
+    }
+    Some(try_insert(host, level, funnel, side, stack, simulate))
+}

@@ -7,8 +7,13 @@
 //! list. A click on a category's header hides or shows it. An admin sees the network's padlock.
 //! Holding a redstone requester the screen programs it instead ("Configure").
 //!
-//! Not ported: crafting recipes from a recipe viewer (`recipesToOrder`), the clipboard's
-//! schematic list mode, the recipe viewer search sync button, the address suggestions of
+//! Crafting (`recipesToOrder`): recipes sit in the blueprint row above the order; a click adds
+//! or takes away one craft's worth of ingredients (see `craft`). Without a recipe viewer beside
+//! the screen, a search that matches nothing in stock lists the crafting recipes for matching
+//! items that the stock can make, under "Craft <search>"; a click puts one in the blueprint row as
+//! the viewer's "+" does.
+//!
+//! Not ported: the clipboard's schematic list mode, the recipe viewer search sync button, the address suggestions of
 //! `AddressEditBox`, and dragging the scroll bar.
 
 use std::collections::HashSet;
@@ -17,12 +22,15 @@ use std::sync::Mutex;
 use mod_api::client::widgets::{TextField, WidgetId, Widgets};
 use mod_api::{ClientHost, DrawContext, Host, ItemStack, SoundPlay, Text};
 
+use super::craft::{self, Craftable};
 use super::entity::{self, Ticker};
 use super::net::{self, Outgoing};
 use crate::packages::boxes::summary::{Big, INF, same};
 use crate::ui::{self, textures as tx};
 
 const W: f32 = 226.0;
+/// The category target of the recipe offers.
+const OFFERS: i32 = i32::MIN;
 
 /// `CategoryEntry`.
 #[derive(Clone, Debug)]
@@ -57,6 +65,12 @@ pub struct Screen {
     categories: Vec<Category>,
     hidden: HashSet<i32>,
     orders: Vec<Big>,
+    /// `recipesToOrder`.
+    recipes: Vec<Craftable>,
+    /// `canRequestCraftingPackage`.
+    can_craft: bool,
+    /// The recipes the search offers, shown as the last list of `displayed`.
+    offers: Vec<Craftable>,
     /// `forcedEntries`: counts stored as `-1 - left`.
     forced: Vec<Big>,
     scroll: f32,
@@ -148,6 +162,9 @@ pub fn open(host: &mut dyn ClientHost, pos: [i32; 3], admin: bool, locked: bool,
         categories: Vec::new(),
         hidden: t.hidden_of(uuid).into_iter().collect(),
         orders: Vec::new(),
+        recipes: Vec::new(),
+        can_craft: false,
+        offers: Vec::new(),
         forced: Vec::new(),
         scroll: 0.0,
         scroll_prev: 0.0,
@@ -165,8 +182,66 @@ pub fn open(host: &mut dyn ClientHost, pos: [i32; 3], admin: bool, locked: bool,
     });
 }
 
+/// Each ticker's last client stock snapshot (`lastClientsideStockSnapshotAsSummary`, for a
+/// shop's trade overlay): parts arriving, the summary and the client tick it came at.
+#[derive(Default)]
+struct Snapshots {
+    incoming: Vec<([i32; 3], Vec<Big>)>,
+    done: Vec<([i32; 3], Vec<Big>, u64)>,
+    asked: Vec<([i32; 3], u64)>,
+}
+
+static SNAPSHOTS: Mutex<Option<Snapshots>> = Mutex::new(None);
+static TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn snapshot_part(host: &dyn ClientHost, pos: [i32; 3], last: bool, items: &[Vec<u8>]) {
+    let mut guard = SNAPSHOTS.lock().unwrap();
+    let s = guard.get_or_insert_with(Snapshots::default);
+    let i = match s.incoming.iter().position(|(p, _)| *p == pos) {
+        Some(i) => i,
+        None => {
+            s.incoming.push((pos, Vec::new()));
+            s.incoming.len() - 1
+        }
+    };
+    s.incoming[i].1.extend(items.iter().filter_map(|b| net::decode_big(host, b)));
+    if !last {
+        return;
+    }
+    let (_, pool) = s.incoming.remove(i);
+    let mut summary: Vec<Big> = Vec::new();
+    for b in pool {
+        match summary.iter_mut().find(|e| same(&e.stack, &b.stack)) {
+            Some(e) => e.count = e.count.saturating_add(b.count).min(INF),
+            None => summary.push(b),
+        }
+    }
+    let now = TICKS.load(std::sync::atomic::Ordering::Relaxed);
+    s.done.retain(|(p, ..)| *p != pos);
+    s.done.push((pos, summary, now));
+}
+
+/// The ticker at `pos`'s last stock seen on this client, asked for again once it is more than 15
+/// ticks old (`getTicksSinceLastUpdate`, `refreshClientStockSnapshot`). None before the first
+/// answer.
+pub fn cached_stock(_host: &dyn ClientHost, pos: [i32; 3]) -> Option<Vec<Big>> {
+    let now = TICKS.load(std::sync::atomic::Ordering::Relaxed);
+    let mut guard = SNAPSHOTS.lock().unwrap();
+    let s = guard.get_or_insert_with(Snapshots::default);
+    let seen = s.done.iter().find(|(p, ..)| *p == pos).map(|(_, v, t)| (v.clone(), *t));
+    let asked = s.asked.iter().find(|(p, _)| *p == pos).map(|(_, t)| *t);
+    let stale = seen.as_ref().is_none_or(|(_, t)| now.saturating_sub(*t) > 15);
+    if stale && asked.is_none_or(|t| now.saturating_sub(t) > 15) {
+        s.asked.retain(|(p, _)| *p != pos);
+        s.asked.push((pos, now));
+        net::queue(Outgoing::Stock(pos));
+    }
+    seen.map(|(v, _)| v)
+}
+
 /// `receiveStockPacket`: parts are gathered; the last one sorts them into the categories.
 pub fn receive(host: &dyn ClientHost, pos: [i32; 3], last: bool, links: i32, items: &[Vec<u8>]) {
+    snapshot_part(host, pos, last, items);
     let mut guard = SCREEN.lock().unwrap();
     let Some(s) = guard.as_mut() else { return };
     if s.pos != pos {
@@ -361,16 +436,39 @@ impl Screen {
                 })
                 .collect()
         };
-        let mut any = false;
+        // The recipe offers (a recipe viewer's stand-in) for a plain search.
+        self.offers = Vec::new();
+        let value = search.trim().to_lowercase();
+        // Only when no stock matches, so the stock list keeps Create's layout.
+        let nothing = self.displayed.iter().all(|l| l.is_empty());
+        if nothing && !value.is_empty() && !search.starts_with('@') && !search.starts_with('#') {
+            let matches = |st: &ItemStack| {
+                let id = st.item().id(host);
+                let path = id.split_once(':').map_or(id.as_str(), |(_, p)| p).to_owned();
+                name(host, st).to_lowercase().contains(&value) || path.contains(&value)
+            };
+            let summary = self.summary.clone();
+            self.offers = craft::recipes_for(host, &matches, 256)
+                .into_iter()
+                .filter(|c| craft::in_stock(host, c, &summary))
+                .take(27)
+                .collect();
+        }
+        if !self.offers.is_empty() {
+            self.displayed.push(self.offers.iter().map(|c| Big { stack: c.stack.clone(), count: c.output }).collect());
+            let title = Text::translate("create.gui.stock_keeper.craft", vec![Text::literal(search.trim().to_owned())]);
+            self.categories.push(Category { target: OFFERS, name: ui::plain(host, &title), y: 0, hidden: false });
+        }
+        let mut any = !self.offers.is_empty();
         let mut y = 0;
         let n = source.len();
-        for i in 0..n {
+        for i in 0..self.displayed.len() {
             self.categories[i].y = y;
             let list = &self.displayed[i];
             if list.is_empty() {
                 continue;
             }
-            if i < n - 1 {
+            if i + 1 < n {
                 any = true;
             }
             y += 20;
@@ -382,6 +480,45 @@ impl Screen {
             self.categories.clear();
         }
         self.clamp_scroll();
+        self.can_craft = craft::update_amounts(host, &mut self.recipes, &self.orders);
+    }
+
+    /// The list index of the recipe offers, if shown.
+    fn offers_index(&self) -> Option<usize> {
+        (!self.offers.is_empty()).then(|| self.displayed.len() - 1)
+    }
+
+    /// `requestCraftable` on recipe `i`, then `updateCraftableAmounts`.
+    fn request_craftable(&mut self, host: &dyn ClientHost, i: usize, diff: i32) {
+        let summary = self.summary.clone();
+        if let Some(c) = self.recipes.get_mut(i) {
+            craft::request(host, c, diff, &summary, &mut self.orders);
+        }
+        self.can_craft = craft::update_amounts(host, &mut self.recipes, &self.orders);
+    }
+
+    /// `StockKeeperTransferHandler.transferRecipeOnClient` for offer `i`.
+    fn take_offer(&mut self, host: &dyn ClientHost, i: usize, max: bool) {
+        let Some(offer) = self.offers.get(i).cloned() else { return };
+        if self.recipes.iter().any(|c| c.recipe == offer.recipe) || self.orders.len() >= 9 {
+            return;
+        }
+        if !craft::in_stock(host, &offer, &self.summary) {
+            return;
+        }
+        let transfer = if max { host.max_stack_size(offer.stack.item()).unwrap_or(64) as i32 } else { 1 };
+        self.recipes.push(offer);
+        if let Some(f) = self.widgets.text_field_mut(self.search) {
+            f.set_value("");
+        }
+        self.refresh_next = true;
+        let i = self.recipes.len() - 1;
+        self.request_craftable(host, i, transfer);
+    }
+
+    /// The blueprint row's left edge (`jeiX`).
+    fn recipe_x(&self, l: &L) -> f32 {
+        l.x + ((W - 20.0 * self.recipes.len() as f32) / 2.0).floor() + 1.0
     }
 
     /// `revalidateOrders`.
@@ -408,6 +545,13 @@ impl Screen {
         if y >= order_y && y < order_y + 20 {
             let col = ((x - items_x) / 20) as usize;
             return (col < self.orders.len()).then_some((-1, col));
+        }
+        let recipe_y = order_y - 31;
+        if y >= recipe_y && y < recipe_y + 20 {
+            let col = (x - self.recipe_x(l) as i32).div_euclid(20);
+            if col >= 0 && (col as usize) < self.recipes.len() {
+                return Some((-2, col as usize));
+            }
         }
         let top = l.y as i32;
         if y < top + 16 || y > top + l.h as i32 - 80 {
@@ -437,7 +581,11 @@ impl Screen {
     }
 
     fn entry(&self, (cat, slot): (i32, usize)) -> Option<Big> {
-        if cat == -1 { self.orders.get(slot).cloned() } else { self.displayed.get(cat as usize)?.get(slot).cloned() }
+        match cat {
+            -2 => self.recipes.get(slot).map(|c| Big { stack: c.stack.clone(), count: c.count }),
+            -1 => self.orders.get(slot).cloned(),
+            _ => self.displayed.get(cat as usize)?.get(slot).cloned(),
+        }
     }
 
     fn confirm_hovered(l: &L, m: [f32; 2]) -> bool {
@@ -458,8 +606,9 @@ impl Screen {
                 self.forced.push(Big { stack: o.stack.clone(), count: -1 - (have - o.count).max(0) });
             }
         }
-        let _ = host;
-        net::queue(Outgoing::Order(self.pos, std::mem::take(&mut self.orders), self.address_value(), self.encode));
+        let crafts = if self.can_craft && !self.recipes.is_empty() { craft::crafts(host, &self.recipes, &self.orders) } else { Vec::new() };
+        self.recipes = Vec::new();
+        net::queue(Outgoing::Order(self.pos, std::mem::take(&mut self.orders), self.address_value(), self.encode, crafts));
         self.ticks_since_update = 10;
         self.success_ticks = 1;
         if self.encode {
@@ -482,12 +631,13 @@ impl Screen {
 
 /// `containerTick` and `removed`.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    TICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut guard = SCREEN.lock().unwrap();
     let Some(s) = guard.as_mut() else { return };
     let gone = ticker_data(host, s.pos).is_none() || s.keeper_gone(host);
     if host.mod_screen() != Some("create") || gone || s.close {
         // `removed`: the address is kept and the hidden categories saved.
-        net::queue(Outgoing::Order(s.pos, Vec::new(), s.address_value(), false));
+        net::queue(Outgoing::Order(s.pos, Vec::new(), s.address_value(), false, Vec::new()));
         net::queue(Outgoing::Hide(s.pos, s.hidden.iter().copied().collect()));
         let close = gone || s.close;
         *guard = None;
@@ -618,6 +768,17 @@ impl Screen {
         if shown > 1 {
             draw_count(draw, at, shown);
         }
+    }
+}
+
+/// `renderItemEntry` of a `CraftableBigItemStack`: the item always, and its count when given.
+fn draw_craftable(draw: &mut dyn DrawContext, at: [f32; 2], stack: &ItemStack, count: Option<i32>, hovered: bool) {
+    let scale = if hovered { 1.075 } else { 1.0 };
+    let mut one = stack.clone();
+    let _ = one.set_count(1);
+    draw.item_stack(&one, [at[0] + 10.0 - 9.0 * scale, at[1] + 10.0 - 9.0 * scale], 16.0 * scale);
+    if let Some(n) = count {
+        draw_count(draw, at, n);
     }
 }
 
@@ -817,6 +978,11 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
                 break;
             }
             let hov = hovered == Some((ci as i32, i));
+            if Some(ci) == s.offers_index() {
+                tx::STOCK_KEEPER_REQUEST_SLOT.draw(draw, [l.items_x + (i % 9) as f32 * 20.0, cull]);
+                draw_craftable(draw, [l.items_x + (i % 9) as f32 * 20.0, cull], &b.stack, None, hov);
+                continue;
+            }
             s.draw_entry(draw, [l.items_x + (i % 9) as f32 * 20.0, cull], b, hov, false);
         }
     }
@@ -835,6 +1001,22 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
         let _ = s.widgets.draw(draw, host, mouse);
     }
 
+    // The blueprint row (`recipesToOrder`), over the list (Create draws it at z 200).
+    if !s.recipes.is_empty() {
+        let (rx, ry) = (s.recipe_x(&l), l.order_y - 31.0);
+        let mut xo = rx - 3.0;
+        tx::STOCK_KEEPER_REQUEST_BLUEPRINT_LEFT.draw(draw, [xo, ry - 3.0]);
+        xo += 10.0;
+        for _ in 0..=(s.recipes.len() - 1) * 5 {
+            tx::STOCK_KEEPER_REQUEST_BLUEPRINT_MIDDLE.draw(draw, [xo, ry - 3.0]);
+            xo += 4.0;
+        }
+        tx::STOCK_KEEPER_REQUEST_BLUEPRINT_RIGHT.draw(draw, [xo, ry - 3.0]);
+        for (i, c) in s.recipes.iter().enumerate() {
+            let hov = hovered == Some((-2, i));
+            draw_craftable(draw, [rx + i as f32 * 20.0, ry], &c.stack, Some(c.count), hov);
+        }
+    }
     // The scroll bar.
     let window = h - 92.0;
     let total = max_scroll as f32 * 20.0 + window;
@@ -856,7 +1038,9 @@ pub fn render(host: &dyn ClientHost, event: &mut mod_api::ScreenRenderPostEvent<
     if let Some(hv) = hovered
         && let Some(b) = s.entry(hv)
     {
-        tip = vec![Text::literal(name(host, &b.stack))];
+        let craftable = hv.0 == -2 || Some(hv.0) == s.offers_index().map(|i| i as i32);
+        let n = Text::literal(name(host, &b.stack));
+        tip = vec![if craftable { Text::translate("create.gui.stock_keeper.craft", vec![n]) } else { n }];
     }
     if scroll < 1.0 && s.admin && mouse[1] > l.beside_y && mouse[1] <= l.beside_y + 15.0 && mouse[0] > l.lock_x && mouse[0] <= l.lock_x + 15.0 {
         tip = vec![
@@ -960,7 +1144,7 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
             let e = s.categories[i].clone();
             if ((local_y - e.y) as f32 / 20.0 + s.target).floor() as i32 == 0 && !s.displayed[i].is_empty() {
                 let count = ticker_data(host, s.pos).map_or(0, |t| t.categories.len()) as i32;
-                if e.target < count {
+                if e.target >= -1 && e.target < count {
                     if e.hidden {
                         s.hidden.remove(&e.target);
                         ui_sound(host, "minecraft:entity.item_frame.rotate_item", 1.0, 0.675);
@@ -982,6 +1166,20 @@ pub fn mouse_pressed(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseButt
         let order_clicked = hv.0 == -1;
         let max = host.max_stack_size(entry.stack.item()).unwrap_or(64) as i32;
         let transfer = if shift { max } else if ctrl { 10 } else { 1 };
+        if Some(hv.0) == s.offers_index().map(|i| i as i32) {
+            if lmb {
+                s.take_offer(host, hv.1, shift);
+            }
+            return mod_api::Flow::Cancel;
+        }
+        if hv.0 == -2 {
+            if rmb && entry.count == 0 {
+                s.recipes.remove(hv.1);
+            } else {
+                s.request_craftable(host, hv.1, if rmb { -transfer } else { transfer });
+            }
+            return mod_api::Flow::Cancel;
+        }
         let existing = match s.order_for(&entry.stack) {
             Some(i) => i,
             None => {
@@ -1027,6 +1225,13 @@ pub fn scrolled(host: &dyn ClientHost, event: &mut mod_api::ScreenMouseScrolledP
     {
         let remove = dy < 0.0;
         let transfer = (dy.abs().ceil() as i32) * if ctrl { 10 } else { 1 };
+        if hv.0 == -2 {
+            s.request_craftable(host, hv.1, if remove { -transfer } else { transfer });
+            return mod_api::Flow::Cancel;
+        }
+        if Some(hv.0) == s.offers_index().map(|i| i as i32) {
+            return mod_api::Flow::Cancel;
+        }
         let existing = if hv.0 == -1 { Some(hv.1) } else { s.order_for(&entry.stack) };
         let i = match existing {
             Some(i) => i,

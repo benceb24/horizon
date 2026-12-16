@@ -19,7 +19,8 @@
 //! `BottomAirFlowDistance` below (`findEntities`, every 5 ticks).
 //!
 //! Smart chutes filter what they take (see `input`). Shapes (`updateChuteState`) follow from the
-//! chute's own tick. Not ported: taking items off a belt below (`extractFromBelt`), air particles.
+//! chute's own tick. Moving up, an empty chute takes the stack at the middle of a belt below it (`extractFromBelt`).
+//! Not ported: air particles.
 
 use mod_api::{Compound, Direction, HostTransaction, ItemStack, LevelRef, ModContainer, ServerHost, Tag};
 
@@ -389,6 +390,28 @@ fn find_entities(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt:
     None
 }
 
+/// `extractFromBelt`: moving up and empty, a chute takes a stack lying at the middle of the belt
+/// part below it (`beltBelow`: the first belt within the air flow, `updateAirFlow`), entered at
+/// minus the gap between them. A smart chute takes only what its filter lets through.
+fn extract_from_belt(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &Compound,
+    bottom: f32,
+) -> Option<(ItemStack, f32)> {
+    let smart = id_at(&*host, level, pos).as_deref() == Some("create:smart_chute");
+    let gap = (1..=(bottom + 1.0).floor() as i32)
+        .find(|i| id_at(&*host, level, [pos[0], pos[1] - i, pos[2]]).as_deref() == Some("create:belt"))?
+        - 1;
+    let filter = smart.then(|| super::filter::of_nbt(nbt)).flatten();
+    let belt = [pos[0], pos[1] - gap - 1, pos[2]];
+    let stack = super::belt::take_centered(host, level, belt, 0.5, |h, s| {
+        filter.as_ref().is_none_or(|f| super::filter::test(h, f, s))
+    })?;
+    Some((stack, -(gap as f32)))
+}
+
 /// `updateAirFlow`'s pull distance below an upward chute: by `pull - push` (3 blocks from 128
 /// rpm), none over another chute, cut short by the first solid block (`AirCurrent.getFlowLimit`).
 fn bottom_distance(host: &dyn mod_api::Host, level: LevelRef, pos: [i32; 3], nbt: &Compound) -> f32 {
@@ -551,6 +574,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], slots: &m
                 } else {
                     nbt.insert(SEARCH.into(), Tag::Int(search - 1));
                 }
+            }
+            if got.is_none() {
+                got = extract_from_belt(host, level, pos, nbt, bottom);
             }
         }
         if let Some((stack, at)) = got {

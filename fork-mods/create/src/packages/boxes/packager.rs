@@ -295,20 +295,18 @@ fn insert_all(host: &mut dyn ServerHost, tx: &Transaction, level: LevelRef, pos:
 }
 
 /// The unpacking handlers (`UnpackingHandler.REGISTRY`): a creative crate voids the items, a
-/// mechanical crafter given a recipe's crafting information places them by the pattern, and
-/// everything else takes them through its item handler (`DefaultUnpackingHandler`; the basin's
+/// mechanical crafter given a recipe's crafting information places them by the pattern
+/// (`unpack_into_crafter`, chosen in `unwrap`), and everything else takes them through its item handler (`DefaultUnpackingHandler`; the basin's
 /// `packagerMode` only lifts its per-slot item rule, which the port's basin doesn't have).
 ///
 /// Create's own simulation counts free space slot by slot; the port tries the real insertion in
 /// a transaction and keeps it only when everything fit (the same answer, without Create's
 /// counting quirks).
-fn unpack(host: &mut dyn ServerHost, tx: &Transaction, at: &At, items: &[ItemStack], context: Option<&Tag>) -> bool {
+fn unpack(host: &mut dyn ServerHost, tx: &Transaction, at: &At, items: &[ItemStack]) -> bool {
     let t = at.target();
     let id = at.level.block(&*host, t).map(|b| b.id(&*host)).unwrap_or_default();
-    let crafting = context.and_then(|c| OrderContext::load(&*host, c)).filter(|c| c.has_crafting_information());
     match id.as_str() {
         "create:creative_crate" => true,
-        "create:mechanical_crafter" if crafting.is_some() => unpack_into_crafter(host, tx, at, items, crafting.unwrap()),
         _ => {
             if host.block_entity(at.level, t).is_none() {
                 return false;
@@ -319,24 +317,57 @@ fn unpack(host: &mut dyn ServerHost, tx: &Transaction, at: &At, items: &[ItemSta
 }
 
 /// `CrafterUnpackingHandler`: each pattern slot's item goes into the crafter of the connected
-/// input at that index, one item each; anything left over refuses the package. The port reaches
-/// only the crafter behind the packager (its connected inputs are K2's): a pattern of one slot.
-fn unpack_into_crafter(host: &mut dyn ServerHost, tx: &Transaction, at: &At, items: &[ItemStack], context: OrderContext) -> bool {
+/// input at that index (`input.getInventories`, the group in `invOrdering`), one item each, into
+/// empty idle uncovered crafters only; anything left over refuses the package.
+///
+/// It is planned from the crafters' data first and written only for real (the crafter's item
+/// handler writes its block entity at once, outside the transaction). Create then calls
+/// `checkCompletedRecipe(true)`; the port leaves the start to the crafter's own lazy tick, which
+/// starts a chain once every crafter in it holds an item (gaps need covers).
+fn unpack_into_crafter(host: &mut dyn ServerHost, at: &At, items: &[ItemStack], context: &OrderContext, simulate: bool) -> bool {
+    use crate::processing::crafter::{COVER, INVENTORY, PHASE};
     let t = at.target();
     let Some((pattern, _)) = context.crafts.first() else { return false };
+    let members = crate::logistics::more::crafter_input::members(&*host, at.level, t);
+    if members.is_empty() {
+        return false;
+    }
+    let accepts = |host: &dyn Host, p: [i32; 3]| {
+        let Some(d) = crate::kinetics::world::block_data(host, at.level, p) else { return false };
+        let idle = !matches!(d.get(&PHASE.into()), Some(Tag::String(s)) if s.to_string_lossy() != "IDLE");
+        let covered = matches!(d.get(&COVER.into()), Some(Tag::Byte(b)) if *b != 0);
+        let empty = match d.get(&INVENTORY.into()) {
+            Some(Tag::Compound(inv)) => !matches!(inv.get(&"Items".into()), Some(Tag::List(l)) if !l.is_empty()),
+            _ => true,
+        };
+        idle && !covered && empty
+    };
     let mut left: Vec<u32> = items.iter().map(|s| s.count()).collect();
-    if let Some(Some(target)) = pattern.first() {
-        let Some(h) = at.level.capability(host, &ITEMS, t, at.side()) else { return false };
-        if h.size(host) > 0 && h.amount(host, 0) == 0 {
-            for (i, stack) in items.iter().enumerate() {
-                if left[i] > 0 && same(stack, &target.stack) && h.insert(host, tx, 0, &ItemResource::of(stack), 1) == 1 {
-                    left[i] -= 1;
-                    break;
-                }
-            }
+    let mut plan: Vec<(usize, usize)> = Vec::new();
+    for (i, slot) in pattern.iter().enumerate().take(members.len()) {
+        let Some(target) = slot.as_ref().filter(|b| b.stack.count() > 0) else { continue };
+        if !accepts(&*host, members[i]) {
+            continue;
+        }
+        if let Some(k) = (0..items.len()).find(|k| left[*k] > 0 && same(&items[*k], &target.stack)) {
+            left[k] -= 1;
+            plan.push((i, k));
         }
     }
-    left.iter().all(|n| *n == 0)
+    if left.iter().any(|n| *n > 0) {
+        return false;
+    }
+    if simulate {
+        return true;
+    }
+    let Some(h) = at.level.capability(host, &ITEMS, t, at.side()) else { return false };
+    let _ = host.transaction(|host, tx| {
+        for (i, k) in &plan {
+            h.insert(host, tx, *i, &ItemResource::of(&items[*k]), 1);
+        }
+        Ok::<(), ()>(())
+    });
+    true
 }
 
 /// `unwrapBox(box, simulate)`: unpack `stack` into the inventory behind (a re-packager puts the
@@ -359,7 +390,12 @@ pub fn unwrap(host: &mut dyn ServerHost, at: &At, p: &mut Packager, stack: &Item
             return true;
         }
         let context = package::order_context(stack);
-        run(host, simulate, |host, tx| unpack(host, tx, at, &items, context.as_ref()))
+        let crafting = context.as_ref().and_then(|c| OrderContext::load(&*host, c)).filter(|c| c.has_crafting_information());
+        let crafter = at.level.block(&*host, at.target()).is_some_and(|b| b.id(&*host) == "create:mechanical_crafter");
+        match crafting {
+            Some(c) if crafter => unpack_into_crafter(host, at, &items, &c, simulate),
+            _ => run(host, simulate, |host, tx| unpack(host, tx, at, &items)),
+        }
     };
     if ok && !simulate {
         let mut one = stack.clone();

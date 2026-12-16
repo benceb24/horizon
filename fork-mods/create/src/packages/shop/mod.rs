@@ -10,6 +10,7 @@
 pub mod cloth;
 pub mod list;
 pub mod mail;
+pub mod overlay;
 pub mod postbox;
 pub mod render;
 
@@ -255,6 +256,14 @@ fn holds_postbox(host: &dyn ClientHost) -> bool {
 impl Feature for Shop {
     fn name(&self) -> &'static str {
         "packages::shop"
+    }
+
+    fn client_tick(&self, host: &mut dyn ClientHost) {
+        overlay::client_tick(host);
+    }
+
+    fn gui_render(&self, host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent<'_>) {
+        overlay::render(host, event);
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {

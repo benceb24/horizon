@@ -10,6 +10,7 @@
 //! screen when a keeper is there.
 
 pub mod category;
+pub mod craft;
 pub mod entity;
 pub mod net;
 pub mod request;
