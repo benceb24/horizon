@@ -424,6 +424,7 @@ impl Feature for Gauge {
             }
             behaviour::removed(host, level, pos, ps);
         }
+        support::forget_removed_links(host, level);
         let empty: Vec<[i32; 3]> = {
             let mut q = behaviour::EMPTY.lock().unwrap();
             let (mine, rest): (Vec<_>, Vec<_>) = q.drain(..).partition(|(d, _)| *d == dim);

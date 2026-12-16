@@ -133,6 +133,10 @@ def check_cannon():
     # A zombie (2 armour): 5 * (1 - 0.4 / 25) = 4.92 in the shade.
     cmd('kill @e[type=pig]')
     cmd(f'fill {x + 6} {Y + 3} {z + 6} {x + 10} {Y + 3} {z + 10} minecraft:stone')
+    # Not peaceful: a zombie summoned there is gone on its first tick (the burner and survival
+    # checks leave the world on peaceful).
+    was = re.search(r'difficulty is (\w+)', cmd('difficulty'), re.I)
+    cmd('difficulty easy')
     cmd(f'summon minecraft:zombie {x + 8.5} {Y} {z + 8.5} {{NoAI:1b,PersistenceRequired:1b}}')
     cmd('item replace entity @s hotbar.1 with minecraft:potato 16')
     time.sleep(1.0)
@@ -140,6 +144,8 @@ def check_cannon():
     hz = health('@e[type=zombie,limit=1,sort=nearest]')
     out.append(('a potato on a zombie: 4.92 after its armour', hz is not None and abs(hz - 15.08) < 0.05, str(hz)))
     cmd('kill @e[type=zombie]')
+    if was:
+        cmd(f'difficulty {was.group(1).lower()}')
     # An armour stand ignores it (not direct, not `always_kills_armor_stands`), and the potato is gone.
     cmd(f'summon minecraft:armor_stand {x + 8.5} {Y} {z + 8.5}')
     time.sleep(1.0)
