@@ -184,10 +184,27 @@ def hand_over(train, bx, zl, a, b):
     wait_ticks(4)
     to_hand('create:schedule')
     bar = click_blaze(bx, zl)
-    n = nav(train)
-    left = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
+    n = nav_until(train, 2)
+    if 'following' not in bar:
+        bar = action_bar()
+    left = count_of('create:schedule')
     cmd('gamemode creative')
     return n.get('schedule') == 2 and left == 0, f'{bar} schedule left {left} (at the click: {CLICK_AT[0]}); {n.get("text", "")[:300]}'
+
+
+def nav_until(train, schedule, ticks=60):
+    """`nav(train)` once its schedule count is `schedule`, or after `ticks` game ticks. A click on a
+    carried blaze burner is a mod payload the server runs on its next tick; on a loaded machine the
+    check's next commands were answered first (the game log had "Nav ... schedule 0" before the
+    server took the click, and the client's inventory still showed the schedule). This waits for
+    the train's answer; it never clicks again."""
+    n = nav(train)
+    for _ in range(ticks // 2):
+        if n.get('schedule') == schedule:
+            break
+        wait_ticks(2)
+        n = nav(train)
+    return n
 
 
 def wait_for(train, pred, timeout):
@@ -259,8 +276,10 @@ def check_conductor_handover():
     cmd('gamemode survival')
     wait_ticks(2)
     bar = click_blaze(math.floor(f[0] + off) if f else math.floor(front[0] + off), zl, hand_empty=True)
-    n = nav(train)
-    have = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
+    n = nav_until(train, 0)
+    if 'retrieved' not in bar.lower():
+        bar = action_bar()
+    have = count_of('create:schedule')
     cmd('gamemode creative')
     out.append(('an empty hand on the blaze burner takes the schedule back into the hand',
                 n.get('schedule') == 0 and have == 1, f'{bar}; have {have}; {n.get("text", "")[:200]}'))

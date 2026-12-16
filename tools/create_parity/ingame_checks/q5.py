@@ -200,8 +200,8 @@ def check_cargo():
     wait_ticks(4)
     to_hand('create:schedule')
     bar = t7.click_blaze(math.floor(front[0] + off), zl)
-    n = t7.nav(train)
-    left = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
+    n = t7.nav_until(train, 2)
+    left = count_of('create:schedule')
     cmd('gamemode creative')
     out.append(('handing a stack of 4 schedules to the conductor uses one (3 left)',
                 n.get('schedule') == 2 and left == 3, f'{bar}; left {left}; {n.get("text", "")[:200]}'))

@@ -425,7 +425,7 @@ def check_postbox_train():
     cmd('gamemode survival')
     to_hand('create:schedule')
     bar = t7.click_blaze(math.floor(front[0] + off), zl)
-    n = t7.nav(train)
+    n = t7.nav_until(train, 2)
     cmd('gamemode creative')
     out.append(('a survival player hands the train the schedule "fetch L6PB, deliver"', n.get('schedule') == 2,
                 f'{bar}; {n.get("text", "")[:300]}'))
