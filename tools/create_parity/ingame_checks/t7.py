@@ -163,13 +163,16 @@ def click_blaze(bx, zl, hand_empty=False):
     p = t1.tp_settled(bx + 0.5, Y, zl + 3.5)
     ctl('look-at', bx + 0.5, Y + 3.5, zl + 1.0)
     time.sleep(0.4)
+    st = ctl('state', check=False)
     ctl('mouse', 'right', 'click')
     wait_ticks(5)
-    CLICK_AT[0] = p
+    held = (st.get('held') or {}).get('item') if isinstance(st.get('held'), dict) else st.get('held')
+    CLICK_AT[0] = (p, 'held', held, 'crosshair', st.get('looking_at'))
     return action_bar()
 
 
-# Where the client had the player at the last blaze burner click (for a failed check's detail).
+# The client's player position, held item and crosshair target at the last blaze burner click (for
+# a failed check's detail).
 CLICK_AT = [None]
 
 
@@ -184,7 +187,7 @@ def hand_over(train, bx, zl, a, b):
     n = nav(train)
     left = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
     cmd('gamemode creative')
-    return n.get('schedule') == 2 and left == 0, f'{bar} schedule left {left} (player at {CLICK_AT[0]}); {n.get("text", "")[:300]}'
+    return n.get('schedule') == 2 and left == 0, f'{bar} schedule left {left} (at the click: {CLICK_AT[0]}); {n.get("text", "")[:300]}'
 
 
 def wait_for(train, pred, timeout):
