@@ -504,12 +504,11 @@ def configure_text(link, face, text, name=None):
 
 
 def board_lines(data, rows):
-    """The text of each board line (`Display<n>`), joined."""
+    """The raw data of each board line (`Display<n>` up to the next line), names and values in it."""
     out = []
     for n in range(rows):
-        m = re.search(rf'Display{n}: \{{(.*?)Key:', data)
-        part = m.group(1) if m else ''
-        out.append(' '.join(re.findall(r'Text: ("(?:[^"\\]|\\.)*"|\{[^}]*\})', part)))
+        m = re.search(rf'Display{n}: (.*?)(?=Display{n + 1}: |$)', data, re.S)
+        out.append(m.group(1)[:300] if m else '')
     return out
 
 
@@ -564,26 +563,24 @@ def check_death_count():
     link = link_to(b, 'south', a, 'south')
     opened, _ = configure(link, 'south')
     wait_ticks(60)
-    name = (ctl('status', check=False).get('player') or {}).get('name') or ''
-    before = cmd(f'scoreboard players get {name} create_auto_deaths') if name else ''
-    m = re.search(r'has (\d+)', before or '')
-    d0 = int(m.group(1)) if m else None
+    before = cmd('scoreboard players get @s create_auto_deaths')
+    m = re.search(r'(\S+) has (\d+)', before or '')
+    name, d0 = (m.group(1), int(m.group(2))) if m else ('', None)
     listed = cmd('scoreboard objectives list')
     out = [('the link is placed and configured', opened and 'display_link' in block(*link), block(*link)),
-           ('the create_auto_deaths objective is made ("Player Deaths")', 'create_auto_deaths' in listed and 'Player Deaths' in listed,
-            listed[:300]),
-           ('the player has a death count on it', d0 is not None, f'{name}: {before}')]
+           ('the death objective is made with its display name ("Player Deaths")', 'Player Deaths' in listed, listed[:300]),
+           ('the player has a death count on create_auto_deaths', d0 is not None, before)]
     cmd('kill @s')
     time.sleep(1.5)
     ctl('respawn', check=False)
     time.sleep(2)
     wait_ticks(60)
-    after = cmd(f'scoreboard players get {name} create_auto_deaths') if name else ''
+    after = cmd('scoreboard players get @s create_auto_deaths')
     m = re.search(r'has (\d+)', after or '')
     d1 = int(m.group(1)) if m else None
     line = board_lines(text_of(b), 1)[0]
     out.append(('after dying once the count is one higher, and the board shows it',
-                d0 is not None and d1 == d0 + 1 and str(d1) in line and (not name or name in line), f'{d0} -> {d1}; board {line}'))
+                d0 is not None and d1 == d0 + 1 and str(d1) in line and bool(name) and name in line, f'{d0} -> {d1}; board {line}'))
     survival()
     look_at_board(b, 5, 1)
     s = shot('board_deaths')

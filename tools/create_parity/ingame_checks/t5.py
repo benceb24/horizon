@@ -218,12 +218,14 @@ def carried_door(x, z, D, tid, want_front):
     # A platform to walk from (the station block at x+D+4 is left alone).
     cmd(f'fill {x + D - 4} {Y} {z + 5} {x + D + 2} {Y + 1} {z + 6} minecraft:stone')
     door_x = x + 1 + D + off
-    cmd(f'tp @s {door_x + 0.5:.3f} {Y + 2} {z + 8.5}')
+    cmd('gamemode spectator')
+    cmd(f'tp @s {door_x + 2.5:.3f} {Y + 4} {z + 7.5}')
     wait_ticks(10)
-    ctl('look-at', door_x + 0.5, Y + 3, z + 4.5)
+    ctl('look-at', door_x + 0.5, Y + 2.5, z + 4.5)
     time.sleep(0.5)
     out.append(('screenshot of the carriage door slid open at the station (from the platform)', True,
                 shot('carried_door_open', hud=False)))
+    cmd('gamemode survival')
     p = walk_north(door_x + 0.5, z + 6.5)
     through = p is not None and p[2] < z + 4.7
     out.append(('a player walks from the platform through the open carriage door (carried door state open)',
@@ -250,11 +252,13 @@ def carried_door(x, z, D, tid, want_front):
     ok_place = 7 < moved < 30
     out.append(('the train left the station (moved 7..30 blocks)', ok_place, f'moved {moved:.2f}; {line}'))
     if ok_place:
-        cmd(f'tp @s {door_x2 + 0.5:.3f} {Y + 2} {z + 8.5}')
+        cmd('gamemode spectator')
+        cmd(f'tp @s {door_x2 + 2.5:.3f} {Y + 4} {z + 7.5}')
         wait_ticks(10)
-        ctl('look-at', door_x2 + 0.5, Y + 3, z + 4.5)
+        ctl('look-at', door_x2 + 0.5, Y + 2.5, z + 4.5)
         time.sleep(0.5)
         out.append(('screenshot of the carriage door closed again after leaving', True, shot('carried_door_closed', hud=False)))
+        cmd('gamemode survival')
         p2 = walk_north(door_x2 + 0.5, z + 6.5)
         stopped = p2 is not None and p2[2] > z + 5.1
         out.append(('the closed carriage door stops the same walk away from the station', stopped,

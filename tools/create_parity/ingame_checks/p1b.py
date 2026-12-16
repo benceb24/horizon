@@ -202,12 +202,12 @@ def p1b_basin():
 
 def p1b_lit_burner():
     """`LitBlazeBurnerBlock.animateTick` (large smoke, lava or soul, crackle) and
-    `BlazeBurnerBlock.animateTick` (crackle while it burns)."""
+    `BlazeBurnerBlock.animateTick` (crackle while it burns). The lit burners are measured alone first:
+    a kindled burner's block entity smokes too (`BlazeBurnerBlockEntity.spawnParticles`)."""
     x, z = X0, Z0
     fresh(x, z)
     cmd(f'setblock {x + 4} {Y} {z + 4} create:lit_blaze_burner[flame_type=regular]')
     cmd(f'setblock {x + 6} {Y} {z + 4} create:lit_blaze_burner[flame_type=soul]')
-    cmd(f'setblock {x + 8} {Y} {z + 4} create:blaze_burner[blaze=kindled]{{fuelLevel:1,burnTimeRemaining:10000}}')
     reset()
     watch(x + 6, Y, z + 4, (0.0, 1.0, -3.0))
     t0 = gametime()
@@ -230,7 +230,11 @@ def p1b_lit_burner():
                 0.6 * lo <= smoke <= 1.5 * hi, f'smoke {smoke}; expected {lo:.1f}..{hi:.1f} ({per_tick:.4f}/tick, ticks {t1 - t0}..{t2 - t0})'))
     expect(out, 'lava sparks from the regular one', cparts, ['minecraft:lava'])
     expect(out, 'souls from the soul one', cparts, ['minecraft:soul'])
-    expect(out, 'crackling', sounds, ['minecraft:block.campfire.crackle'], 2)
+    cmd(f'setblock {x + 8} {Y} {z + 4} create:blaze_burner[blaze=kindled]{{fuelLevel:1,burnTimeRemaining:10000}}')
+    wait_ticks(200)
+    sounds, _ = client_counts()
+    crackles = total(sounds, 'minecraft:block.campfire.crackle')  # counted since the reset
+    out.append(('crackling (lit burners, then with a kindled burner too)', crackles >= 2, f'crackle={crackles} (want >= 2)'))
     out.append(('lit burner screenshot (look at it)', path.exists(), str(path)))
     return out
 
