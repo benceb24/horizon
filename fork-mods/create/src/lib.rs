@@ -2364,7 +2364,11 @@ impl Mod {
         for (dimension, pos, kinetic) in logistics::value_settings::take_changed() {
             self.kinetics.sync(&dimension, pos);
             if kinetic {
-                self.kinetics.changed(&dimension, pos);
+                if dimension == event.level.dimension_id() {
+                    self.kinetics.speed_set(host, event.level, pos);
+                } else {
+                    self.kinetics.changed(&dimension, pos);
+                }
             }
         }
         self.kinetics.tick(host, event.level);
