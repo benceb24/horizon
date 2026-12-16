@@ -54,9 +54,7 @@ pub fn strip(state: &State) -> Option<State> {
     if last {
         return Some(state.clone());
     }
-    let mut shaft = State::new("create:shaft");
-    shaft.set("axis", shaft_axis(f, s).name());
-    Some(shaft)
+    Some(State::parse(&format!("create:shaft[axis={},waterlogged=false]", shaft_axis(f, s).name())))
 }
 
 /// The step from a part to the next one towards the other end (`nextSegmentPosition`, forward
@@ -172,7 +170,7 @@ mod tests {
         let end = State::parse("create:belt[facing=east,part=end,slope=horizontal]");
         assert_eq!(strip(&end), Some(end.clone()));
         let start = State::parse("create:belt[facing=east,part=start,slope=horizontal]");
-        assert_eq!(strip(&start), Some(State::parse("create:shaft[axis=z]")));
+        assert_eq!(strip(&start), Some(State::parse("create:shaft[axis=z,waterlogged=false]")));
         // West-facing: the start part is further east.
         let start_w = State::parse("create:belt[facing=west,part=start,slope=horizontal]");
         assert_eq!(strip(&start_w), Some(start_w.clone()));

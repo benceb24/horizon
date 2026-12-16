@@ -100,7 +100,8 @@ def set_speed(pos, look, row, value, current=(1, 16)):
     dx = board_x(value) - board_x(current[1])
     dy = (row - current[0]) * 11
     cx, cy = w // 2, h // 2
-    ctl('drag-at', cx, cy, cx + dx / 2, cy + dy / 2, cx + dx, cy + dy, check=False)
+    # Letting go of use over the board confirms (`ValueSettingsScreen.mouseReleased`, button 1).
+    ctl('drag-at', 'right', cx, cy, cx + dx / 2, cy + dy / 2, cx + dx, cy + dy, check=False)
     wait_ticks(4)
     ctl('release', check=False)
     wait_ticks(4)
