@@ -70,6 +70,12 @@ def check_coupled_carts():
     cmd(f'fill {x + 14} {Y} {r + 1} {x + 14} {Y} {r + 13} minecraft:rail[shape=north_south]')
     cmd(f'setblock {x} {Y} {r} minecraft:stone')
     cmd(f'setblock {x + 14} {Y} {r + 14} minecraft:stone')
+    # Powered rails on both legs (redstone blocks in the floor) keep the pair going round the
+    # curve, which costs a coupled pair speed.
+    cmd(f'fill {x + 9} {Y - 1} {r} {x + 11} {Y - 1} {r} minecraft:redstone_block')
+    cmd(f'fill {x + 9} {Y} {r} {x + 11} {Y} {r} minecraft:powered_rail[shape=east_west,powered=true]')
+    cmd(f'fill {x + 14} {Y - 1} {r + 2} {x + 14} {Y - 1} {r + 5} minecraft:redstone_block')
+    cmd(f'fill {x + 14} {Y} {r + 2} {x + 14} {Y} {r + 5} minecraft:powered_rail[shape=north_south,powered=true]')
     # Two launching assemblers (controller rail, backwards: east), unpowered for now.
     for ax in (x + 3, x + 6):
         cmd(f'setblock {ax} {Y} {r} create:cart_assembler[shape=east_west,rail_type=controller_rail,'
@@ -119,7 +125,7 @@ def check_coupled_carts():
     wait_ticks(30)
     chest = find_block('chest', [x + 13, x + 14, x + 15], [Y + 1, Y + 2], range(r + 7, r + 15))
     planks = [zz for zz in range(r + 7, r + 15) if 'oak_planks' in block(x + 14, Y + 1, zz)]
-    shot('coupled_apart', (x + 17.5, Y + 3, r + 11.5), (x + 14.5, Y + 1.5, r + 11.5))
+    shot('coupled_apart', (x + 11.5, Y, r + 11.5), (x + 14.5, Y + 1.5, r + 11.5))
     found = ''
     if len(planks) != 4:
         found = ' '.join(f'{xx - x},{zz - r}' for xx in range(x + 8, x + 17) for zz in range(r - 1, r + 15)
@@ -172,13 +178,15 @@ def check_coupled_reload():
     still = all('air' in block(x + i, Y + 1, r) for i in range(3, 7))
     out.append(('after a reload both carts are there and nothing was put down', len(after) == 2 and still, f'{after}'))
     shot('coupled_reloaded', (after[0][0] if after else x + 9, Y + 2.5, r + 4.5), ((after[0][0] if after else x + 9) + 1.5, Y + 1.5, r + 0.5))
-    # Pushed back west: both move, still 3 apart.
+    # The back cart sent west (the platform covers both carts, so a player can't reach one): the
+    # front one follows through the coupling, still 3 apart.
     if after:
-        walk_into(after[1][0] + 1.2, r + 0.5, 90, 1.5)
-    wait_ticks(60)
+        cmd(f'execute positioned {x} {Y} {r + 0.5} as @e[type=minecart,x={x},y={Y - 2},z={r - 1},dx=32,dy=6,'
+            f'dz=2,sort=nearest,limit=1] run data merge entity @s {{Motion:[-0.6d,0d,0d]}}')
+    wait_ticks(40)
     moved = sorted(carts_in(x, r - 1, 32, 2))
     gap = moved[1][0] - moved[0][0] if len(moved) == 2 else None
-    out.append(('pushed after the reload, they move together, 3 apart', len(moved) == 2 and len(after) == 2
+    out.append(('sent west after the reload, the front cart follows, 3 apart', len(moved) == 2 and len(after) == 2
                 and moved[0][0] < after[0][0] - 0.5 and gap is not None and abs(gap - 3) < 0.4, f'{after} -> {moved}'))
     return out
 
@@ -316,6 +324,7 @@ def check_elevator_doors():
     wait_ticks(20)
     out.append(('at the top floor its landing door opens', 'open=true' in landing(floors[1]), landing(floors[1])))
     out.append(('and the bottom one is shut', 'open=false' in landing(floors[0]), landing(floors[0])))
+    cmd(f'setblock {c[0]} {floors[1]} {c[1] + 5} minecraft:barrier')  # something to stand on, unseen
     shot('elevator_door_open_top', (c[0] + 0.5, floors[1] + 1, c[1] + 5.5), (c[0] + 0.5, floors[1] + 2, c[1] + 1.5))
     # Put down at the top: the cabin's own door is open in the world.
     to_hand_empty()

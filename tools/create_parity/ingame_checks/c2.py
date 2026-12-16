@@ -434,8 +434,9 @@ def check_coupling():
         aim = click_cart(cx, r)
         out.append((f'the crosshair is on the cart at {cx:.1f}', (aim or {}).get('kind') == 'entity',
                     json.dumps((aim or {}).get('entity'))[:160]))
-    at = xs()
-    want = max(2, int(at[1] - at[0])) if len(at) == 2 else 3
+    # Create's length is the whole blocks between them at the click; read from before the clicks,
+    # as the coupling starts pulling them to it at once.
+    want = max(2, int(before[1] - before[0])) if len(before) == 2 else 3
     left = count_of('create:minecart_coupling')
     cmd('gamemode creative')
     out.append(('the coupling was used up', left == 1, f'{left} left'))

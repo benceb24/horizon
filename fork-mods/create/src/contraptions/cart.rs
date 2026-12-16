@@ -463,7 +463,7 @@ fn assemble(
         let centre = |p: [i32; 3]| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5];
         let _ = cart.teleport_to(host, centre(pos), None);
         let _ = other.teleport_to(host, centre(at), None);
-        if !super::more::coupling::couple_for_contraption(host, level, cart, other) {
+        if !super::more::coupling::couple_for_contraption(host, level, cart, other, [centre(pos), centre(at)]) {
             return;
         }
         // `Direction.fromYRot(atan2(diff.z, diff.x))`, as Create writes it.

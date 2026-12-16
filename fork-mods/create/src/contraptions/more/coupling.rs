@@ -292,8 +292,8 @@ fn selection_particles(host: &mut dyn ServerHost, cart: EntityRef) {
 
 /// `tryToCoupleCarts` with no player: a cart assembler couples the two carts its contraption
 /// stands on. The first leads (the contraption rides it).
-pub fn couple_for_contraption(host: &mut dyn ServerHost, level: LevelRef, first: EntityRef, second: EntityRef) -> bool {
-    couple_as(host, None, first, second, Some(level))
+pub fn couple_for_contraption(host: &mut dyn ServerHost, level: LevelRef, first: EntityRef, second: EntityRef, at: [[f64; 3]; 2]) -> bool {
+    couple_as(host, None, first, second, Some((level, at)))
 }
 
 /// `tryToCoupleCarts`.
@@ -301,10 +301,24 @@ fn couple(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef
     couple_as(host, player, first, second, None)
 }
 
-/// `level`: made for a contraption in that level (else by a player, in the player's).
-fn couple_as(host: &mut dyn ServerHost, player: Option<PlayerRef>, first: EntityRef, second: EntityRef, level: Option<LevelRef>) -> bool {
-    let contraption = level.is_some();
-    let (Some(a), Some(b)) = (first.position(&*host), second.position(&*host)) else {
+/// `made_at`: made for a contraption in that level, with the carts at those places (else by a
+/// player, in the player's level).
+fn couple_as(
+    host: &mut dyn ServerHost,
+    player: Option<PlayerRef>,
+    first: EntityRef,
+    second: EntityRef,
+    made_at: Option<(LevelRef, [[f64; 3]; 2])>,
+) -> bool {
+    let contraption = made_at.is_some();
+    let level = made_at.map(|(l, _)| l);
+    // A contraption's carts were just put on their assemblers' centres; a teleport isn't seen
+    // until the next tick, so their old positions would round the length down.
+    let positions = match made_at {
+        Some((_, at)) => (Some(at[0]), Some(at[1])),
+        None => (first.position(&*host), second.position(&*host)),
+    };
+    let (Some(a), Some(b)) = positions else {
         status(host, player, "unloaded");
         return false;
     };
@@ -752,11 +766,10 @@ fn hard_step(host: &mut dyn ServerHost, level: LevelRef, carts: [EntityRef; 2], 
             };
             to[1] += rise;
         }
+        // `setPos` keeps the cart's motion; a teleport clears it, so it is put back.
+        let v = me.velocity(&*host).unwrap_or([0.0; 3]);
         let _ = me.teleport_to(host, to, None);
-        if shape.is_none() {
-            let v = me.velocity(&*host).unwrap_or([0.0; 3]);
-            let _ = me.set_velocity(host, scale(v, 0.95));
-        }
+        let _ = me.set_velocity(host, if shape.is_none() { scale(v, 0.95) } else { v });
         first_loop = false;
     }
 }

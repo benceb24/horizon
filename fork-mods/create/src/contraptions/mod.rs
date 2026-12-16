@@ -298,9 +298,13 @@ pub fn search_forced(
         }
         // A cart assembler right under a moved block goes too (a second assembler under a
         // cart contraption, `Contraption.moveBlock`).
+        // Its rail shape has no collision box, so it is taken here, not through the queue; the
+        // cart assembler works out what it means (`testSecondaryCartAssembler`), and the search
+        // goes no further from it.
         let below = add(pos, Dir::Down, 1);
         if !seen.contains(&below) && !exclude.contains(&below) && id_at(host, level, below) == cart::BLOCK {
-            queue.push_back(below);
+            seen.insert(below);
+            out.push(below);
         }
         // `moveChassis`: the chassis joined to it and the blocks it holds.
         if chassis::is_chassis(&id) {
