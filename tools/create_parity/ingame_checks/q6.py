@@ -234,7 +234,7 @@ def check_controller():
         ctl('click-at', *g)
         wait_ticks(4)
     s1 = shot('controller_menu')
-    ctl('click-at', ox + 179 - 33 + 9, oy + 221 - 24 + 9)
+    ctl('click-at', ox + 179 - 33 + 9, oy + 109 - 24 + 9)  # confirm, at the background's bottom right
     time.sleep(0.8)
     screen = ctl('status', check=False).get('screen')
     out.append(('confirm closes the menu', screen in (None, 'playing'), f'screen {screen}'))

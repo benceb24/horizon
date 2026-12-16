@@ -73,13 +73,14 @@ impl BlockPart for LampPart {
             event.signal = 0;
             return;
         }
-        let d = face_dir(event.face);
+        // `event.face` points from the lamp to the block asking: Create's `side` is its opposite.
+        let side = face_dir(event.face).opposite();
         let pos = pos_of(event.pos);
-        let to = offset(pos, d.opposite());
+        let to = offset(pos, side.opposite());
         let to_block = level.block_state(to).and_then(|s| level.state_block(s).map(str::to_owned));
         event.signal = match to_block.as_deref() {
             Some(ID) => 0,
-            Some("minecraft:comparator") => distance_to_powered(level, pos, d),
+            Some("minecraft:comparator") => distance_to_powered(level, pos, side),
             _ if on(level, event.state, "powering") => 15,
             _ => 0,
         };
