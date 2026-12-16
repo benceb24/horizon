@@ -63,6 +63,8 @@ impl State {
 /// Whether the deployer punches: only when its data says `PUNCH`. Create's block entity starts as
 /// `USE` and always writes its mode, so a deployer with no mode in its data (set by a command,
 /// printed by a schematicannon, put down by a contraption) uses, as a fresh one does in Create.
+/// One edge differs: Create reads a `/setblock` tag that has other keys but no `Mode` as `PUNCH`
+/// (`readEnum` takes the first value); the port can't tell that tag from a fresh deployer.
 pub fn punching(nbt: &Compound) -> bool {
     matches!(nbt.get(&MODE.into()), Some(Tag::String(s)) if s.to_string_lossy() == "PUNCH")
 }
