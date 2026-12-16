@@ -219,21 +219,24 @@ def break_midrun(s):
 
 @scene('kinetics')
 def speed_conflict(s):
-    """Two motors turning one shaft line opposite ways: Create pops a block (the network can't run)."""
+    """Two motors face to face on one shaft line, the second placed after the first.
+
+    Create (oracle, scenarios/opposed_motors_break.json and q2.json): the later motor finds the network
+    already driven and follows it at the same speed; nothing pops. Turning the follower the other way
+    with its value board pops it (GeneratingKineticBlockEntity.applyNewSpeed)."""
     x, z = 1040, 0
     arena(x, z)
-    cmd(f'setblock {x + 2} {Y} {z + 4} create:creative_motor[facing=east]')
+    cmd(f'setblock {x + 2} {Y} {z + 4} create:creative_motor[facing=east]{{ScrollValue:16}}')
     for i in range(3, 8):
         cmd(f'setblock {x + i} {Y} {z + 4} create:shaft[axis=x]')
     wait_ticks(5)
-    # A second motor facing west at the other end: the same direction from its side means opposite spin.
-    cmd(f'setblock {x + 8} {Y} {z + 4} create:creative_motor[facing=west]')
+    cmd(f'setblock {x + 8} {Y} {z + 4} create:creative_motor[facing=west]{{ScrollValue:16}}')
     wait_ticks(20)
     states = [block(x + i, Y, z + 4) for i in range(2, 9)]
     popped = any('air' in st for st in states)
-    speeds = [speed(x + i, Y, z + 4) for i in range(3, 8)]
-    report(s, popped or all(v == 0 for v in speeds),
-           'two motors fighting over one shaft: a block pops off or nothing turns (Create breaks one)',
+    speeds = [speed(x + i, Y, z + 4) for i in range(2, 9)]
+    report(s, not popped and speeds[0] == 16 and speeds[-1] == 16 and all(v == 16 for v in speeds[1:-1]),
+           'a second motor placed facing the first follows the line at 16 rpm; nothing pops (as Create)',
            f'{[st.split("[")[0] for st in states]} speeds {speeds}')
     # Different speeds the same way: also a conflict in Create (only equal speeds may join).
     arena(x, z + 20)
@@ -932,8 +935,14 @@ def hose_lake(s):
         return int(m.group(1)) if m else -1
     left = water_left()
     tried = []
-    for hose_rpm in (64, -64):
+    # A west-facing motor at -64 turns the hose 64 (lowering); try that first.
+    for hose_rpm in (-64, 64):
         for pump_rpm in (64, -64):
+            # Replacing a motor with the same block state only swaps its data and the network never
+            # re-solves (a player can't do that either): take both motors away first, then put them back.
+            cmd(f'setblock {x + 6} {Y} {z + 5} minecraft:air')
+            cmd(f'setblock {x + 3} {Y + 1} {z + 5} minecraft:air')
+            wait_ticks(3)
             cmd(f'setblock {x + 6} {Y} {z + 5} create:creative_motor[facing=west]{{ScrollValue:{hose_rpm}}}')
             cmd(f'setblock {x + 3} {Y + 1} {z + 5} create:creative_motor[facing=east]{{ScrollValue:{pump_rpm}}}')
             wait_ticks(200)

@@ -298,6 +298,32 @@ pub fn connected(a: &Desc, b: &Desc, diff: Pos) -> bool {
 /// blocks that just changed: when a break must happen between one of them and an older block,
 /// the changed one breaks, as Create breaks the block being placed.
 pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
+    // A motor just placed that turns the same way as its network but faster takes the network
+    // over (`propagateNewSource`: the faster conveyed speed overwrites the neighbours, and a motor
+    // reached that way follows): solve again with it leading and the network's sources following.
+    let mut lead = BTreeSet::new();
+    let mut follow = BTreeSet::new();
+    loop {
+        match solve_once(nodes, prefer, &lead, &follow) {
+            Ok(sol) => return sol,
+            Err((src, others)) => {
+                if !lead.insert(src) {
+                    unreachable!("a leading source is never assigned before its own turn");
+                }
+                follow.extend(others.into_iter().filter(|p| !lead.contains(p)));
+            }
+        }
+    }
+}
+
+type TakeOver = (Pos, Vec<Pos>);
+
+fn solve_once(
+    nodes: &BTreeMap<Pos, Node>,
+    prefer: &BTreeSet<Pos>,
+    lead: &BTreeSet<Pos>,
+    follow: &BTreeSet<Pos>,
+) -> Result<Solution, TakeOver> {
     let mut sol = Solution::default();
     // (speed, source face, network, sequence context)
     let mut assigned: BTreeMap<Pos, (f32, Option<Dir>, usize, Option<Seq>)> = BTreeMap::new();
@@ -309,7 +335,10 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
     // A motor already driven, or just placed, waits for the other sources: Create attaches a
     // new block to the network around it before its own generation is considered.
     let defers = |p: &Pos, n: &Node| {
-        n.driven || (prefer.contains(p) && matches!(n.desc.generator, Generator::Motor { .. }))
+        !lead.contains(p)
+            && (follow.contains(p)
+                || n.driven
+                || (prefer.contains(p) && matches!(n.desc.generator, Generator::Motor { .. })))
     };
     let mut sources: Vec<(Pos, f32, bool)> = nodes
         .iter()
@@ -318,6 +347,7 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
         .collect();
     sources.sort_by(|a, b| {
         a.2.cmp(&b.2)
+            .then(lead.contains(&b.0).cmp(&lead.contains(&a.0)))
             .then(b.1.abs().total_cmp(&a.1.abs()))
             .then(a.0.cmp(&b.0))
     });
@@ -329,6 +359,14 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
                 // Driven: it turns with the network and adds its capacity.
                 sol.driven.insert(src);
                 network_sources[net].push(src);
+            } else if deferred
+                && prefer.contains(&src)
+                && !follow.contains(&src)
+                && speed != 0.0
+                && speed.signum() == generated.signum()
+                && generated.abs() > speed.abs()
+            {
+                return Err((src, network_sources[net].clone()));
             } else if speed != 0.0 && speed.signum() != generated.signum() {
                 sol.breaks.insert(src);
             } else {
@@ -417,7 +455,7 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>, prefer: &BTreeSet<Pos>) -> Solution {
         }
     }
     sol.networks = networks;
-    sol
+    Ok(sol)
 }
 
 fn is_axis_connection(from: &Desc, to: &Desc, off: Pos) -> bool {
@@ -635,6 +673,29 @@ mod tests {
         let sol = solve(&later, &BTreeSet::new());
         assert!(sol.driven.is_empty());
         assert_eq!(sol.effective_speed([1, 0, 0]), -16.0);
+    }
+
+    #[test]
+    fn a_faster_motor_placed_the_same_way_takes_the_line_over() {
+        // Oracle (scenarios/q2.json motor_later_same_way_faster): A east at 16, B west set to -32
+        // placed against the line later: everything turns at 32 and nothing breaks.
+        let nodes = line(vec![
+            (
+                [0, 0, 0],
+                node("creative_motor", &[("facing", "east")], 16.0),
+            ),
+            ([1, 0, 0], node("shaft", &[("axis", "x")], 0.0)),
+            (
+                [2, 0, 0],
+                node("creative_motor", &[("facing", "west")], 32.0),
+            ),
+        ]);
+        let sol = solve(&nodes, &BTreeSet::from([[2, 0, 0]]));
+        assert!(sol.breaks.is_empty());
+        assert_eq!(sol.driven, BTreeSet::from([[0, 0, 0]]));
+        assert_eq!(sol.effective_speed([0, 0, 0]), 32.0);
+        assert_eq!(sol.effective_speed([1, 0, 0]), 32.0);
+        assert_eq!(sol.effective_speed([2, 0, 0]), 32.0);
     }
 
     #[test]
