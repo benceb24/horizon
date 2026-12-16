@@ -2121,15 +2121,6 @@ impl Mod {
                 HostSide::Server(h)
             }
             HostSide::Client(h) => {
-                // A carried inventory nearer than the block clicked takes the click.
-                let block = h.camera().map(|c| {
-                    let p = event.click.hit.point;
-                    (0..3).map(|i| (p[i] - c.position[i]).powi(2)).sum::<f64>().sqrt()
-                });
-                if contraptions::interact::client_use(h, block) {
-                    *event.cancellation_result = InteractionResult::Success;
-                    return mod_api::Flow::Cancel;
-                }
                 if logistics::arm_item::right_click(HostSide::Client(&mut *h), event)
                     == mod_api::Flow::Cancel
                 {
@@ -2236,13 +2227,18 @@ impl Mod {
     }
 
     /// Super glue's clicks (`SuperGlueSelectionHandler.onMouseInput` from
-    /// `InputEvent.InteractionKeyMappingTriggered`).
+    /// `InputEvent.InteractionKeyMappingTriggered`), then clicks on contraptions.
     fn own_interaction_key_mapping_triggered(
         &self,
         host: &mut dyn ClientHost,
         event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
     ) -> mod_api::Flow {
         if contraptions::glue_view::mouse_input(host, event.key, event.hand) {
+            return mod_api::Flow::Cancel;
+        }
+        // `ContraptionHandlerClient.rightClickingOnContraptionsGetsHandledLocally`: a use aimed
+        // at a carried inventory or carried block is the contraption's, once per click.
+        if contraptions::interact::key_use(host, event) {
             mod_api::Flow::Cancel
         } else {
             mod_api::Flow::Continue
@@ -2269,16 +2265,6 @@ impl Mod {
         host: HostSide,
         event: &mut mod_api::RightClickItemEvent<'_>,
     ) -> mod_api::Flow {
-        let host = match host {
-            HostSide::Client(h) => {
-                if contraptions::interact::client_use(h, None) {
-                    *event.cancellation_result = InteractionResult::Success;
-                    return mod_api::Flow::Cancel;
-                }
-                HostSide::Client(h)
-            }
-            other => other,
-        };
         logistics::filter_screen::right_click(host, event)
     }
 
@@ -3141,9 +3127,6 @@ impl Hooks for Mod {
     }
 
     fn right_click_empty(&self, host: &mut dyn ClientHost, event: &mut mod_api::RightClickEmptyEvent) {
-        if contraptions::interact::client_use(host, None) {
-            return;
-        }
         for f in FEATURES {
             f.right_click_empty(host, event);
         }
