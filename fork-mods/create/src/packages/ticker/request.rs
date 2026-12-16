@@ -9,8 +9,9 @@
 //!
 //! Crafting (`recipesToOrder`): recipes sit in the blueprint row above the order; a click adds
 //! or takes away one craft's worth of ingredients (see `craft`). Without a recipe viewer beside
-//! the screen, a search also lists the crafting recipes for matching items that the stock can
-//! make, under "Craft <search>"; a click puts one in the blueprint row as the viewer's "+" does.
+//! the screen, a search that matches nothing in stock lists the crafting recipes for matching
+//! items that the stock can make, under "Craft <search>"; a click puts one in the blueprint row as
+//! the viewer's "+" does.
 //!
 //! Not ported: the clipboard's schematic list mode, the recipe viewer search sync button, the address suggestions of
 //! `AddressEditBox`, and dragging the scroll bar.
@@ -438,7 +439,9 @@ impl Screen {
         // The recipe offers (a recipe viewer's stand-in) for a plain search.
         self.offers = Vec::new();
         let value = search.trim().to_lowercase();
-        if !value.is_empty() && !search.starts_with('@') && !search.starts_with('#') {
+        // Only when no stock matches, so the stock list keeps Create's layout.
+        let nothing = self.displayed.iter().all(|l| l.is_empty());
+        if nothing && !value.is_empty() && !search.starts_with('@') && !search.starts_with('#') {
             let matches = |st: &ItemStack| {
                 let id = st.item().id(host);
                 let path = id.split_once(':').map_or(id.as_str(), |(_, p)| p).to_owned();

@@ -111,7 +111,7 @@ def check_track_line():
         if i == 0:
             on = ''
             for _ in range(8):
-                on = cmd(f'data get block {bx} {Y} {bz} Items')
+                on = cmd(f'data get block {bx} {Y} {bz} Inventory')
                 if 'stone_slab' in on:
                     break
                 wait_ticks(5)
@@ -500,7 +500,7 @@ def check_funnel_flap():
     wait_ticks(200)  # the chat fades
     # Cobblestone dropped on the belt's west end, one every 8 ticks.
     for _ in range(12):
-        cmd(f'summon item {bx + 0.5} {Y + 0.3} {bz + 0.5} {{Item:{{id:"minecraft:cobblestone",count:2}},Motion:[0.0,0.0,0.0]}}')
+        cmd(f'summon item {bx + 0.5} {Y + 1.0} {bz + 0.5} {{Item:{{id:"minecraft:cobblestone",count:2}},Motion:[0.0,0.0,0.0]}}')
         wait_ticks(8)
     shots = []
     for i in range(3):
@@ -509,7 +509,7 @@ def check_funnel_flap():
     out.append(('(shots) the funnel flap swinging as items go in (look at them)', True, ' '.join(shots)))
     wait_ticks(160)
     got = chest_count(bx + 6, Y, bz, 'minecraft:cobblestone')
-    out.append(('the funnel takes them into the chest (24)', got == 24, f'chest {got}'))
+    out.append(('the funnel takes them into the chest (24)', got == 24, f'chest {got}; belt {nbt(bx, Y, bz)[:300]}'))
     return out
 
 

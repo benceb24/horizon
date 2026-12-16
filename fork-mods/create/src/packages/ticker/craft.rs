@@ -5,7 +5,7 @@
 //!
 //! Create adds a recipe from a recipe viewer (`StockKeeperTransferHandler`). The engine's recipe
 //! panel isn't shown beside mod screens, so the screen offers the crafting recipes whose result
-//! matches the search instead (`offers`); a click on one does what the transfer handler does.
+//! matches a search that finds nothing in stock instead (`offers`); a click on one does what the transfer handler does.
 //!
 //! Recipes are read from the client's crafting recipes (shaped and shapeless only); ingredients
 //! are tested by item id and tag.
