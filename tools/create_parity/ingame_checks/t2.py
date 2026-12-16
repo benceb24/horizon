@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from ingame_lib import *  # noqa: F401,F403
+from ingame_checks.t1 import tp_settled
 
 SHOTS = Path(os.environ.get('CREATE_SHOTS', '/home/benceb/workspaces/horizon/.local/create-95/shots/t2'))
 TRACK = 'create:track'
@@ -51,8 +52,7 @@ def row(x0, x1, z, y=Y):
 
 def click_track(x, z, from_dx, from_dz, y=Y, sneak=False):
     """Right-clicks the track at x y z with what is in hand, standing off along (from_dx, from_dz)."""
-    cmd(f'tp @s {x + 0.5 + 2.5 * from_dx} {y} {z + 0.5 + 2.5 * from_dz}')
-    time.sleep(0.4)
+    tp_settled(x + 0.5 + 2.5 * from_dx, y, z + 0.5 + 2.5 * from_dz)
     ctl('look-at', x + 0.5, y + 0.1, z + 0.5)
     time.sleep(0.3)
     if sneak:
@@ -67,8 +67,7 @@ def click_track(x, z, from_dx, from_dz, y=Y, sneak=False):
 
 def place_on_floor(x, z, y=Y):
     """Right-clicks the floor's top at x y-1 z with the held block, from two blocks south."""
-    cmd(f'tp @s {x + 0.5} {y} {z + 2.5}')
-    time.sleep(0.4)
+    tp_settled(x + 0.5, y, z + 2.5)
     ctl('look-at-block', x, y - 1, z, 'up')
     time.sleep(0.3)
     ctl('mouse', 'right', 'click')

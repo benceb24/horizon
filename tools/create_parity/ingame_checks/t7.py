@@ -160,13 +160,20 @@ def click_blaze(bx, zl, hand_empty=False):
     """A right-click on the carried blaze burner at (bx, Y+3, zl), standing south of it on the floor."""
     if hand_empty:
         to_hand_empty()
-    cmd(f'tp @s {bx + 0.5} {Y} {zl + 3.5}')
-    time.sleep(0.5)
+    p = t1.tp_settled(bx + 0.5, Y, zl + 3.5)
     ctl('look-at', bx + 0.5, Y + 3.5, zl + 1.0)
     time.sleep(0.4)
+    st = ctl('state', check=False)
     ctl('mouse', 'right', 'click')
     wait_ticks(5)
+    held = (st.get('held') or {}).get('item') if isinstance(st.get('held'), dict) else st.get('held')
+    CLICK_AT[0] = (p, 'held', held, 'crosshair', st.get('looking_at'))
     return action_bar()
+
+
+# The client's player position, held item and crosshair target at the last blaze burner click (for
+# a failed check's detail).
+CLICK_AT = [None]
 
 
 def hand_over(train, bx, zl, a, b):
@@ -180,7 +187,7 @@ def hand_over(train, bx, zl, a, b):
     n = nav(train)
     left = sum(s['count'] for s in inv_slots() if s['item'] == 'create:schedule')
     cmd('gamemode creative')
-    return n.get('schedule') == 2 and left == 0, f'{bar} schedule left {left}; {n.get("text", "")[:300]}'
+    return n.get('schedule') == 2 and left == 0, f'{bar} schedule left {left} (at the click: {CLICK_AT[0]}); {n.get("text", "")[:300]}'
 
 
 def wait_for(train, pred, timeout):
@@ -266,9 +273,16 @@ def put_sig(tx, tz, look_dx, fx, fz):
     hold(SIGNAL, 16)
     side = 1 if fz > tz else -1
     click_track(tx, tz, -look_dx, side)
+    picked = action_bar()
     place_on_floor(fx, fz)
     wait_ticks(4)
+    # What happened, for the detail of a missing signal: the bar after the track click, the player
+    # and what the client's crosshair was on.
+    SIG_LOG[(fx, Y, fz)] = (picked, action_bar(), (ctl('status', check=False).get('player') or {}).get('position'))
     return (fx, Y, fz)
+
+
+SIG_LOG = {}
 
 
 def wrench(p):
@@ -338,7 +352,8 @@ def check_two_trains():
     dirs = {k: (m.group(1) if m else None) for k, m in dirs.items()}
     pairs = [dirs[n + '>'] is not None and dirs[n + '>'] != dirs[n + '<'] for n in ('W1', 'Wm', 'Ws', 'Em', 'Es', 'E1')]
     out.append(('twelve signals placed with their item, two per boundary (one each way)',
-                not missing and all(pairs), f'missing {missing}; directions {dirs}'))
+                not missing and all(pairs),
+                f'missing {missing} {[SIG_LOG.get(sigs[k]) for k in missing]}; directions {dirs}'))
     cross = ['W1>', 'Wm<', 'Ws<', 'Em>', 'Es>', 'E1<']
     crossed = [wrench(sigs[k]) for k in cross]
     out.append(('the six signals in front of the switches made cross signals with a wrench', all(crossed),

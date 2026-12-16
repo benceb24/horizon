@@ -56,11 +56,29 @@ def lay(x, z, dx, dz, y=Y):
     wait_ticks(3)
 
 
+def tp_settled(x, y, z, timeout=3.0):
+    """`/tp`s the player to (x, y, z), then waits until the client has the player there. A look-at
+    sent before the client applies the teleport aims from the old spot; a fixed 0.4 s sleep wasn't
+    always enough on a loaded machine (Q5: a click on a carried blaze burner missed twice in five
+    two_trains runs). Returns the client's position."""
+    cmd(f'tp @s {x} {y} {z}')
+    end = time.time() + timeout
+    p = None
+    while time.time() < end:
+        p = (ctl('status', check=False).get('player') or {}).get('position')
+        if isinstance(p, dict):
+            p = (p.get('x'), p.get('y'), p.get('z'))
+        if p and None not in p and abs(p[0] - x) < 0.05 and abs(p[2] - z) < 0.05 and abs(p[1] - y) < 0.6:
+            break
+        time.sleep(0.05)
+    time.sleep(0.15)
+    return p
+
+
 def click_track(x, z, from_dx, from_dz, y=Y, sneak=False):
     """Right-clicks the track at x y z with what is in hand, standing two blocks off along (from_dx,
     from_dz)."""
-    cmd(f'tp @s {x + 0.5 + 2.5 * from_dx} {y} {z + 0.5 + 2.5 * from_dz}')
-    time.sleep(0.4)
+    tp_settled(x + 0.5 + 2.5 * from_dx, y, z + 0.5 + 2.5 * from_dz)
     ctl('look-at', x + 0.5, y + 0.1, z + 0.5)
     time.sleep(0.3)
     if sneak:

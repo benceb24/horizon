@@ -204,6 +204,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut data = info.data;
         data.insert(LIST.into(), Tag::List(list));
         let _ = host.set_structure_data(sid, data);
+        super::levers::set_open(host, sid, true);
     }
 }
 
@@ -421,7 +422,7 @@ fn control(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, held: &[i32
         }
     };
     if hud_due && let Some(s) = SEND_HUD.get() {
-        let hud = Hud { train: uuid_string(train_id), throttle: Some(view.throttle), speed: view.speed, fuel: 0 };
+        let hud = Hud { train: uuid_string(train_id), throttle: Some(view.throttle), speed: view.speed, fuel: view.fuel };
         let _ = s.send(host, player, &hud);
     }
     let mut target_speed = 0i32;
@@ -441,6 +442,9 @@ fn control(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, held: &[i32
     if inverted {
         target_speed = -target_speed;
         target_steer = -target_steer;
+    }
+    if target_speed != 0 {
+        motion::request_burn(train_id);
     }
     let slow = inverted ^ (target_speed < 0);
     let space = held.contains(&4);

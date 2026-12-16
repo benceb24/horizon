@@ -676,8 +676,14 @@ pub fn tick(rw: &Railways, trains: &mut [Train], live: &mut [Live], i: usize, ef
         }
         max_stress = max_stress.max((target - actual).abs());
     }
-    // No carriage stalls (no actors on carriages yet): a stall's saved speed comes back.
-    if let Some(before) = live[i].saved.speed_before_stall.take() {
+    // A carriage its actors stalled holds the train; once none does, its speed comes back.
+    if live[i].tr.stalled {
+        if live[i].saved.speed_before_stall.is_none() {
+            live[i].saved.speed_before_stall = Some(trains[i].speed);
+        }
+        distance = 0.0;
+        trains[i].speed = 0.0;
+    } else if let Some(before) = live[i].saved.speed_before_stall.take() {
         trains[i].speed = before.clamp(-1.0, 1.0);
     }
     let approaching = live[i].tr.nav.distance_to_destination < 5.0;

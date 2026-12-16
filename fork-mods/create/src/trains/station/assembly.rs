@@ -605,6 +605,7 @@ pub fn disassemble(host: &mut dyn ServerHost, level: LevelRef, t: &Train, dir: D
         };
         let _ = host.set_structure_pose(id, pose);
         let mut data = info.data.clone();
+        crate::trains::driving::levers::set_open(host, id, false);
         if let Ok(report) = host.disassemble_structure(id) {
             crate::GLUE.restore(&*host, level.dimension_id(), &mut data, &report);
         }

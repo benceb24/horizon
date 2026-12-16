@@ -430,6 +430,23 @@ struct Ctx<'a> {
     min_break_speed: f32,
 }
 
+/// Set while [`tick_carriage`] runs: the actors are on a train carriage (`CarriageContraption`).
+static ON_CARRIAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn on_carriage() -> bool {
+    ON_CARRIAGE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// [`tick`] for a train carriage: breakers never work slower than speed 2
+/// (`getBlockBreakingSpeed`), and an interface connects only below 0.25 blocks a tick and never
+/// stalls the train (`PortableStorageInterfaceMovement`: the schedule holds it at the station).
+pub fn tick_carriage(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound) -> bool {
+    ON_CARRIAGE.store(true, std::sync::atomic::Ordering::Relaxed);
+    let stalled = tick(host, level, nbt, Drive { bearing: None, mounted: false });
+    ON_CARRIAGE.store(false, std::sync::atomic::Ordering::Relaxed);
+    stalled
+}
+
 /// Runs every actor once (`tickActors`); true when one stalls the contraption.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, drive: Drive) -> bool {
     let Some(sid) = super::structure_id(nbt) else {
@@ -464,7 +481,13 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
         sid,
         info: &info,
         storage,
-        min_break_speed: if drive.mounted { 1.0 } else { 1.0 / 128.0 },
+        min_break_speed: if on_carriage() {
+            2.0
+        } else if drive.mounted {
+            1.0
+        } else {
+            1.0 / 128.0
+        },
     };
     let inverse = quaternion_inverse(info.pose.rotation);
     let mut stalled = false;
@@ -570,6 +593,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
             continue;
         }
         if a.kind == Kind::Psi {
+            if on_carriage() && length(a.motion) > 0.25 {
+                continue;
+            }
             if visit && !a.stall {
                 let mut data = std::mem::take(&mut a.data);
                 super::psi::visit(
@@ -586,7 +612,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
                 a.first = false;
             }
             let mut data = std::mem::take(&mut a.data);
-            a.stall = super::psi::tick_actor(
+            let stall = super::psi::tick_actor(
                 host,
                 level,
                 sid,
@@ -597,6 +623,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, nbt: &mut Compound, driv
                 &mut data,
                 a.stall,
             );
+            a.stall = stall && !on_carriage();
             a.data = data;
             stalled |= a.stall;
             continue;

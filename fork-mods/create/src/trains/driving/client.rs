@@ -52,6 +52,8 @@ impl Lerp {
 pub struct TrainView {
     pub speed: f64,
     pub throttle: f64,
+    /// `fuelTicks`, for the speed bar's scale.
+    pub fuel: i32,
 }
 
 #[derive(Default)]
@@ -85,6 +87,21 @@ pub fn controlling() -> Option<(u64, String)> {
     STATE.lock().unwrap().as_ref().map(|s| (s.structure, s.train.clone()))
 }
 
+/// What the lever animation needs of the driver: the carriage, controls, held keys and speed.
+pub struct Driving {
+    pub structure: u64,
+    pub local: [i32; 3],
+    pub pressed: BTreeSet<i32>,
+    /// Blocks a tick, negative backwards (the HUD's).
+    pub speed: f64,
+}
+
+pub fn driving() -> Option<Driving> {
+    let guard = STATE.lock().unwrap();
+    let s = guard.as_ref()?;
+    Some(Driving { structure: s.structure, local: s.local, pressed: s.pressed.clone(), speed: train_view(&s.train).speed })
+}
+
 pub fn train_view(train: &str) -> TrainView {
     TRAINS.lock().unwrap().get(train).copied().unwrap_or_default()
 }
@@ -116,6 +133,7 @@ pub fn receive_hud(p: &Hud) {
         t.throttle = th;
     }
     t.speed = p.speed;
+    t.fuel = p.fuel;
 }
 
 pub fn receive_prompt(p: &controls::Prompt) {
@@ -176,7 +194,8 @@ pub fn tick(host: &mut dyn ClientHost) {
     let Some(s) = guard.as_mut() else { return };
     // The carriage went away (`entity.isRemoved()`).
     let present = host.client_structures().iter().any(|c| c.id.raw() == s.structure);
-    if !present || host.local_player().is_none() {
+    // Escape lets go (`InputConstants.isKeyDown(window, GLFW_KEY_ESCAPE)`).
+    if !present || host.local_player().is_none() || host.is_key_down("key.keyboard.escape") {
         let st = guard.take().unwrap();
         if !st.pressed.is_empty() {
             send(host, &st, &st.pressed, false, false);
@@ -205,7 +224,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     s.pressed = pressed;
     // `TrainHUD.tick`.
     let view = train_view(&s.train);
-    let value = (view.speed.abs() / top_speed() + 0.05).clamp(0.0, 1.0);
+    let value = (view.speed.abs() / top_speed(view.fuel) + 0.05).clamp(0.0, 1.0);
     s.speed.chase(((value * 18.0) as i32) as f32 / 18.0, 0.5);
     s.throttle.chase(s.edited_throttle.unwrap_or(view.throttle) as f32, 0.75);
     let prompt_width = PROMPT_NOW
@@ -247,10 +266,10 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
 }
 
-/// `train.maxSpeed() * manualTrainSpeedModifier` in blocks per tick: Create's default top speed
-/// (28 m/s; the client has no fuel state to tell a powered train).
-pub fn top_speed() -> f64 {
-    28.0 / 20.0 * super::MANUAL_SPEED_MODIFIER
+/// `train.maxSpeed() * manualTrainSpeedModifier` in blocks per tick: 28 m/s, 40 m/s with fuel.
+pub fn top_speed(fuel: i32) -> f64 {
+    let top = if fuel > 0 { 40.0 } else { 28.0 };
+    top / 20.0 * super::MANUAL_SPEED_MODIFIER
 }
 
 /// `TrainHUD.onScroll`: the throttle in eighteenths.

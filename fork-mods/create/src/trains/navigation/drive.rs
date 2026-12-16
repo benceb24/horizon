@@ -494,6 +494,7 @@ pub fn tick(cx: &mut Cx<'_>, rw: &Railways, g: Option<&Graph>, distance_of: &dyn
     } else if target - cx.t.speed.abs() < 0.03125 {
         cx.t.speed = target.max(0.03125) * speed_mod;
     } else {
+        crate::trains::motion::request_burn(cx.t.id);
         let mut top = cx.live.max_speed();
         if target < 10.0 {
             let max_approach = top * (target / 10.0);

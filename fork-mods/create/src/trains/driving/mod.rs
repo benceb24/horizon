@@ -17,6 +17,7 @@
 pub mod client;
 pub mod controls;
 pub mod doors;
+pub mod levers;
 pub mod search;
 pub mod sounds;
 
@@ -64,6 +65,7 @@ impl crate::features::Feature for Driving {
 
     fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
         controls::register(registrar);
+        levers::register(registrar);
         crate::trains::motion::add_hooks(crate::trains::motion::Hooks { before_move, after_move });
     }
 
@@ -73,6 +75,7 @@ impl crate::features::Feature for Driving {
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
         client::tick(host);
+        levers::client_tick(host);
         sounds::tick(host);
     }
 
@@ -86,6 +89,10 @@ impl crate::features::Feature for Driving {
 
     fn gui_render(&self, host: &dyn ClientHost, event: &mut mod_api::GuiRenderPostEvent<'_>) {
         client::gui_render(host, event);
+    }
+
+    fn parts(&self) -> &'static [crate::features::Part] {
+        levers::PARTS
     }
 
     fn structure_targets(&self, data: &Compound) -> Vec<[i32; 3]> {
