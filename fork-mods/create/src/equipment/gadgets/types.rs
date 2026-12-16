@@ -56,6 +56,11 @@ pub fn for_item(id: &str) -> Option<&'static ProjectileType> {
     TYPES.iter().find(|t| t.items.contains(&id))
 }
 
+/// The type of this name (a saved projectile's `Type`).
+pub fn by_name(name: &str) -> Option<&'static ProjectileType> {
+    TYPES.iter().find(|t| t.name == name)
+}
+
 /// `AllPotatoProjectileTypes.FALLBACK`.
 pub fn fallback() -> &'static ProjectileType {
     TYPES.iter().find(|t| t.name == "fallback").expect("fallback type")

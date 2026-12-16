@@ -10,6 +10,7 @@
 pub mod backtank;
 pub mod cannon;
 pub mod extendo;
+pub mod saved_shots;
 pub mod types;
 
 use mod_api::{
