@@ -26,6 +26,11 @@ const PREV_SHAFT_SPEED: &str = "HorizonShaftSpeed";
 /// last moved at), by structure number. Not saved: after a load its actors start afresh.
 static MOVING: Mutex<Option<HashMap<u64, Compound>>> = Mutex::new(None);
 
+/// Forgets the moving gantries' controller data when the world closes (`cart::forget`).
+pub fn forget() {
+    *MOVING.lock().unwrap() = None;
+}
+
 fn is_shaft(id: &str) -> bool {
     id == "create:gantry_shaft"
 }

@@ -285,6 +285,14 @@ static BACKS: Mutex<BTreeMap<u64, V3>> = Mutex::new(BTreeMap::new());
 /// Trains whose track went away, not yet handled by their level's tick.
 static DETACHED: Mutex<BTreeSet<u128>> = Mutex::new(BTreeSet::new());
 
+/// Forgets what is kept by structure number when the world closes: another world opened next
+/// numbers its structures from its own counter, so a number can come back for another carriage.
+pub fn forget() {
+    LEVELS.lock().unwrap().clear();
+    BACKS.lock().unwrap().clear();
+    actors::forget();
+}
+
 fn structure_level(host: &dyn ServerHost, id: u64) -> Option<String> {
     if let Some(l) = LEVELS.lock().unwrap().get(&id) {
         return Some(l.clone());

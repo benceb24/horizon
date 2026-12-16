@@ -3207,6 +3207,14 @@ impl Hooks for Mod {
     /// The world closes: world data is written and forgotten, so the next world reads its own.
     fn server_stopping(&self, host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
         saved::close_all(&*host);
+        // What is kept here by structure number: each world numbers its structures from its own
+        // saved counter, so another world opened in the same game reuses the numbers, and a
+        // structure there got the old one's cached conductors, levels or actors.
+        trains::navigation::conductors::forget();
+        trains::motion::forget();
+        contraptions::cart::forget();
+        contraptions::gantry::forget();
+        contraptions::more::removed::forget();
     }
 
     fn screen_mouse_button_pressed_pre(

@@ -49,6 +49,14 @@ static LAST: Mutex<Option<HashMap<(String, [i32; 3]), i64>>> = Mutex::new(None);
 /// The yaw and the cart are also in the structure's data, so they survive a reload.
 static MOVING: Mutex<Option<HashMap<u64, Compound>>> = Mutex::new(None);
 
+/// Forgets the moving carts' controller data when the world closes: another world opened next
+/// can give a structure an old one's number (`lib.rs` `server_stopping`).
+pub fn forget() {
+    *MOVING.lock().unwrap() = None;
+    PENDING.lock().unwrap().clear();
+    *LAST.lock().unwrap() = None;
+}
+
 /// `CartAssemblerAction`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {

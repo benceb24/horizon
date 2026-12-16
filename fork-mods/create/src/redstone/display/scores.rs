@@ -30,8 +30,9 @@ fn sorted(scores: impl Iterator<Item = (i32, String)>, max: usize) -> Vec<(i64, 
 pub fn deaths(host: &mut dyn ServerHost, max: usize) -> Vec<(i64, Text)> {
     const NAME: &str = "create_auto_deaths";
     if host.score_objective(NAME).is_none() {
-        // `getObjectiveDisplayName()`: the translated "Player Deaths" (the host takes plain text).
-        let _ = host.add_score_objective(NAME, "dummy", "Player Deaths");
+        // `getObjectiveDisplayName()`: `display_source.scoreboard.objective.deaths`, translated.
+        let title = Text::translate("create.display_source.scoreboard.objective.deaths", Vec::new());
+        let _ = host.add_score_objective_text(NAME, "dummy", &title);
     }
     for p in host.players().server_players() {
         let Some(name) = p.name(&*host) else { continue };
