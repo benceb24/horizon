@@ -478,6 +478,41 @@ def check_chain_ride():
     return out
 
 
+def check_funnel_flap():
+    """Items riding a belt into a funnel on a chest: the funnel's flap swings as each one goes in
+    (`FunnelBlockEntity.flap`, drawn by the funnel renderer); close-up screenshots while they pass."""
+    x, z = 240, Z0
+    arena(x, z)
+    out = []
+    bx, bz = x + 3, z + 6
+    ok = lay_belt(bx, bz, 5)
+    out.append(('the belt laid with the connector', ok, block(bx, Y, bz)))
+    cmd(f'setblock {bx} {Y} {bz - 1} create:creative_motor[facing=south]{{ScrollValue:32}}')
+    wait_ticks(10)
+    if speed_of(bx, Y, bz) > 0:
+        cmd(f'setblock {bx} {Y} {bz - 1} minecraft:air')
+        cmd(f'setblock {bx} {Y} {bz - 1} create:creative_motor[facing=south]{{ScrollValue:-32}}')
+        wait_ticks(10)
+    cmd(f'setblock {bx + 6} {Y} {bz} minecraft:chest')
+    cmd(f'setblock {bx + 5} {Y} {bz} create:andesite_funnel[facing=west]')
+    ctl('tp', bx + 3.6, Y + 0.6, bz + 1.6)
+    ctl('look-at', bx + 5.0, Y + 0.5, bz + 0.5)
+    wait_ticks(200)  # the chat fades
+    # Cobblestone dropped on the belt's west end, one every 8 ticks.
+    for _ in range(12):
+        cmd(f'summon item {bx + 0.5} {Y + 0.3} {bz + 0.5} {{Item:{{id:"minecraft:cobblestone",count:2}},Motion:[0.0,0.0,0.0]}}')
+        wait_ticks(8)
+    shots = []
+    for i in range(3):
+        shots.append(raw(SHOTS / f'funnel_flap_{i}.png'))
+        wait_ticks(3)
+    out.append(('(shots) the funnel flap swinging as items go in (look at them)', True, ' '.join(shots)))
+    wait_ticks(160)
+    got = chest_count(bx + 6, Y, bz, 'minecraft:cobblestone')
+    out.append(('the funnel takes them into the chest (24)', got == 24, f'chest {got}'))
+    return out
+
+
 def raw(path):
     ctl('screenshot', str(path))
     return str(path)
@@ -490,5 +525,6 @@ CHECKS = {
     'shop_overlay': check_shop_overlay,
     'craft_order': check_craft_order,
     'chain_ride': check_chain_ride,
+    'funnel_flap': check_funnel_flap,
 }
 SMOKE = []
