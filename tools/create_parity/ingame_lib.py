@@ -388,6 +388,10 @@ def settle():
             ctl('open', 'ingame', check=False)
             ctl('wait-ready', 120, check=False)
             continue
+        if screen == 'dead':  # killed in a check: every later click would fail
+            ctl('respawn', check=False)
+            time.sleep(1)
+            continue
         ctl('close', check=False)
         time.sleep(0.5)
     cmd('gamemode creative')
